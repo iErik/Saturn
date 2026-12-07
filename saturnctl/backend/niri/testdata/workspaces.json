@@ -1,0 +1,6 @@
+[
+  {"id": 3, "idx": 1, "name": null, "output": "DP-2", "is_urgent": false, "is_active": true, "is_focused": true, "active_window_id": 17},
+  {"id": 6, "idx": 2, "name": "chat", "output": "DP-2", "is_urgent": true, "is_active": false, "is_focused": false, "active_window_id": null},
+  {"id": 2, "idx": 1, "name": null, "output": "HDMI-A-1", "is_urgent": false, "is_active": true, "is_focused": false, "active_window_id": 5},
+  {"id": 9, "idx": 1, "name": null, "output": null, "is_urgent": false, "is_active": false, "is_focused": false, "active_window_id": null}
+]

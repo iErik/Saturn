@@ -1,0 +1,103 @@
+package niri
+
+import "core:testing"
+
+import "../../jsonx"
+
+@(test)
+test_parse_outputs :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	v, err := jsonx.parse(#load("testdata/outputs.json", string))
+	testing.expect(t, err == nil)
+	outputs := parse_outputs(v, "DP-2")
+
+	// eDP-1 is disabled (no logical geometry) and left out; sorted by x.
+	testing.expect_value(t, len(outputs), 2)
+	if len(outputs) != 2 {
+		return
+	}
+	hdmi, dp := outputs[0], outputs[1]
+	testing.expect_value(t, hdmi.name, "HDMI-A-1")
+	testing.expect_value(t, hdmi.description, "Other Corp OC24")
+	testing.expect_value(t, hdmi.refresh_rate, 60.0)
+	testing.expect_value(t, hdmi.is_focused, false)
+
+	testing.expect_value(t, dp.name, "DP-2")
+	testing.expect_value(t, dp.x, 1920)
+	testing.expect_value(t, dp.width, 2048)
+	testing.expect_value(t, dp.height, 1152)
+	testing.expect_value(t, dp.scale, 1.25)
+	testing.expect_value(t, dp.refresh_rate, 143.998)
+	testing.expect_value(t, dp.is_focused, true)
+}
+
+@(test)
+test_parse_workspaces :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	v, err := jsonx.parse(#load("testdata/workspaces.json", string))
+	testing.expect(t, err == nil)
+	ws := parse_workspaces(v)
+
+	testing.expect_value(t, len(ws), 4)
+	if len(ws) != 4 {
+		return
+	}
+	// Sorted by output name, then index; a workspace with no output sorts first.
+	testing.expect_value(t, ws[0].id, "9")
+	testing.expect_value(t, ws[0].output, "")
+	testing.expect_value(t, ws[1].id, "3")
+	testing.expect_value(t, ws[1].is_focused, true)
+	testing.expect_value(t, ws[1].name, "")
+	testing.expect_value(t, ws[2].id, "6")
+	testing.expect_value(t, ws[2].name, "chat")
+	testing.expect_value(t, ws[2].index, 2)
+	testing.expect_value(t, ws[2].is_urgent, true)
+	testing.expect_value(t, ws[3].output, "HDMI-A-1")
+	testing.expect_value(t, ws[3].is_active, true)
+}
+
+@(test)
+test_parse_windows :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	v, err := jsonx.parse(#load("testdata/windows.json", string))
+	testing.expect(t, err == nil)
+	windows, focused := parse_windows(v)
+
+	testing.expect_value(t, focused, "17")
+	testing.expect_value(t, len(windows), 3)
+	if len(windows) != 3 {
+		return
+	}
+	testing.expect_value(t, windows[0].title, "Terminal")
+	testing.expect_value(t, windows[0].app_id, "kitty")
+	testing.expect_value(t, windows[0].workspace_id, "3")
+	testing.expect_value(t, windows[0].pid, 1234)
+	// Nulls become empty values.
+	testing.expect_value(t, windows[1].title, "")
+	testing.expect_value(t, windows[1].pid, 0)
+	testing.expect_value(t, windows[1].is_floating, true)
+	testing.expect_value(t, windows[2].workspace_id, "")
+	testing.expect_value(t, windows[2].is_urgent, true)
+}
+
+@(test)
+test_events :: proc(t: ^testing.T) {
+	testing.expect_value(t, event_name(`{"WindowClosed":{"id":4}}`), "WindowClosed")
+	testing.expect_value(t, event_name(`{"Ok":"Handled"}`), "Ok")
+	testing.expect_value(t, event_name(`garbage`), "")
+
+	testing.expect(t, event_is_relevant("WorkspacesChanged"))
+	testing.expect(t, event_is_relevant("WorkspaceActivated"))
+	testing.expect(t, event_is_relevant("WindowOpenedOrChanged"))
+	testing.expect(t, event_is_relevant("WindowFocusChanged"))
+	testing.expect(t, !event_is_relevant("WindowLayoutsChanged"))
+	testing.expect(t, !event_is_relevant("WindowFocusTimestampChanged"))
+	testing.expect(t, !event_is_relevant("KeyboardLayoutsChanged"))
+	testing.expect(t, !event_is_relevant("Ok"))
+}

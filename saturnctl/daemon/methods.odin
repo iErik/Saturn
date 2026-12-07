@@ -1,0 +1,298 @@
+package daemon
+
+import "core:encoding/json"
+import "core:mem/virtual"
+import "core:log"
+import "core:strings"
+import "core:sys/linux"
+
+import "../backend"
+import "../jsonx"
+import "../model"
+import "../protocol"
+import "../session"
+import "../system"
+
+// Cache holds the latest Compositor Model and its JSON encodings, all
+// allocated in one arena that is thrown away on the next refresh. Lists are
+// served straight from the JSON, and comparing the JSON tells which lists
+// changed.
+Cache :: struct {
+	arena:      virtual.Arena,
+	state:      model.Compositor_State,
+	outputs:    string,
+	workspaces: string,
+	windows:    string,
+	focused:    string, // the Focused Window as JSON, or "null"
+}
+
+@(private)
+handle_line :: proc(d: ^Daemon, c: ^Client, line: string) {
+	b := strings.builder_make(context.temp_allocator)
+	req, perr := protocol.parse_request(line, context.temp_allocator)
+	if err, failed := perr.?; failed {
+		protocol.write_error(&b, req.id, err)
+		send(d, c, strings.to_string(b))
+		return
+	}
+
+	result, herr := call(d, c, req)
+	if err, failed := herr.?; failed {
+		protocol.write_error(&b, req.id, err)
+		send(d, c, strings.to_string(b))
+		return
+	}
+	protocol.write_result(&b, req.id, result)
+	send(d, c, strings.to_string(b))
+
+	// A new subscriber gets the current state right after the reply.
+	if req.method == "subscribe" {
+		send_initial_events(d, c)
+	}
+}
+
+// call runs one method and returns its result as JSON text.
+@(private)
+call :: proc(d: ^Daemon, c: ^Client, req: protocol.Request) -> (result: string, err: Maybe(protocol.Error)) {
+	ta := context.temp_allocator
+	switch req.method {
+	case "daemon.info":
+		Info :: struct {
+			name:             string,
+			version:          string,
+			protocol_version: int,
+			pid:              int,
+		}
+		return to_json(Info{protocol.NAME, protocol.VERSION, protocol.PROTOCOL_VERSION, int(linux.getpid())}, ta), nil
+
+	case "session.info":
+		return session_json(d, ta), nil
+
+	case "outputs.list":
+		cache := require_compositor(d) or_return
+		return cache.outputs, nil
+	case "workspaces.list":
+		cache := require_compositor(d) or_return
+		return cache.workspaces, nil
+	case "windows.list":
+		cache := require_compositor(d) or_return
+		return cache.windows, nil
+	case "windows.focused":
+		cache := require_compositor(d) or_return
+		return cache.focused, nil
+
+	case "windows.focus":
+		_ = require_compositor(d) or_return
+		id := param_id(req.params) or_return
+		backend.focus_window(d.backend, id) or_return
+		return "null", nil
+	case "windows.close":
+		_ = require_compositor(d) or_return
+		id := param_id(req.params) or_return
+		backend.close_window(d.backend, id) or_return
+		return "null", nil
+	case "workspaces.activate":
+		_ = require_compositor(d) or_return
+		id := param_id(req.params) or_return
+		backend.activate_workspace(d.backend, id) or_return
+		return "null", nil
+
+	case "system.host":
+		return d.host_json, nil
+	case "system.stats":
+		return to_json(system.read_stats(&d.sampler), ta), nil
+
+	case "subscribe":
+		topics := param_topics(req.params) or_return
+		c.topics = topics
+		return topics_json(topics, ta), nil
+	case "unsubscribe":
+		c.topics = {}
+		return "null", nil
+	}
+	return "", protocol.make_error(.Unknown_Method, strings.concatenate({"unknown method: ", req.method}, ta))
+}
+
+@(private)
+require_compositor :: proc(d: ^Daemon) -> (^Cache, Maybe(protocol.Error)) {
+	if d.backend == nil {
+		return nil, protocol.make_error(.No_Compositor, "no compositor detected")
+	}
+	if d.cache == nil {
+		return nil, protocol.make_error(.Compositor_Error, "compositor state is not available yet")
+	}
+	return d.cache, nil
+}
+
+// param_id reads params.id, given as a string or a number.
+@(private)
+param_id :: proc(params: json.Object) -> (string, Maybe(protocol.Error)) {
+	if v, found := params["id"]; found {
+		if id, ok := jsonx.id_string(v, context.temp_allocator); ok && id != "" {
+			return id, nil
+		}
+	}
+	return "", protocol.make_error(.Invalid_Params, "params.id (string or number) is required")
+}
+
+// param_topics reads params.topics; without it, every topic is subscribed.
+@(private)
+param_topics :: proc(params: json.Object) -> (Topics, Maybe(protocol.Error)) {
+	v, found := params["topics"]
+	if !found {
+		return ~Topics{}, nil
+	}
+	arr, is_arr := v.(json.Array)
+	if !is_arr {
+		return {}, protocol.make_error(.Invalid_Params, "params.topics must be an array of strings")
+	}
+	topics: Topics
+	for t in arr {
+		name, _ := t.(json.String)
+		switch name {
+		case "compositor": topics += {.Compositor}
+		case "system":     topics += {.System}
+		case:
+			return {}, protocol.make_error(.Invalid_Params, "unknown topic; use \"compositor\" or \"system\"")
+		}
+	}
+	return topics, nil
+}
+
+@(private)
+topics_json :: proc(topics: Topics, allocator := context.allocator) -> string {
+	names := make([dynamic]string, 0, 2, context.temp_allocator)
+	if .Compositor in topics {
+		append(&names, "compositor")
+	}
+	if .System in topics {
+		append(&names, "system")
+	}
+	Result :: struct {
+		topics: []string,
+	}
+	return to_json(Result{names[:]}, allocator)
+}
+
+@(private)
+session_json :: proc(d: ^Daemon, allocator := context.allocator) -> string {
+	Info :: struct {
+		compositor:         string,
+		connected:          bool,
+		compositor_version: string,
+		source:             string,
+		endpoint:           string,
+		instance:           string,
+		desktop:            string,
+		session_type:       string,
+		wayland_display:    string,
+		socket:             string,
+	}
+	return to_json(Info{
+		compositor         = model.kind_name(d.session.compositor),
+		connected          = d.backend != nil,
+		compositor_version = d.compositor_version,
+		source             = session.source_name(d.session.source),
+		endpoint           = d.session.endpoint,
+		instance           = d.session.instance,
+		desktop            = d.session.desktop,
+		session_type       = d.session.session_type,
+		wayland_display    = d.session.wayland_display,
+		socket             = d.socket_path,
+	}, allocator)
+}
+
+@(private)
+state_json :: proc(d: ^Daemon, cache: ^Cache, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, `{"compositor":`)
+	jsonx.write_string_literal(&b, model.kind_name(backend.kind(d.backend)))
+	strings.write_string(&b, `,"outputs":`)
+	strings.write_string(&b, cache.outputs)
+	strings.write_string(&b, `,"workspaces":`)
+	strings.write_string(&b, cache.workspaces)
+	strings.write_string(&b, `,"windows":`)
+	strings.write_string(&b, cache.windows)
+	strings.write_string(&b, `,"focused_window":`)
+	strings.write_string(&b, cache.focused)
+	strings.write_string(&b, "}")
+	return strings.to_string(b)
+}
+
+@(private)
+send_initial_events :: proc(d: ^Daemon, c: ^Client) {
+	b := strings.builder_make(context.temp_allocator)
+	if .Compositor in c.topics && d.backend != nil && d.cache != nil {
+		protocol.write_event(&b, "state", state_json(d, d.cache, context.temp_allocator))
+	}
+	if .System in c.topics {
+		protocol.write_event(&b, "system.stats", to_json(system.read_stats(&d.sampler), context.temp_allocator))
+	}
+	if strings.builder_len(b) > 0 {
+		send(d, c, strings.to_string(b))
+	}
+}
+
+// refresh_cache re-reads the Compositor Model. With broadcast, subscribers
+// get one event per list whose JSON changed.
+@(private)
+refresh_cache :: proc(d: ^Daemon, broadcast_changes: bool) {
+	next := new(Cache)
+	if err := virtual.arena_init_growing(&next.arena); err != nil {
+		log.errorf("cannot allocate the state cache: %v", err)
+		free(next)
+		return
+	}
+	a := virtual.arena_allocator(&next.arena)
+	state, rerr := backend.refresh(d.backend, a)
+	if err, failed := rerr.?; failed {
+		log.warnf("cannot read compositor state: %s", err.message)
+		destroy_cache(next)
+		return
+	}
+	next.state = state
+	next.outputs = to_json(state.outputs, a)
+	next.workspaces = to_json(state.workspaces, a)
+	next.windows = to_json(state.windows, a)
+	next.focused = "null"
+	if w, ok := model.focused_window(state); ok {
+		next.focused = to_json(w, a)
+	}
+
+	prev := d.cache
+	d.cache = next
+	if prev == nil {
+		return
+	}
+	if broadcast_changes {
+		if next.outputs != prev.outputs {
+			broadcast(d, .Compositor, "outputs.changed", next.outputs)
+		}
+		if next.workspaces != prev.workspaces {
+			broadcast(d, .Compositor, "workspaces.changed", next.workspaces)
+		}
+		if next.windows != prev.windows {
+			broadcast(d, .Compositor, "windows.changed", next.windows)
+		}
+		if next.focused != prev.focused {
+			broadcast(d, .Compositor, "focus.changed", next.focused)
+		}
+	}
+	destroy_cache(prev)
+}
+
+@(private)
+destroy_cache :: proc(c: ^Cache) {
+	virtual.arena_destroy(&c.arena)
+	free(c)
+}
+
+@(private)
+to_json :: proc(v: any, allocator := context.allocator) -> string {
+	return jsonx.to_json(v, allocator)
+}
+
+@(private)
+cstr :: proc(s: string) -> cstring {
+	return strings.clone_to_cstring(s, context.temp_allocator)
+}

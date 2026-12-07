@@ -1,0 +1,6 @@
+[
+  {"id": 1, "name": "1", "monitor": "HDMI-A-1", "monitorID": 0, "windows": 1, "hasfullscreen": false, "lastwindow": "0x5600000a", "lastwindowtitle": "Editor", "ispersistent": false},
+  {"id": 2, "name": "2", "monitor": "DP-1", "monitorID": 1, "windows": 2, "hasfullscreen": true, "lastwindow": "0x5600000b", "lastwindowtitle": "Terminal", "ispersistent": false},
+  {"id": 5, "name": "web", "monitor": "DP-1", "monitorID": 1, "windows": 0, "hasfullscreen": false, "lastwindow": "0x0", "lastwindowtitle": "", "ispersistent": true},
+  {"id": -98, "name": "special:scratch", "monitor": "DP-1", "monitorID": 1, "windows": 1, "hasfullscreen": false, "lastwindow": "0x5600000c", "lastwindowtitle": "Notes", "ispersistent": false}
+]

@@ -1,0 +1,48 @@
+{
+  "DP-2": {
+    "name": "DP-2",
+    "make": "Example Displays",
+    "model": "EX27Q",
+    "serial": "0000",
+    "physical_size": [600, 340],
+    "modes": [
+      {"width": 2560, "height": 1440, "refresh_rate": 59951, "is_preferred": false},
+      {"width": 2560, "height": 1440, "refresh_rate": 143998, "is_preferred": true}
+    ],
+    "current_mode": 1,
+    "is_custom_mode": false,
+    "vrr_supported": true,
+    "vrr_enabled": false,
+    "logical": {"x": 1920, "y": 0, "width": 2048, "height": 1152, "scale": 1.25, "transform": "Normal"}
+  },
+  "HDMI-A-1": {
+    "name": "HDMI-A-1",
+    "make": "Other Corp",
+    "model": "OC24",
+    "serial": "1111",
+    "physical_size": [530, 300],
+    "modes": [
+      {"width": 1920, "height": 1080, "refresh_rate": 60000, "is_preferred": true}
+    ],
+    "current_mode": 0,
+    "is_custom_mode": false,
+    "vrr_supported": false,
+    "vrr_enabled": false,
+    "logical": {"x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1.0, "transform": "Normal"}
+  },
+  "eDP-1": {
+    "name": "eDP-1",
+    "make": "Laptop",
+    "model": "Panel",
+    "serial": null,
+    "physical_size": [300, 190],
+    "modes": [
+      {"width": 1920, "height": 1200, "refresh_rate": 60000, "is_preferred": true}
+    ],
+    "current_mode": null,
+    "is_custom_mode": false,
+    "vrr_supported": false,
+    "vrr_enabled": false,
+    "logical": null
+  }
+}
