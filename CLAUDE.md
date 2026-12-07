@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+Saturn is a Linux desktop shell. This repository is a monorepo for its Daemon (**saturnctl**, written in Odin) and two independent Shells that both use it: the **Quickshell Shell** (QML, a Shared layer plus live-switchable Themes) and the **Pleamar Shell** ([Pleamar](https://github.com/k4ditano/pleamar), one structure with basic Skins). See ADR 0004.
+
+## Status
+
+- **saturnctl** (`saturnctl/`) has a first working version: niri and Hyprland Backends, Session detection, system stats, the socket protocol and the CLI.
+- **The Quickshell Shell** has its Shared layer's saturnctl client and Services (`shells/quickshell/shared/`: `Saturnctl`, `Compositor`, `System`), verified live against niri. There is no Theme or Theme `Loader` yet; `shell.qml` only exposes an IPC target, `saturn`, for inspection. Structure: `docs/architecture.md` §2 and ADR 0002.
+- **The Pleamar Shell** (`shells/pleamar/`) has a first version, verified live on niri: a liquid-glass pill at the bottom of each monitor with Workspaces (from saturnctl), a clock, audio/brightness/Wi-Fi/Bluetooth buttons with cards, and three Skins (`docs/architecture.md` §3). Keep it simple: one structure and a few Skins; don't add Theme-style structural switching to it.
+- **Extensions are out of scope** (ADR 0003). Don't design for them or add hooks for them.
+
+## Read first
+
+- [`CONTEXT.md`](./CONTEXT.md): the project glossary. Use its terms in code, comments, docs, commit messages and issues, and avoid the synonyms it lists under _Avoid_ (e.g. say **Workspace**, not "virtual desktop"; **Theme** only for the Quickshell Shell and **Skin** only for the Pleamar Shell, never interchangeably; **Shared layer**, not "core").
+- [`docs/architecture.md`](./docs/architecture.md): the design direction and its open questions.
+- [`docs/saturnctl-protocol.md`](./docs/saturnctl-protocol.md): the Daemon's wire protocol, the contract between saturnctl and the Shells. The Pleamar Shell reaches the Daemon through the CLI (`saturnctl subscribe`, `saturnctl <command>`), so the CLI's output format is part of the contract too.
+- [`saturnctl/README.md`](./saturnctl/README.md): how the Daemon is built and laid out, and how to add a Compositor Backend.
+- [`docs/adr/`](./docs/adr/): architecture decision records. If a change contradicts an ADR, say so explicitly instead of silently overriding it.
+
+## Commands (saturnctl)
+
+Run these from `saturnctl/`:
+
+```sh
+make            # debug build -> build/saturnctl
+make test       # odin test for every package with *_test.odin
+make check      # odin check . -vet -strict-style -warnings-as-errors
+make run        # run the daemon in the foreground with debug logging
+```
+
+`make check` and `make test` must pass before a change is done. For live testing, use a short socket path such as `SATURNCTL_SOCKET=$XDG_RUNTIME_DIR/saturnctl-test.sock`: Unix socket paths are limited to 107 bytes, and the scratchpad path is too long.
+
+## Running the Quickshell Shell
+
+```sh
+qs -p shells/quickshell                                  # run it (live-reloads on save)
+qs -p shells/quickshell ipc call saturn status           # connection and Service summary
+```
+
+It finds saturnctl at `$SATURNCTL_SOCKET`, else `$XDG_RUNTIME_DIR/saturnctl.sock`; set the same variable for the daemon when testing on a test socket. QML files use 4-space indentation.
+
+## Running the Pleamar Shell
+
+```sh
+pleamar --check shells/pleamar/saturn.plm                # after every edit: parts and library included
+pleamar --layout shells/pleamar/saturn.plm               # texts that overlap or are cut
+pleamar --scene shells/pleamar/saturn.plm                # run it (live-reloads on save)
+pleamar --say saturn describe                            # every zone, per monitor copy
+pleamar --say saturn "fact skin frosted"                 # switch the Active Skin: liquid | frosted | classic
+```
+
+Its logic runs `saturnctl` from PATH (`make install` in `saturnctl/` puts it in `~/.local/bin`), and `ddcutil` for external monitors' brightness. Follow the `pleamar` skill: never guess a keyword (`pleamar --grammar`), and give icon-only zones a `label:`. Quirks of pleamar 0.8.11 worked around here:
+
+- Expressions are numbers only, so a copy can't compare its `screen.name` with text. The logic reads `screen.N.name` and tags each Workspace with its copy's screen index.
+- Under `screens: each`, a shape sized from a measured layout (`pill.width`) isn't drawn, so the glass is the layout's own `fill`. A `follow`ed prop inside a `for` isn't kept per copy, so the active-Workspace indicator is one prop outside the `for`, gliding to a slot place the logic reports (`strip`).
+- Event payloads are numbers. An event with named arguments reaches the logic as a table by name (`arg()` in `saturn.luau`).
+- `spawn` throws when the program isn't on PATH.
+
+## Architectural rules
+
+1. **Only Compositor Backends know about specific Compositors.** In saturnctl, compositor-specific code lives only under `saturnctl/backend/<name>/`, and `saturnctl/backend/backend.odin` is the only place that lists them. Both Shells use the Compositor Model from saturnctl and never talk to a Compositor directly, even where their toolkit offers compositor-specific features.
+2. **The protocol is a public contract.** Field names in `saturnctl/model/` are the JSON names. Renaming or removing a field, method, event or error code is a breaking change: update `docs/saturnctl-protocol.md` and bump `PROTOCOL_VERSION`. Adding things is not breaking.
+3. **The two Shells share no code.** QML and Pleamar scenes can't import each other. Anything both need belongs in saturnctl, except device Services (audio, network, Bluetooth, battery), which each Shell takes from its own toolkit (ADR 0005).
+4. **(Quickshell Shell) The Shared layer holds no visuals.** Services, Settings and the saturnctl client contain no styling or layout; that belongs to Themes.
+5. **(Quickshell Shell) Themes are self-contained.** A Theme lives entirely in `shells/quickshell/themes/<name>/`, owns its whole structure, and never imports from another Theme. Themes talk to the world only through Shared Services, never to the Daemon or a Compositor directly. Duplicating code between Themes is accepted.
+6. **(Quickshell Shell) State that must survive a Theme switch lives in the Shared layer.** Anything a Theme keeps itself is lost when the Active Theme changes. `shell.qml` must fall back to the previous or default Theme if a Theme fails to load.
+
+## saturnctl conventions
+
+- The daemon is single-threaded with one `epoll` loop. Don't add threads or blocking waits without a timeout.
+- Keep translation and parsing logic in pure procedures that take parsed JSON or text (e.g. `niri.parse_windows`, `system.parse_meminfo`, `session.detect`) and test them with fixtures in `testdata/`. Fixtures are synthetic; don't commit real window titles or hostnames.
+- Per-request allocations go on `context.temp_allocator`, which the loop frees each iteration.
+- Odin's stdlib quirks worked around here: `core:net` has no Unix sockets (use `unixsock/`); `core:sys/linux` has no `signalfd` wrapper, and its `getsockopt` truncates `ucred`; `core:encoding/json` prints f64 at full precision (`jsonx` registers a shortest-form marshaler).
+
+## Planned layout
+
+```
+saturnctl/                 # the Daemon (Odin)
+shells/
+  quickshell/              # one process: `qs -p shells/quickshell`
+    shell.qml              # creates the Shared layer, loads the Active Theme in a Loader
+    shared/                # Shared layer: saturnctl client, Services, Settings; no visuals
+    themes/<name>/         # one folder per Theme, root component Theme.qml
+  pleamar/                 # one scene; names follow Marea and may change after prototyping
+    saturn.plm, saturn.luau, scene/, common/skins.plm
+docs/                      # architecture.md, saturnctl-protocol.md, adr/
+```
+
+## Repository setup
+
+The repo is a bare repository (`Saturn.git/`) with worktrees inside it; this checkout is the `master` worktree. Worktree links use absolute paths, so if `Saturn.git` is moved, run `git worktree repair <worktree>` from inside `Saturn.git`.

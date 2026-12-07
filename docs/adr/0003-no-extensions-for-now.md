@@ -1,0 +1,3 @@
+# No Extensions for now
+
+Saturn does not support third-party Extensions for now. Making Extension widgets work in every Theme would need a shared contract every Theme implements (common Primitives and Layout Slots), plus a manifest format and a stable public API. That contract would constrain how different Themes can be and add a lot of architecture before there is a real need for it. New functionality is added directly to the Shared layer and to the Themes that want it. This can be revisited later. If it is, the Shared layer's Services are the natural public API, and Extensions that add Services but no UI would need no Theme contract at all.
