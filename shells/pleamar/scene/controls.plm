@@ -1,0 +1,49 @@
+// The controls: audio, brightness, Wi-Fi and Bluetooth buttons, each opening
+// its card; the wheel over audio or brightness changes it directly. Then the
+// battery, only where there is one. The button is `Btn`, in declarations.plm.
+
+part Controls {
+    row controls {
+        align: center
+        gap: 0
+        Btn(1, "Volume", wheel_kind: 1) {
+            figure vol_x { at: 0, 0; size: icon, icon; color: ink; show: audio.muted or audio.volume < 0.005 }
+            figure vol_0 { at: 0, 0; size: icon, icon; color: ink; show: not audio.muted and audio.volume >= 0.005 and audio.volume < 0.2 }
+            figure vol_1 { at: 0, 0; size: icon, icon; color: ink; show: not audio.muted and audio.volume >= 0.2 and audio.volume < 0.6 }
+            figure vol_2 { at: 0, 0; size: icon, icon; color: ink; show: not audio.muted and audio.volume >= 0.6 }
+        }
+        Btn(2, "Brightness", wheel_kind: 2) {
+            figure sun { at: 0, 0; size: icon, icon; color: ink; opacity: if(mon.$screen.has_light, 100%, 45%) }
+        }
+        Btn(3, "Network") {
+            figure wired { at: 0, 0; size: icon, icon; color: ink; show: network.kind == wired }
+            figure wifi_3 { at: 0, 0; size: icon, icon; color: ink; show: network.kind == wifi and wifi_pct >= 75 }
+            figure wifi_high { at: 0, 0; size: icon, icon; color: ink; show: network.kind == wifi and wifi_pct >= 50 and wifi_pct < 75 }
+            figure wifi_2 { at: 0, 0; size: icon, icon; color: ink; show: network.kind == wifi and wifi_pct >= 25 and wifi_pct < 50 }
+            figure wifi_1 { at: 0, 0; size: icon, icon; color: ink; show: network.kind == wifi and wifi_pct < 25 }
+            figure wifi_off { at: 0, 0; size: icon, icon; color: ink_dim; show: network.kind == none }
+        }
+        Btn(4, "Bluetooth") {
+            show: bluetooth.present
+            figure bt_conn { at: 0, 0; size: icon, icon; color: ink; show: bluetooth.powered and bt_connected }
+            figure bt_on { at: 0, 0; size: icon, icon; color: ink; show: bluetooth.powered and not bt_connected }
+            figure bt_off { at: 0, 0; size: icon, icon; color: ink_dim; show: not bluetooth.powered }
+        }
+        // The battery: not a button, just what it holds.
+        row battery_info {
+            show: battery.present
+            align: center
+            gap: 5
+            space 2
+            group {
+                size: 22, pill_h
+                figure bat_chg { at: 11, pill_h / 2; size: icon, icon; color: ink; show: battery.charging }
+                figure bat_full { at: 11, pill_h / 2; size: icon, icon; color: ink; show: not battery.charging and battery.percent >= 70 }
+                figure bat_mid { at: 11, pill_h / 2; size: icon, icon; color: ink; show: not battery.charging and battery.percent >= 25 and battery.percent < 70 }
+                figure bat_low { at: 11, pill_h / 2; size: icon, icon; color: warn; show: not battery.charging and battery.percent < 25 }
+            }
+            text "{battery.percent}%" { size: 13; weight: 500; family: "Geist Mono"; color: ink }
+            space 4
+        }
+    }
+}

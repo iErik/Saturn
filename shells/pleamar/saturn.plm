@@ -1,0 +1,91 @@
+// The Pleamar Shell (docs/architecture.md §3): one liquid-glass pill at the
+// bottom centre of every monitor, with its Workspaces on the left, the clock in
+// the middle and the audio, brightness, Wi-Fi and Bluetooth buttons (and the
+// battery, where there is one) on the right. Each button opens a card above the
+// pill.
+//
+//   pleamar --scene shells/pleamar/saturn.plm
+//   pleamar --say saturn "fact skin frosted"        # liquid | frosted | classic
+//
+// Workspaces come from saturnctl (saturn.luau runs `saturnctl subscribe`);
+// audio, network, Bluetooth and battery from Pleamar's own services; external
+// monitors' brightness from ddcutil (ADR 0005).
+
+import "pleamar:ui"
+import "common/skins.plm"
+
+scene Saturn {
+    // Tall enough for the cards above the pill; the empty part lets clicks
+    // through. While pinned, windows keep clear of the pill's strip.
+    surface { size: 640, 300; anchor: bottom; screens: each; level: top; reserve: 72 while pinned }
+
+    permissions {
+        run: "saturnctl", "ddcutil"
+        services: "clock", "audio", "audio.volume", "audio.step", "audio.mute", "network", "network.wifi", "bluetooth", "bluetooth.power", "battery", "brightness", "brightness.level", "files", "files.write"
+    }
+
+    font file "fonts/Geist-Regular.otf"
+    font file "fonts/Geist-Medium.otf"
+    font file "fonts/Geist-SemiBold.otf"
+    font file "fonts/GeistMono-Medium.otf"
+    font file "fonts/GeistMono-SemiBold.otf"
+
+    // --- The Active Skin (persisted by the logic) -------------------------
+    fact skin: liquid | frosted | classic = liquid
+    event next_skin ->
+    on next_skin { skin = if(skin == liquid, frosted, if(skin == frosted, classic, liquid)) }
+
+    // --- Services ---------------------------------------------------------
+    service clock as now { time: text = "--:--" }
+    service audio { volume: number; muted: bool }
+    service network { online: bool; kind: none | wired | wifi = none; name: text; strength: number; wifi: bool }
+    model bt_devs max 8 { name: text; connected: bool; battery: number = -1 }
+    service bluetooth { present: bool; powered: bool; devices: bt_devs }
+    service battery { present: bool; percent: number; charging: bool }
+
+    // --- What the logic reports -------------------------------------------
+    // Workspaces from saturnctl, each tagged with the monitor copy that shows
+    // it (`scr`, a screen index; -1 when no copy is on its Output).
+    model ws max 32 { id: text; scr: number = -1; idx: number; active: bool; urgent: bool }
+    // Per monitor copy, by screen index: how many Workspaces it shows, and the
+    // place (from 0) of the active one; -1 for none.
+    model strip max 4 { n: number; active: number = -1 }
+    fact daemon_up = false
+    // Each monitor copy's brightness, by screen index.
+    model mon max 4 { light: number = 0.5; has_light: bool = false }
+    let bt_connected = bt_devs.0.connected
+    // The network service has been seen to report strength as 0..1, though its
+    // reference says 0..100: take either.
+    let wifi_pct = if(network.strength <= 1, network.strength * 100, network.strength)
+
+    // --- Pinned or auto-hidden (persisted by the logic) --------------------
+    // Pinned, the pill keeps its strip of the screen. Unpinned, it hides below
+    // the edge and comes back while the pointer is at the bottom of its
+    // monitor: `revealed` says on which monitor copy (-1 none).
+    fact pinned = true
+    fact revealed = -1
+
+    // --- The open card ----------------------------------------------------
+    // One card at a time, on one monitor: `card` says which (0 none, 1 audio,
+    // 2 brightness, 3 Wi-Fi, 4 Bluetooth) and `card_screen` where.
+    fact card = 0
+    fact card_screen = -1
+    let mine = card_screen == screen.index
+
+    // --- Events the logic answers -----------------------------------------
+    event activate(i) ->
+    event set_volume(v) ->
+    event volume_wheel(n) ->
+    event toggle_mute ->
+    event set_light(v) ->
+    event light_wheel(s, n) ->
+    event toggle_wifi ->
+    event toggle_bt ->
+
+    // --- Geometry ---------------------------------------------------------
+    let cx = 320
+    let cy = 254
+
+    include "scene/declarations.plm"
+    include "scene/autohide.plm"
+}

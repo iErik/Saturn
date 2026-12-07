@@ -1,0 +1,36 @@
+// Pinned or auto-hidden. Unpinned, the pill and its card slide below the
+// bottom edge, and a short line marks where they went. To bring them back the
+// pointer has to press against that edge: stay on it for a moment while the
+// line fills up. Leaving early lets the line drain and nothing happens, so
+// passing by on the way to a window's bottom row does not pop the pill up.
+// (Pleamar has no relative pointer motion, so a pointer held against the edge
+// is measured in time, not in force.)
+
+part Autohide {
+    // 0 shown, 1 hidden: each monitor copy its own.
+    prop slide = 0 ~280ms
+    follow slide = if(pinned or revealed == screen.index or (card > 0 and mine), 0, 1)
+
+    // The bottom edge. `charge` fills while the pointer stays on it; the rule
+    // below reveals the pill when it is full (keep the two times equal).
+    zone box edge { from: 0, 294; size: 640, 6; active: not pinned }
+    prop charge = 0 ~450ms
+    follow charge = if(edge.hover > 0.5, 1, 0)
+    on hover edge for 450ms while not pinned { revealed = screen.index }
+    on away edge, pill, card_body for 800ms while revealed == screen.index { revealed = -1 }
+
+    // The line: a faint track, and the part already charged drawn over it,
+    // growing from the middle and rising a little, like something being pushed.
+    group {
+        opacity: slide
+        box { at: cx, 296; size: 36 + 44 * charge, 4; corner: 2; color: ink_faint }
+        box { at: cx, 296 - 2 * charge; size: (36 + 44 * charge) * charge, 4; corner: 2; color: ink; opacity: charge }
+    }
+
+    group {
+        move: 0, 90 * slide
+        show: slide < 0.99
+        include "pill.plm"
+        include "cards.plm"
+    }
+}

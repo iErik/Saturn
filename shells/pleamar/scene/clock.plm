@@ -1,0 +1,10 @@
+// The clock, 24-hour, in Geist Mono.
+
+part Clock {
+    text now.time {
+        size: clock_size
+        weight: 600
+        family: "Geist Mono"
+        color: ink
+    }
+}

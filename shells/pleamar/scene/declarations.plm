@@ -1,0 +1,50 @@
+// What the other parts share: the Lucide icons (icons/LICENSE) and the
+// control button. Included at the top of the scene, outside any layout.
+
+part Declarations {
+    figure vol_x = file "../icons/volume-x.svg"
+    figure vol_0 = file "../icons/volume.svg"
+    figure vol_1 = file "../icons/volume-1.svg"
+    figure vol_2 = file "../icons/volume-2.svg"
+    figure sun = file "../icons/sun.svg"
+    figure pin = file "../icons/pin.svg"
+    figure pin_off = file "../icons/pin-off.svg"
+    figure wifi_3 = file "../icons/wifi.svg"
+    figure wifi_high = file "../icons/wifi-high.svg"
+    figure wifi_2 = file "../icons/wifi-low.svg"
+    figure wifi_1 = file "../icons/wifi-zero.svg"
+    figure wifi_off = file "../icons/wifi-off.svg"
+    figure wired = file "../icons/ethernet-port.svg"
+    figure bt_on = file "../icons/bluetooth.svg"
+    figure bt_conn = file "../icons/bluetooth-connected.svg"
+    figure bt_off = file "../icons/bluetooth-off.svg"
+    figure bat_low = file "../icons/battery-low.svg"
+    figure bat_mid = file "../icons/battery-medium.svg"
+    figure bat_full = file "../icons/battery-full.svg"
+    figure bat_chg = file "../icons/battery-charging.svg"
+
+    let icon = 18
+
+    // A round button that opens card `k` on this monitor, or closes it if it
+    // is the one open. `wheel_kind`: 0 none, 1 volume, 2 brightness.
+    component Btn(k: number, name: text, wheel_kind: number = 0) {
+        size: 34, pill_h
+        prop hover = 0 ~quick
+        prop open = 0 ~quick
+        follow open = if(card == k and mine, 1, 0)
+        box {
+            at: 17, pill_h / 2
+            size: 32, 32
+            corner: 16
+            color: veil
+            opacity: max(hover, open)
+        }
+        zone box hit { at: 17, pill_h / 2; size: 34, 34; corner: 17; cursor: pointer; label: name; role: toggle; checked: open > 0.5 }
+        children { move: 17, pill_h / 2 }
+        on enter hit { hover: 1 }
+        on leave hit { hover: 0 }
+        on press hit { card = if(card == k and mine, 0, k); card_screen = screen.index }
+        on scroll hit while wheel_kind == 1 { emit volume_wheel(wheel) }
+        on scroll hit while wheel_kind == 2 { emit light_wheel(screen.index, wheel) }
+    }
+}

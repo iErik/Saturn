@@ -1,0 +1,32 @@
+// The pill: a glass plate as wide as what it holds, and on it the pin, the
+// Workspaces, the clock and the controls. The glass is the row's own `fill`: a separate
+// body sized from `pill.width` is not drawn in `screens: each` copies
+// (pleamar 0.8.11), so the plate has no shadow of its own.
+
+part Pill {
+    row pill ~calm {
+        at: cx, cy
+        anchor: center middle
+        align: center
+        gap: 6
+        fill: plate
+        corner: pill_corner
+        glass: glass_amt
+        frost: frost_amt
+        tint: tint_amt
+        smoke: smoke_amt
+        refraction: refract
+        dispersion: disperse
+        highlight: shine_amt
+        shine: pointer
+        border: 1, rim_line
+        space 4
+        include "pin.plm"
+        include "workspaces.plm"
+        space 8
+        include "clock.plm"
+        space 8
+        include "controls.plm"
+        space 6
+    }
+}

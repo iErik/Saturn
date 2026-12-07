@@ -1,0 +1,140 @@
+// The cards a control button opens, above the pill on the same surface (not
+// popups: the glass then sees the pill and the desktop the same way). One at a
+// time; it closes when its button is pressed again, or when the pointer has
+// left both the card and the pill for a moment.
+
+part Cards {
+    // The width of a card's contents; the card adds its padding.
+    let inner = 264
+    let card_bottom = cy - pill_h / 2 - 12
+
+    // Which card is drawn: the one open, and while it fades out, the last one.
+    fact shown = 0
+    on change card { shown = if(card > 0, card, shown) }
+
+    prop card_t = 0 ~calm
+    follow card_t = if(card > 0 and mine, 1, 0)
+
+    on away pill, card_body for 1500ms while card > 0 and mine { card = 0 }
+
+    group {
+        opacity: card_t
+        move: 0, 12 * (1 - card_t)
+        show: card_t > 0.01
+
+        column card_body {
+            at: cx, card_bottom
+            anchor: center bottom
+            padding: 18
+            gap: 14
+            fill: plate
+            corner: card_corner
+            glass: glass_amt
+            frost: frost_amt
+            tint: tint_amt
+            smoke: smoke_amt
+            refraction: refract
+            dispersion: disperse
+            highlight: shine_amt
+            shine: pointer
+            border: 1, rim_line
+
+            // --- Audio ---------------------------------------------------
+            group {
+                show: shown == 1
+                size: inner, 18
+                text "Volume" { at: 0, 9; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+                text "{if(audio.muted, 0, audio.volume * 100)}%" { at: inner, 9; anchor: right center; size: 13; weight: 500; family: "Geist Mono"; color: ink_dim }
+            }
+            row {
+                show: shown == 1
+                align: center
+                gap: 10
+                group {
+                    size: 28, 28
+                    prop hover = 0 ~quick
+                    box { at: 14, 14; size: 28, 28; corner: 14; color: veil; opacity: 50% + 50% * hover }
+                    figure vol_x { at: 14, 14; size: 16, 16; color: ink; show: audio.muted }
+                    figure vol_2 { at: 14, 14; size: 16, 16; color: ink; show: not audio.muted }
+                    zone box mute_hit { at: 14, 14; size: 28, 28; corner: 14; cursor: pointer; label: if(audio.muted, "Unmute", "Mute"); role: toggle; checked: audio.muted }
+                    on enter mute_hit { hover: 1 }
+                    on leave mute_hit { hover: 0 }
+                    on press mute_hit { emit toggle_mute }
+                }
+                Slider(audio.volume, set_volume, w: inner - 38, accent: accent)
+            }
+
+            // --- Brightness ----------------------------------------------
+            group {
+                show: shown == 2
+                size: inner, 18
+                text "Brightness" { at: 0, 9; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+                text "{mon.$screen.light * 100}%" { at: inner, 9; anchor: right center; size: 13; weight: 500; family: "Geist Mono"; color: ink_dim; show: mon.$screen.has_light }
+            }
+            row {
+                show: shown == 2 and mon.$screen.has_light
+                align: center
+                gap: 10
+                group {
+                    size: 28, 28
+                    box { at: 14, 14; size: 28, 28; corner: 14; color: veil; opacity: 50% }
+                    figure sun { at: 14, 14; size: 16, 16; color: ink }
+                }
+                Slider(mon.$screen.light, set_light, w: inner - 38, accent: accent)
+            }
+            text "This display can't be dimmed from here (no DDC/CI)." {
+                show: shown == 2 and not mon.$screen.has_light
+                width: inner
+                size: 12.5
+                family: "Geist"
+                color: ink_dim
+            }
+
+            // --- Wi-Fi ---------------------------------------------------
+            row {
+                show: shown == 3
+                align: center
+                group {
+                    size: inner - 44, 24
+                    text "Wi-Fi" { at: 0, 12; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+                }
+                Switch(network.wifi, toggle_wifi, accent: accent)
+            }
+            group {
+                show: shown == 3
+                size: inner, 36
+                box { from: 0, 0; size: inner, 36; corner: 12; color: veil }
+                text network.name { at: 12, 18; anchor: left center; width: inner - 90; lines: 1; size: 12.5; weight: 500; family: "Geist"; color: ink; show: network.kind != none }
+                text "Not connected" { at: 12, 18; anchor: left center; size: 12.5; family: "Geist"; color: ink_dim; show: network.kind == none }
+                text "Wired" { at: inner - 12, 18; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim; show: network.kind == wired }
+                text "{wifi_pct}%" { at: inner - 12, 18; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim; show: network.kind == wifi }
+            }
+
+            // --- Bluetooth -----------------------------------------------
+            row {
+                show: shown == 4
+                align: center
+                group {
+                    size: inner - 44, 24
+                    text "Bluetooth" { at: 0, 12; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+                }
+                Switch(bluetooth.powered, toggle_bt, accent: accent)
+            }
+            column {
+                show: shown == 4 and bluetooth.powered
+                gap: 6
+                for d in bt_devs {
+                    group {
+                        show: d.connected
+                        size: inner, 36
+                        box { from: 0, 0; size: inner, 36; corner: 12; color: veil }
+                        text d.name { at: 12, 18; anchor: left center; width: inner - 80; lines: 1; size: 12.5; weight: 500; family: "Geist"; color: ink }
+                        text "{d.battery * 100}%" { at: inner - 12, 18; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim; show: d.battery >= 0 }
+                    }
+                }
+                text "No devices connected" { show: not bt_connected; size: 12.5; family: "Geist"; color: ink_dim }
+            }
+            text "Bluetooth is off" { show: shown == 4 and not bluetooth.powered; size: 12.5; family: "Geist"; color: ink_dim }
+        }
+    }
+}

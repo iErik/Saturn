@@ -1,0 +1,19 @@
+// The pin, at the pill's left end: pinned, the pill keeps its strip of the
+// screen; unpinned, it hides itself until the pointer reaches the bottom edge.
+
+part Pin {
+    group {
+        size: 30, pill_h
+        prop pin_hover = 0 ~quick
+        box { at: 15, pill_h / 2; size: 28, 28; corner: 14; color: veil; opacity: pin_hover }
+        figure pin { at: 15, pill_h / 2; size: 15, 15; color: ink; show: pinned }
+        figure pin_off { at: 15, pill_h / 2; size: 15, 15; color: ink_dim; show: not pinned }
+        zone box pin_hit { at: 15, pill_h / 2; size: 30, 30; corner: 15; cursor: pointer; label: if(pinned, "Unpin", "Pin"); role: toggle; checked: pinned }
+        on enter pin_hit { pin_hover: 1 }
+        on leave pin_hit { pin_hover: 0 }
+        // Unpinning with the pointer on the pill keeps it shown until the
+        // pointer leaves.
+        on press pin_hit { toggle pinned; revealed = screen.index }
+    }
+    box { size: 1, 16; color: ink_faint }
+}

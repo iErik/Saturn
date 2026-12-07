@@ -1,0 +1,42 @@
+// The Pleamar Shell's Skins: every value that differs between them, in one place
+// (docs/architecture.md §3). Each `let` picks by the Active Skin, the scene's
+// `skin` fact, in its order: liquid, frosted, classic.
+//
+// Adding a Skin: add its name to `fact skin` in saturn.plm and one more value
+// to every `pick` below.
+
+library Skins {
+    // Ink: icons and words.
+    let ink = pick(skin, #f5f7fa, #f7f8fa, #e9ebef)
+    let ink_dim = pick(skin, #f5f7fa8c, #f7f8fa99, #e9ebef80)
+    let ink_faint = pick(skin, #f5f7fa38, #f7f8fa40, #e9ebef33)
+
+    // Accents: the active Workspace's glow, sliders and switches; urgent Workspaces.
+    let accent = pick(skin, #9cc4ff, #b9d4ff, #7aa2f7)
+    let warn = pick(skin, #ffb86b, #ffc58a, #e0af68)
+
+    // The plates: the pill and the cards. With glass, this is the glass's tint.
+    let plate = pick(skin, #14171c, #1c2027, #1a1b20)
+    let rim_line = pick(skin, #ffffff2e, #ffffff38, #ffffff14)
+    // A veil inside a card (a row, the hover of a button): never more glass.
+    let veil = pick(skin, #ffffff12, #ffffff16, #ffffff0d)
+
+    // The material. Classic is an opaque plate: no glass at all.
+    let glass_amt = pick(skin, 100%, 100%, 0%)
+    let frost_amt = pick(skin, 30%, 100%, 0%)
+    let tint_amt = pick(skin, 16%, 34%, 0%)
+    let smoke_amt = pick(skin, 18%, 28%, 0%)
+    let refract = pick(skin, 130%, 70%, 0%)
+    let disperse = pick(skin, 70%, 25%, 0%)
+    let shine_amt = pick(skin, 100%, 70%, 0%)
+    let shadow_a = pick(skin, 28%, 30%, 45%)
+
+    // Shapes.
+    let pill_h = 44
+    let pill_corner = pick(skin, 22, 22, 12)
+    let card_corner = pick(skin, 24, 24, 12)
+
+    // Type: Geist for words, Geist Mono for numbers (the fonts travel with the
+    // Shell, in fonts/).
+    let clock_size = 15
+}

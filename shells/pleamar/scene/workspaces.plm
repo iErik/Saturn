@@ -1,0 +1,53 @@
+// The Workspaces of this copy's monitor: a row of dots in slots of equal
+// width, and one indicator that glides to the active slot. The slots never
+// change size, so nothing else moves when the active Workspace changes; the
+// indicator stretches a little with its speed, like a drop of liquid.
+// Pressing a dot activates its Workspace through saturnctl.
+
+part Workspaces {
+    let slot = 18
+
+    group {
+        // Its own spring: unhurried, and it never overshoots.
+        prop pos = 0 ~250ms
+        follow pos = max(strip.$screen.active, 0)
+        show: daemon_up
+        size: max(strip.$screen.n, 1) * slot, pill_h
+
+        row {
+            gap: 0
+            for w in ws key w.id {
+                group {
+                    prop hover = 0 ~quick
+                    show: w.scr == screen.index
+                    size: slot, pill_h
+                    zone box hit { at: slot / 2, pill_h / 2; size: slot, 28; cursor: pointer; label: "Workspace {w.idx}"; role: tab; selected: w.active }
+                    box {
+                        at: slot / 2, pill_h / 2
+                        size: 6, 6
+                        corner: 3
+                        color: if(w.urgent, warn, mix(ink_faint, ink_dim, hover))
+                    }
+                    on enter hit { hover: 1 }
+                    on leave hit { hover: 0 }
+                    on press hit { emit activate(w.index) }
+                }
+            }
+        }
+
+        box indicator {
+            at: slot / 2 + slot * pos, pill_h / 2
+            size: 20 + min(abs(vel(pos)) * 5, 12), 6
+            corner: 3
+            color: ink
+            opacity: if(strip.$screen.active >= 0, 100%, 0%)
+        }
+    }
+
+    // Without saturnctl there is nothing to show: say so, quietly.
+    group {
+        show: not daemon_up
+        size: 22, pill_h
+        box { at: 11, pill_h / 2; size: 14, 6; corner: 3; color: ink_faint }
+    }
+}
