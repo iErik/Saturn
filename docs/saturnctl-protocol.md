@@ -95,6 +95,8 @@ Disabled Outputs are not listed.
 | `is_active` | bool | visible on its Output |
 | `is_focused` | bool | the active Workspace of the focused Output |
 | `is_urgent` | bool | always `false` on Hyprland for now |
+| `column` | integer | its column in a scrolling layout, from 1, left to right (niri); `0` when the Compositor has no columns (Hyprland), or the Window is floating or on no Workspace |
+| `row` | integer | its place in that column, from 1, top to bottom; `0` when `column` is |
 
 Sorted by `output`, then `index`.
 

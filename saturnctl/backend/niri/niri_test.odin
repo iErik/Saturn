@@ -84,6 +84,11 @@ test_parse_windows :: proc(t: ^testing.T) {
 	testing.expect_value(t, windows[1].is_floating, true)
 	testing.expect_value(t, windows[2].workspace_id, "")
 	testing.expect_value(t, windows[2].is_urgent, true)
+	// The place in the scrolling layout; floating Windows have none.
+	testing.expect_value(t, windows[0].column, 2)
+	testing.expect_value(t, windows[0].row, 1)
+	testing.expect_value(t, windows[1].column, 0)
+	testing.expect_value(t, windows[1].row, 0)
 }
 
 @(test)
@@ -96,7 +101,7 @@ test_events :: proc(t: ^testing.T) {
 	testing.expect(t, event_is_relevant("WorkspaceActivated"))
 	testing.expect(t, event_is_relevant("WindowOpenedOrChanged"))
 	testing.expect(t, event_is_relevant("WindowFocusChanged"))
-	testing.expect(t, !event_is_relevant("WindowLayoutsChanged"))
+	testing.expect(t, event_is_relevant("WindowLayoutsChanged"))
 	testing.expect(t, !event_is_relevant("WindowFocusTimestampChanged"))
 	testing.expect(t, !event_is_relevant("KeyboardLayoutsChanged"))
 	testing.expect(t, !event_is_relevant("Ok"))

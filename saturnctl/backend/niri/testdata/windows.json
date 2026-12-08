@@ -1,5 +1,5 @@
 [
-  {"id": 17, "title": "Terminal", "app_id": "kitty", "pid": 1234, "workspace_id": 3, "is_focused": true, "is_floating": false, "is_urgent": false, "layout": {"pos_in_scrolling_layout": [1, 1], "tile_size": [1000.0, 1000.0], "window_size": [1000, 1000], "tile_pos_in_workspace_view": null, "window_offset_in_tile": [0.0, 0.0]}, "focus_timestamp": {"secs": 10, "nanos": 0}},
+  {"id": 17, "title": "Terminal", "app_id": "kitty", "pid": 1234, "workspace_id": 3, "is_focused": true, "is_floating": false, "is_urgent": false, "layout": {"pos_in_scrolling_layout": [2, 1], "tile_size": [1000.0, 1000.0], "window_size": [1000, 1000], "tile_pos_in_workspace_view": null, "window_offset_in_tile": [0.0, 0.0]}, "focus_timestamp": {"secs": 10, "nanos": 0}},
   {"id": 5, "title": null, "app_id": null, "pid": null, "workspace_id": 2, "is_focused": false, "is_floating": true, "is_urgent": false, "layout": {}, "focus_timestamp": null},
   {"id": 21, "title": "Picture-in-Picture", "app_id": "firefox", "pid": 4321, "workspace_id": null, "is_focused": false, "is_floating": true, "is_urgent": true, "layout": {}, "focus_timestamp": null}
 ]

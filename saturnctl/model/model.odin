@@ -64,6 +64,12 @@ Window :: struct {
 	is_floating:   bool,
 	is_fullscreen: bool,
 	is_urgent:     bool,
+	// The Window's place in a scrolling layout (niri), both from 1: its
+	// column on the Workspace, left to right, and its place in that column,
+	// top to bottom. 0 when the Compositor has no columns, or the Window is
+	// floating or on no Workspace.
+	column:        i64,
+	row:           i64,
 }
 
 Compositor_State :: struct {

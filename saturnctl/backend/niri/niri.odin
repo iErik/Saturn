@@ -197,11 +197,13 @@ event_name :: proc(line: string) -> string {
 }
 
 // event_is_relevant reports whether an event can change the Compositor
-// Model. Frequent events that cannot (layout geometry, focus timestamps) are
-// ignored so they do not trigger refreshes.
+// Model. Focus timestamps, which change often and cannot, are ignored so they
+// do not trigger refreshes. Layout changes can (a Window's column and row);
+// the many that only change sizes leave the Model as it was, and the Daemon
+// only tells Subscribers about lists that changed.
 event_is_relevant :: proc(name: string) -> bool {
 	switch name {
-	case "WindowLayoutsChanged", "WindowFocusTimestampChanged":
+	case "WindowFocusTimestampChanged":
 		return false
 	}
 	return strings.has_prefix(name, "Workspace") || strings.has_prefix(name, "Window")
@@ -294,6 +296,12 @@ parse_windows :: proc(v: json.Value, allocator := context.allocator) -> (windows
 			is_floating   = jsonx.get_bool(w, "is_floating"),
 			is_fullscreen = jsonx.get_bool(w, "is_fullscreen"),
 			is_urgent     = jsonx.get_bool(w, "is_urgent"),
+		}
+		if layout, has_layout := jsonx.get_object(w, "layout"); has_layout {
+			if pos, has_pos := jsonx.get_array(layout, "pos_in_scrolling_layout"); has_pos && len(pos) == 2 {
+				win.column, _ = jsonx.as_int(pos[0])
+				win.row, _ = jsonx.as_int(pos[1])
+			}
 		}
 		if win.is_focused {
 			focused_id = win.id
