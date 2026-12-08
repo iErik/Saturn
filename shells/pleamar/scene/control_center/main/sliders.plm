@@ -25,6 +25,16 @@ part Sliders {
             size: 36, 28
             text "{if(audio.muted, 0, audio.volume * 100)}%" { at: 36, 14; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim }
         }
+        group {
+            size: 24, 28
+            prop sound_more_hover = 0 ~quick
+            box { at: 12, 14; size: 24, 24; corner: 12; color: veil; opacity: 40% + 60% * sound_more_hover }
+            figure more { at: 12, 14; size: 14, 14; color: mix(ink_dim, ink, sound_more_hover) }
+            zone box sound_more_hit { at: 12, 14; size: 24, 28; corner: 12; cursor: pointer; label: "Audio devices" }
+            on enter sound_more_hit { sound_more_hover: 1 }
+            on leave sound_more_hit { sound_more_hover: 0 }
+            on press sound_more_hit { cc_page = sound }
+        }
     }
 
     // --- Brightness --------------------------------------------------
@@ -45,7 +55,7 @@ part Sliders {
             }
             group {
                 show: mon.$screen.has_light
-                size: slider_w + 46, 28
+                size: slider_w + 46 + 30, 28
                 row {
                     align: center
                     gap: 10
@@ -54,11 +64,12 @@ part Sliders {
                         size: 36, 28
                         text "{mon.$screen.light * 100}%" { at: 36, 14; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim }
                     }
+                    space 20
                 }
             }
             group {
                 show: not mon.$screen.has_light
-                size: slider_w + 46, 28
+                size: slider_w + 46 + 30, 28
                 text "No DDC/CI on this display" { at: 0, 14; anchor: left center; size: 12.5; family: "Geist"; color: ink_dim }
             }
         }

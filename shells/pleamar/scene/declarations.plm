@@ -6,6 +6,8 @@ part Declarations {
     figure vol_0 = file "../icons/volume.svg"
     figure vol_1 = file "../icons/volume-1.svg"
     figure vol_2 = file "../icons/volume-2.svg"
+    figure mic = file "../icons/mic.svg"
+    figure mic_off = file "../icons/mic-off.svg"
     figure sun = file "../icons/sun.svg"
     figure pin = file "../icons/pin.svg"
     figure pin_off = file "../icons/pin-off.svg"

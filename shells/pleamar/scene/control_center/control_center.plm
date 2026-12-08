@@ -11,17 +11,19 @@
 part ControlCenter {
     // `cc_area` is the panel's whole glass, margins included, so a pointer
     // resting anywhere on it is not away.
-    on away pill, toolbar, cc_area, cc_main, cc_wifi, cc_bt, cc_clip for 1500ms while cc_here and not cc_busy { cc_open = false }
+    on away pill, toolbar, cc_area, cc_main, cc_wifi, cc_bt, cc_sound, cc_clip for 1500ms while cc_here and not cc_busy { cc_open = false }
 
     // Each page's presence, 0 to 1: they cross-fade, the main page leaving
     // to the left and the others coming in from the right.
     prop pg_main = 1 ~260ms
     prop pg_wifi = 0 ~260ms
     prop pg_bt = 0 ~260ms
+    prop pg_sound = 0 ~260ms
     prop pg_clip = 0 ~260ms
     follow pg_main = if(cc_page == main, 1, 0)
     follow pg_wifi = if(cc_page == wifi, 1, 0)
     follow pg_bt = if(cc_page == bluetooth, 1, 0)
+    follow pg_sound = if(cc_page == sound, 1, 0)
     follow pg_clip = if(cc_page == clipboard, 1, 0)
 
     // Pages stand on the pill (anchored at their bottom), so a page that is
@@ -76,6 +78,15 @@ part ControlCenter {
             opacity: pg_bt
             show: pg_bt > 0.01
             include "bluetooth/bluetooth.plm"
+        }
+
+        column cc_sound {
+            at: cx + 40 * (1 - pg_sound), cc_bottom
+            anchor: center bottom
+            gap: 14
+            opacity: pg_sound
+            show: pg_sound > 0.01
+            include "sound/sound.plm"
         }
 
         column cc_clip {

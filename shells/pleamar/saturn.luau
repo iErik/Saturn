@@ -480,8 +480,77 @@ run("ddcutil", { "detect", "--brief" }, function(out, code)
 end)
 
 ---------------------------------------------------------------------------
--- Audio
+-- Audio: output & input volume, mute, and device selection
 ---------------------------------------------------------------------------
+
+local MAX_AUDIO_DEVS = 12
+local audio_out_rows: { any } = {}
+local audio_in_rows: { any } = {}
+
+local function active_device_name(rows: { any }, empty_label: string): string
+	for _, r in rows do
+		if r.active and type(r.name) == "string" and r.name ~= "" then
+			return r.name
+		end
+	end
+	if #rows == 0 then
+		return empty_label
+	end
+	return rows[1].name or empty_label
+end
+
+local function publish_sound_status()
+	if fact.sound_tab == "input" then
+		text.sound_status = active_device_name(audio_in_rows, "No input device")
+	else
+		text.sound_status = active_device_name(audio_out_rows, "No output device")
+	end
+end
+
+local function build_audio_rows(list: any): { any }
+	local rows: { any } = {}
+	if type(list) ~= "table" then
+		return rows
+	end
+	for _, d in list do
+		if #rows >= MAX_AUDIO_DEVS then
+			break
+		end
+		if type(d) == "table" and d.id ~= nil then
+			local label = if type(d.name) == "string" and d.name ~= "" then d.name else tostring(d.id)
+			table.insert(rows, {
+				key = tostring(d.id),
+				id = d.id,
+				name = label,
+				active = d.default == true,
+			})
+		end
+	end
+	return rows
+end
+
+sys.watch("audio", function(state)
+	if type(state) ~= "table" then
+		return
+	end
+	local prev_out_n = fact.audio_out_n
+	local prev_in_n = fact.audio_in_n
+	audio_out_rows = build_audio_rows(state.outputs)
+	audio_in_rows = build_audio_rows(state.inputs)
+	model.audio_outs = audio_out_rows
+	model.audio_ins = audio_in_rows
+	fact.audio_out_n = #audio_out_rows
+	fact.audio_in_n = #audio_in_rows
+	if fact.cc_open and fact.cc_page == "sound" and (prev_out_n ~= fact.audio_out_n or prev_in_n ~= fact.audio_in_n) then
+		moving()
+	end
+	publish_sound_status()
+end)
+
+on("fact:sound_tab", function()
+	moving()
+	publish_sound_status()
+end)
 
 on("set_volume", function(v)
 	sys.call("audio.volume", math.clamp(arg(v, "v"), 0, 1))
@@ -494,6 +563,34 @@ end)
 
 on("toggle_mute", function()
 	sys.call("audio.mute")
+end)
+
+on("set_input_volume", function(v)
+	pcall(sys.call, "audio.input", math.clamp(arg(v, "v"), 0, 1))
+end)
+
+on("toggle_input_mute", function()
+	pcall(sys.call, "audio.input_mute")
+end)
+
+on("audio_out_pick", function(i)
+	local r = audio_out_rows[(tonumber(arg(i, "i")) or -1) + 1]
+	if r and r.id ~= nil then
+		local ok, err = pcall(sys.call, "audio.default", r.id)
+		if not ok then
+			log("could not select audio output: " .. tostring(err))
+		end
+	end
+end)
+
+on("audio_in_pick", function(i)
+	local r = audio_in_rows[(tonumber(arg(i, "i")) or -1) + 1]
+	if r and r.id ~= nil then
+		local ok, err = pcall(sys.call, "audio.default", r.id)
+		if not ok then
+			log("could not select audio input: " .. tostring(err))
+		end
+	end
 end)
 
 ---------------------------------------------------------------------------

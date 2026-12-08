@@ -32,7 +32,7 @@ scene Saturn {
 
     permissions {
         run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh"
-        services: "clock", "apps", "audio", "audio.volume", "audio.step", "audio.mute", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
+        services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
     font file "fonts/Geist-Regular.otf"
@@ -60,7 +60,7 @@ scene Saturn {
 
     // --- Services ---------------------------------------------------------
     service clock as now { hour: number; minute: number; weekday: number }
-    service audio { volume: number; muted: bool }
+    service audio { volume: number; muted: bool; input: number; input_muted: bool }
     service network { online: bool; kind: none | wired | wifi = none; name: text; strength: number; wifi: bool }
     model bt_devs max 8 { name: text; connected: bool; battery: number = -1 }
     // Declaring `pairing` makes BlueZ ask this scene when a device it
@@ -106,7 +106,7 @@ scene Saturn {
     // of its pages is shown (the logic goes back to `main` once it closes).
     fact cc_open = false
     fact cc_screen = -1
-    fact cc_page: main | wifi | bluetooth | clipboard = main
+    fact cc_page: main | wifi | bluetooth | sound | clipboard = main
     let cc_here = cc_open and cc_screen == screen.index
     // The toolbar: a second level of the pill, above it, opened by the
     // toolbar button on one monitor (toolbar/toolbar.plm). It and the Control
@@ -183,11 +183,24 @@ scene Saturn {
     // While a question is open, the Control Center does not close by itself.
     let cc_busy = wifi_prompt or bluetooth.pairing != none
 
+    // The Sound page: output and input device pickers, plus per-direction
+    // volume and mute (saturn.luau fills both lists from the audio service).
+    fact sound_tab: output | input = output
+    text sound_status = ""
+    model audio_outs max 12 { key: text; name: text; active: bool }
+    model audio_ins max 12 { key: text; name: text; active: bool }
+    fact audio_out_n = 0
+    fact audio_in_n = 0
+
     // --- Events the logic answers -----------------------------------------
     event activate(i) ->
     event set_volume(v) ->
     event volume_wheel(n) ->
     event toggle_mute ->
+    event set_input_volume(v) ->
+    event toggle_input_mute ->
+    event audio_out_pick(i) ->
+    event audio_in_pick(i) ->
     event set_light(v) ->
     event light_wheel(s, n) ->
     event toggle_wifi ->

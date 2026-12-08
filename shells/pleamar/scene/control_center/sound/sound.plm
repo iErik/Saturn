@@ -1,0 +1,179 @@
+// The Sound page: output and input device pickers, plus volume and mute
+// controls for the active tab (Output or Input). Opened from the chevron at
+// the right end of the Volume slider (main/sliders.plm). `sound_h` tall
+// (sizes.plm).
+
+part Sound {
+    // --- Header (back button, title, active device name) --------------
+    row {
+        align: center
+        gap: 10
+        group {
+            size: 28, head_h
+            prop sound_back_hover = 0 ~quick
+            box { at: 14, head_h / 2; size: 28, 28; corner: 14; color: veil; opacity: 50% + 50% * sound_back_hover }
+            figure back { at: 14, head_h / 2; size: 16, 16; color: ink }
+            zone box sound_back_hit { at: 14, head_h / 2; size: 32, 32; corner: 16; cursor: pointer; label: "Back" }
+            on enter sound_back_hit { sound_back_hover: 1 }
+            on leave sound_back_hit { sound_back_hover: 0 }
+            on press sound_back_hit { cc_page = main }
+        }
+        group {
+            size: inner - 38, head_h
+            text "Sound" { at: 0, 9; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+            text sound_status { at: 0, 27; anchor: left center; width: inner - 42; lines: 1; size: 11.5; family: "Geist"; color: ink_dim }
+        }
+    }
+
+    // --- Segmented Output / Input switcher ----------------------------
+    group {
+        size: inner, sound_tab_h
+        prop sound_tab_k = 0 ~quick
+        follow sound_tab_k = if(sound_tab == input, 1, 0)
+        let tab_w = (inner - 6) / 2
+
+        box { from: 0, 0; size: inner, sound_tab_h; corner: 15; color: veil; opacity: 60% }
+        box {
+            from: 3 + tab_w * sound_tab_k, 3
+            size: tab_w, sound_tab_h - 6
+            corner: 12
+            color: accent
+            opacity: 22%
+        }
+        box {
+            from: 3 + tab_w * sound_tab_k, 3
+            size: tab_w, sound_tab_h - 6
+            corner: 12
+            stroke: 1
+            color: accent
+            opacity: 45%
+        }
+
+        text "Output" {
+            at: 3 + tab_w / 2, sound_tab_h / 2
+            anchor: center
+            size: 12
+            weight: if(sound_tab == output, 600, 500)
+            family: "Geist"
+            color: if(sound_tab == output, accent, ink_dim)
+        }
+        text "Input" {
+            at: 3 + tab_w + tab_w / 2, sound_tab_h / 2
+            anchor: center
+            size: 12
+            weight: if(sound_tab == input, 600, 500)
+            family: "Geist"
+            color: if(sound_tab == input, accent, ink_dim)
+        }
+
+        zone box tab_out_hit {
+            from: 0, 0
+            size: inner / 2, sound_tab_h
+            corner: 15
+            cursor: pointer
+            label: "Output devices"
+            role: tab
+            selected: sound_tab == output
+        }
+        zone box tab_in_hit {
+            from: inner / 2, 0
+            size: inner / 2, sound_tab_h
+            corner: 15
+            cursor: pointer
+            label: "Input devices"
+            role: tab
+            selected: sound_tab == input
+        }
+        on press tab_out_hit { sound_tab = output }
+        on press tab_in_hit { sound_tab = input }
+    }
+
+    // --- Active tab's volume & mute slider ----------------------------
+    row {
+        show: sound_tab == output
+        align: center
+        gap: 10
+        group {
+            size: 28, 28
+            prop s_mute_hover = 0 ~quick
+            box { at: 14, 14; size: 28, 28; corner: 14; color: veil; opacity: 50% + 50% * s_mute_hover }
+            figure vol_x { at: 14, 14; size: 16, 16; color: ink; show: audio.muted or audio.volume < 0.005 }
+            figure vol_0 { at: 14, 14; size: 16, 16; color: ink; show: not audio.muted and audio.volume >= 0.005 and audio.volume < 0.2 }
+            figure vol_1 { at: 14, 14; size: 16, 16; color: ink; show: not audio.muted and audio.volume >= 0.2 and audio.volume < 0.6 }
+            figure vol_2 { at: 14, 14; size: 16, 16; color: ink; show: not audio.muted and audio.volume >= 0.6 }
+            zone box s_mute_hit { at: 14, 14; size: 28, 28; corner: 14; cursor: pointer; label: if(audio.muted, "Unmute output", "Mute output"); role: toggle; checked: audio.muted }
+            on enter s_mute_hit { s_mute_hover: 1 }
+            on leave s_mute_hit { s_mute_hover: 0 }
+            on press s_mute_hit { emit toggle_mute }
+        }
+        Slider(audio.volume, set_volume, w: sound_slider_w, accent: accent)
+        group {
+            size: 36, 28
+            text "{if(audio.muted, 0, audio.volume * 100)}%" { at: 36, 14; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim }
+        }
+    }
+
+    row {
+        show: sound_tab == input
+        align: center
+        gap: 10
+        group {
+            size: 28, 28
+            prop mic_mute_hover = 0 ~quick
+            box { at: 14, 14; size: 28, 28; corner: 14; color: veil; opacity: 50% + 50% * mic_mute_hover }
+            figure mic_off { at: 14, 14; size: 16, 16; color: warn; show: audio.input_muted or audio.input < 0.005 }
+            figure mic { at: 14, 14; size: 16, 16; color: ink; show: not audio.input_muted and audio.input >= 0.005 }
+            zone box mic_mute_hit { at: 14, 14; size: 28, 28; corner: 14; cursor: pointer; label: if(audio.input_muted, "Unmute microphone", "Mute microphone"); role: toggle; checked: audio.input_muted }
+            on enter mic_mute_hit { mic_mute_hover: 1 }
+            on leave mic_mute_hit { mic_mute_hover: 0 }
+            on press mic_mute_hit { emit toggle_input_mute }
+        }
+        Slider(audio.input, set_input_volume, w: sound_slider_w, accent: accent)
+        group {
+            size: 36, 28
+            text "{if(audio.input_muted, 0, audio.input * 100)}%" { at: 36, 14; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim }
+        }
+    }
+
+    // --- Output devices list ------------------------------------------
+    Empty("No output devices") { show: sound_tab == output and audio_out_n == 0 }
+
+    group {
+        show: sound_tab == output and audio_out_n > 0
+        size: inner, sound_list_h
+        column sound_out_list {
+            at: 0, 0
+            gap: item_gap
+            view: inner, sound_list_h
+            for d in audio_outs key d.key {
+                Item(d.name, audio_out_pick, d.index, lit: d.active) {
+                    figure vol_2 { at: 20, item_h / 2; size: 15, 15; color: if(d.active, accent, ink_dim) }
+                    text d.name { at: 38, item_h / 2; anchor: left center; width: inner - 70; lines: 1; size: 12.5; weight: if(d.active, 600, 500); family: "Geist"; color: if(d.active, accent, ink) }
+                    ellipse { at: inner - 16, item_h / 2; radius: 4; color: accent; show: d.active }
+                }
+            }
+        }
+        box { from: inner + 7, sound_list_h * sound_out_list.scroll / max(sound_out_list.content, 1); size: 3, sound_list_h * sound_list_h / max(sound_out_list.content, sound_list_h); corner: 1.5; color: ink; opacity: if(sound_out_list.content > sound_list_h + 1, 28%, 0%) }
+    }
+
+    // --- Input devices list -------------------------------------------
+    Empty("No input devices") { show: sound_tab == input and audio_in_n == 0 }
+
+    group {
+        show: sound_tab == input and audio_in_n > 0
+        size: inner, sound_list_h
+        column sound_in_list {
+            at: 0, 0
+            gap: item_gap
+            view: inner, sound_list_h
+            for d in audio_ins key d.key {
+                Item(d.name, audio_in_pick, d.index, lit: d.active) {
+                    figure mic { at: 20, item_h / 2; size: 15, 15; color: if(d.active, accent, ink_dim) }
+                    text d.name { at: 38, item_h / 2; anchor: left center; width: inner - 70; lines: 1; size: 12.5; weight: if(d.active, 600, 500); family: "Geist"; color: if(d.active, accent, ink) }
+                    ellipse { at: inner - 16, item_h / 2; radius: 4; color: accent; show: d.active }
+                }
+            }
+        }
+        box { from: inner + 7, sound_list_h * sound_in_list.scroll / max(sound_in_list.content, 1); size: 3, sound_list_h * sound_list_h / max(sound_in_list.content, sound_list_h); corner: 1.5; color: ink; opacity: if(sound_in_list.content > sound_list_h + 1, 28%, 0%) }
+    }
+}
