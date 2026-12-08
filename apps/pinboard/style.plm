@@ -1,0 +1,35 @@
+// Pinboard's visual tokens.
+//
+// Kept in a library (mirroring Saturn's common/skins.plm) so a future Saturn
+// liquid-glass frame option can swap values cleanly without changing the
+// canvas structure.
+
+library Style {
+    // Canvas: neutral dark matte so reference colours stay accurate.
+    let canvas_bg = #18181b
+    let grid_dot = #565660
+    let win_border = #ffffff18
+
+    // Ink.
+    let ink = #f4f4f6
+    let ink_dim = #f4f4f6b8
+    let ink_faint = #f4f4f688
+
+    // Accents: selection ring and drag-over highlight.
+    let accent = #9cc4ff
+    let danger_bg = #e5484d40
+    let danger_ink = #ff8a8e
+
+    // Auto-hiding top strip and bottom-right status pill.
+    let strip_bg = #18181be8
+    let strip_border = #ffffff14
+    let veil = #ffffff16
+    let pill_bg = #111114e0
+    let pill_border = #ffffff1a
+
+    // Geometry.
+    let win_corner = 10
+    let strip_h = 34
+    let resize_edge = 5
+    let resize_corner = 11
+}

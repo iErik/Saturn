@@ -1148,6 +1148,27 @@ on("clip_pick", function(i)
 	fact.toolbar_open = false
 end)
 
+-- The Pinboard tool: focuses the open Pinboard Window via saturnctl if one is
+-- already running, otherwise launches it detached from the Shell.
+local PINBOARD_SCRIPT = "scripts/pinboard.sh"
+local PINBOARD_APP_ID = "saturn.pinboard"
+
+on("pinboard_open", function()
+	moving()
+	if fact.cc_open then
+		fact.cc_open = false
+		cc_closed()
+	end
+	fact.toolbar_open = false
+	for _, win in windows do
+		if win.app_id == PINBOARD_APP_ID and win.id then
+			run("saturnctl", { "focus-window", tostring(win.id) })
+			return
+		end
+	end
+	run("sh", { PINBOARD_SCRIPT }, nil, { output = false })
+end)
+
 on("fact:cc_page", function(page)
 	moving()
 	want_scan()

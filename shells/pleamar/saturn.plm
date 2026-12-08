@@ -31,7 +31,7 @@ scene Saturn {
     }
 
     permissions {
-        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh"
+        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh"
         services: "clock", "apps", "audio", "audio.volume", "audio.step", "audio.mute", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
@@ -126,6 +126,7 @@ scene Saturn {
     event clip_toggle(s) ->
     event clip_pick(i) ->
     event clip_clear ->
+    event pinboard_open ->
 
     // The glass bends what is behind it from screenshots of the surface,
     // with the scene in them: at most one every 50 ms, after every frame of
