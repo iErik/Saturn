@@ -1,10 +1,14 @@
 #!/bin/sh
-# The colour picker's reading of a pixel (saturn.luau), so the scene's
+# The colour picker's reading of a pixel (picker.luau), so the scene's
 # permissions can name this file instead of a whole shell:
 #   color.sh pixel OUTPUT X Y WIDTH
 # prints the red, green and blue (0 to 255) of the pixel at X, Y of the
 # monitor OUTPUT, in logical pixels of a monitor WIDTH wide (0: as wide as
 # its screenshot, scale 1).
+#   color.sh point X Y
+# prints the same for the pixel at X, Y of the whole desktop (logical
+# pixels, as saturnctl places the Outputs): one pixel, so it is quick
+# enough to follow the pointer.
 set -eu
 case "${1:-}" in
 pixel)
@@ -23,8 +27,11 @@ pixel)
 	magick "$shot" -crop "1x1+$x+$y" +repage -format "%[fx:round(255*r)] %[fx:round(255*g)] %[fx:round(255*b)]\n" info:
 	rm -f "$shot"
 	;;
+point)
+	grim -g "$2,$3 1x1" -t ppm - | magick ppm:- -format "%[fx:round(255*r)] %[fx:round(255*g)] %[fx:round(255*b)]\n" info:
+	;;
 *)
-	echo "usage: color.sh pixel OUTPUT X Y WIDTH" >&2
+	echo "usage: color.sh pixel OUTPUT X Y WIDTH | point X Y" >&2
 	exit 2
 	;;
 esac

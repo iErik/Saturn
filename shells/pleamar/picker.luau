@@ -1,7 +1,9 @@
 -- The colour picker's cover (picker.plm): reads the pixel clicked and tells
 -- the Shell (saturn.luau) with `pleamar --say saturn`, as one number,
 -- red × 65536 + green × 256 + blue (`--say` carries one). Escape tells it
--- `color_cancel`.
+-- `color_cancel`. While picking, it also reads the pixel under the pointer
+-- as it moves and sends it as `color_hover`, so the Shell's floor shows the
+-- colour live.
 
 -- How long the cover takes to go before the screen is read, so it is not
 -- in the screenshot.
@@ -47,3 +49,84 @@ end)
 on("cancelled", function()
 	tell_shell("emit color_cancel")
 end)
+
+---------------------------------------------------------------------------
+-- Live: the colour under the pointer
+---------------------------------------------------------------------------
+
+-- Where each monitor is on the desktop, from saturnctl's Outputs, to read
+-- one pixel there with grim (`color.sh point`). Asked each time picking
+-- starts: monitors come and go.
+local places: { [string]: { number } } = {}
+-- One reading at a time, always of the newest place; at least this long
+-- between two.
+local GAP_MS = 40
+local busy = false
+local wanted: { number }? = nil
+local last_sent = -1
+local read_next: () -> ()
+
+local function load_places()
+	run("saturnctl", { "outputs" }, function(out, code)
+		if code ~= 0 or type(out) ~= "string" then
+			return
+		end
+		local ok, list = pcall(json.decode, out)
+		if not ok or type(list) ~= "table" then
+			return
+		end
+		local by_name = {}
+		for _, o in list do
+			if type(o.name) == "string" and tonumber(o.x) and tonumber(o.y) then
+				by_name[o.name] = { tonumber(o.x) :: number, tonumber(o.y) :: number }
+			end
+		end
+		places = by_name
+		read_next()
+	end)
+end
+
+function read_next()
+	if busy or not wanted or not fact.picking then
+		return
+	end
+	local w = wanted :: { number }
+	local name = text["screen." .. w[1] .. ".name"]
+	local at = name and places[name]
+	if not at then
+		return -- kept until the places arrive (load_places)
+	end
+	wanted = nil
+	busy = true
+	local gx, gy = string.format("%d", at[1] + w[2]), string.format("%d", at[2] + w[3])
+	run("sh", { "scripts/color.sh", "point", gx, gy }, function(out, code)
+		local r, g, b = string.match(out or "", "(%d+)%D+(%d+)%D+(%d+)")
+		if code == 0 and r and fact.picking then
+			local rgb = (tonumber(r) :: number) * 65536 + (tonumber(g) :: number) * 256 + (tonumber(b) :: number)
+			if rgb ~= last_sent then
+				last_sent = rgb
+				tell_shell("emit color_hover " .. string.format("%d", rgb))
+			end
+		end
+		after(GAP_MS, function()
+			busy = false
+			read_next()
+		end)
+	end)
+end
+
+on("hover", function(p)
+	wanted = { arg(p, "s", 1), arg(p, "x", 2), arg(p, "y", 3) }
+	read_next()
+end)
+
+on("fact:picking", function(picking)
+	if picking then
+		last_sent = -1
+		load_places()
+	else
+		wanted = nil
+	end
+end)
+
+load_places()

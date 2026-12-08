@@ -1124,6 +1124,9 @@ end)
 local MODELS = { "hex", "rgb", "hsl", "hsv", "oklch", "cmyk" }
 local COPIED_MS = 1200
 local picked: { number }? = nil -- red, green, blue: 0 to 255
+-- What the floor shows: the colour picked, or while picking the one under
+-- the pointer (`color_hover`).
+local shown: { number }? = nil
 local color_code = ""
 local picker_token = 0
 local copied_token = 0
@@ -1189,10 +1192,29 @@ local function color_text(model: string, r: number, g: number, b: number): strin
 end
 
 local function show_color()
-	if picked then
-		color_code = color_text(fact.color_model, picked[1], picked[2], picked[3])
+	if shown then
+		color_code = color_text(fact.color_model, shown[1], shown[2], shown[3])
 		text.color_code = color_code
 	end
+end
+
+-- Shows `rgb` (red, green, blue, 0 to 255) in the square and the code; nil
+-- shows nothing.
+local function show_rgb(rgb: { number }?)
+	shown = rgb
+	if rgb then
+		fact.color_r = rgb[1] / 255
+		fact.color_g = rgb[2] / 255
+		fact.color_b = rgb[3] / 255
+		fact.color_set = true
+		show_color()
+	else
+		fact.color_set = false
+	end
+end
+
+local function unpack_rgb(n: number): { number }
+	return { math.floor(n / 65536) % 256, math.floor(n / 256) % 256, n % 256 }
 end
 
 local function copy_color()
@@ -1252,19 +1274,25 @@ on("color_picked", function(c)
 	if type(rgb) ~= "number" then
 		return
 	end
-	local got = { math.floor(rgb / 65536) % 256, math.floor(rgb / 256) % 256, rgb % 256 }
-	picked = got
-	fact.color_r = got[1] / 255
-	fact.color_g = got[2] / 255
-	fact.color_b = got[3] / 255
-	fact.color_set = true
-	show_color()
+	picked = unpack_rgb(rgb)
+	show_rgb(picked)
 	copy_color()
 end)
 
+-- From the cover, while picking: the colour under the pointer, shown live
+-- (not copied).
+on("color_hover", function(c)
+	local rgb = arg(c, "c")
+	if fact.picking and type(rgb) == "number" then
+		show_rgb(unpack_rgb(rgb))
+	end
+end)
+
+-- Escape: back to the colour picked before, if any.
 on("color_cancel", function()
 	picker_token += 1
 	fact.picking = false
+	show_rgb(picked)
 end)
 
 function picker_close()

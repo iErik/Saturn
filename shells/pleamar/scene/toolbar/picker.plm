@@ -58,14 +58,15 @@ part Picker {
                 on press swatch_hit { emit color_pick }
             }
 
-            // The code, or what to do. "Copied" for a moment after a copy.
+            // The code, or what to do. While picking, the colour under the
+            // pointer, live. "Copied" for a moment after a copy.
             group {
                 size: 196, picker_h
                 prop code_hover = 0 ~quick
                 box { from: -6, picker_h / 2 - 14; size: 208, 28; corner: 10; color: veil; opacity: if(color_set, code_hover, 0) }
-                text color_code { at: 0, picker_h / 2; anchor: left center; width: 150; lines: 1; size: 12.5; family: "Geist Mono"; color: ink; show: color_set and not picking }
+                text color_code { at: 0, picker_h / 2; anchor: left center; width: 150; lines: 1; size: 12.5; family: "Geist Mono"; color: ink; show: color_set }
                 text "Copied" { at: 196, picker_h / 2; anchor: right center; size: 11; family: "Geist"; color: accent; opacity: if(color_copied, 1, 0); show: color_set and not picking }
-                text pick(if(picking, 1, 0), "Press the square to pick", "Click anywhere to pick") { at: 0, picker_h / 2; anchor: left center; size: 12; family: "Geist"; color: ink_dim; show: picking or not color_set }
+                text pick(if(picking, 1, 0), "Press the square to pick", "Click anywhere to pick") { at: 0, picker_h / 2; anchor: left center; size: 12; family: "Geist"; color: ink_dim; show: not color_set }
                 zone box code_hit { from: -6, picker_h / 2 - 14; size: 208, 28; corner: 10; cursor: pointer; label: "Copy {color_code}"; active: color_set and not picking }
                 on enter code_hit { code_hover: 1 }
                 on leave code_hit { code_hover: 0 }

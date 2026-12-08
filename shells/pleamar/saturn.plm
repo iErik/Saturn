@@ -141,6 +141,8 @@ scene Saturn {
     // red × 65536 + green × 256 + blue; or nothing.
     event color_picked(c) ->
     event color_cancel ->
+    // From the cover while picking: the colour under the pointer, the same.
+    event color_hover(c) ->
 
     // The clipboard history (cliphist), shown on the Control Center's
     // clipboard page, which the toolbar's clipboard tool opens above the

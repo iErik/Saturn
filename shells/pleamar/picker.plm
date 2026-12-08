@@ -25,7 +25,7 @@ scene Picker {
     }
 
     permissions {
-        run: "sh scripts/color.sh", "pleamar"
+        run: "sh scripts/color.sh", "pleamar", "saturnctl"
     }
 
     shader magnifier = file "shaders/magnifier.wgsl"
@@ -35,6 +35,13 @@ scene Picker {
     // To picker.luau: the monitor, the point and its width; or nothing.
     event pick_at(s, x, y, w) ->
     event cancelled ->
+    // To picker.luau, as the pointer moves: the monitor and the point on it.
+    // pleamar lays the monitors' copies 10000 apart on its plane, so
+    // `cursor.y` says which one and where. `picking` is in the sum so the
+    // first reading comes as picking starts, before the pointer moves (the
+    // logic ignores readings while not picking).
+    event hover(s, x, y) ->
+    on change floor(cursor.x) + floor(cursor.y) * 100000 + if(picking, 0.5, 0) { emit hover(floor(cursor.y / 10000), floor(cursor.x), floor(mod(cursor.y, 10000))) }
 
     zone box pick_hit { from: 0, 0; size: screen.width, screen.height; label: "Pick the colour under the pointer"; agent: no; active: picking }
     on press pick_hit { picking = false; emit pick_at(screen.index, floor(pointer.x), floor(pointer.y), screen.width) }
