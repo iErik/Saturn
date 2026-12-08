@@ -288,9 +288,9 @@ part VideoHud {
     // =======================================================================
     // 2. Virtualized translucent liquid-glass frame-by-frame filmstrip dock
     // =======================================================================
-    let card_w = 92
-    let card_h = 54
-    let card_y = film_y + 8
+    let fcard_w = 92
+    let fcard_h = 54
+    let fcard_y = film_y + 8
     let sb_x = film_x + 12
     let sb_w = max(film_w - 24, 40)
     let sb_y = film_y + film_h - 12
@@ -336,42 +336,42 @@ part VideoHud {
         group {
             clip box {
                 from: film_x + 8, film_y + 6
-                size: max(film_w - 16, 20), card_h + 6
+                size: max(film_w - 16, 20), fcard_h + 6
                 corner: 8
             }
 
             for th in filmstrip {
                 let cx = film_x + 10 + th.x
-                let visible = cx + card_w > film_x and cx < film_x + film_w
+                let visible = cx + fcard_w > film_x and cx < film_x + film_w
                 group {
                     show: visible
 
                     // Placeholder & clipped thumbnail image.
                     box {
-                        from: cx, card_y
-                        size: card_w, card_h
+                        from: cx, fcard_y
+                        size: fcard_w, fcard_h
                         corner: 6
                         color: #0e1015cc
                     }
                     group {
                         show: th.ready
-                        clip box { from: cx, card_y; size: card_w, card_h; corner: 6 }
+                        clip box { from: cx, fcard_y; size: fcard_w, fcard_h; corner: 6 }
                         image th.pic {
-                            at: cx, card_y
-                            size: card_w, card_h
+                            at: cx, fcard_y
+                            size: fcard_w, fcard_h
                             fit: cover
                         }
                     }
 
                     // Bottom-right frame number badge.
                     box {
-                        from: cx + card_w - 30, card_y + card_h - 16
+                        from: cx + fcard_w - 30, fcard_y + fcard_h - 16
                         size: 27, 13
                         corner: 4
                         color: if(th.active, accent, #0c0e13cc)
                     }
                     text th.label {
-                        at: cx + card_w - 16.5, card_y + card_h - 9.5
+                        at: cx + fcard_w - 16.5, fcard_y + fcard_h - 9.5
                         anchor: center center
                         size: 9
                         weight: 600
@@ -381,16 +381,16 @@ part VideoHud {
 
                     // Crisp outline (accent blue on the active frame).
                     box {
-                        from: cx + 0.5, card_y + 0.5
-                        size: card_w - 1, card_h - 1
+                        from: cx + 0.5, fcard_y + 0.5
+                        size: fcard_w - 1, fcard_h - 1
                         corner: 6
                         stroke: if(th.active, 2, 1)
                         color: if(th.active, accent, #ffffff1c)
                     }
 
                     zone box thumb_hit {
-                        from: cx, card_y
-                        size: card_w, card_h
+                        from: cx, fcard_y
+                        size: fcard_w, fcard_h
                         corner: 6
                         cursor: pointer
                         active: film_show and visible
