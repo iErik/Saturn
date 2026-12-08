@@ -40,6 +40,8 @@ local GROW_MS = 320
 
 -- What closing the Control Center does (defined with its handlers, below).
 local cc_closed: () -> ()
+-- Closing the colour picker (defined with it, below).
+local picker_close: () -> ()
 
 -- `cc_moving` holds the glass's screenshots while the Control Center grows,
 -- shrinks, changes page or resizes (saturn.plm); each move extends it.
@@ -1083,6 +1085,9 @@ on("fact:cc_open", function(open)
 	if open and fact.toolbar_open and fact.cc_page ~= "clipboard" then
 		fact.toolbar_open = false
 	end
+	if open then
+		picker_close()
+	end
 	moving()
 	want_scan()
 	if not open then
@@ -1105,8 +1110,213 @@ on("fact:cc_open", function(open)
 end)
 
 -- The toolbar grows and shrinks the glass as well.
+---------------------------------------------------------------------------
+-- The colour picker
+---------------------------------------------------------------------------
+
+-- Picking is picker.plm's, a pleamar process of its own: a clear cover over
+-- every monitor with a magnifier at the cursor. Its logic (picker.luau)
+-- reads the pixel clicked with scripts/color.sh and grim, and sends it back
+-- as `color_picked`; Escape sends `color_cancel`. (hyprpicker would have done it all, but
+-- it needs ext-image-copy-capture-v1, which niri does not offer.) The colour
+-- is copied in the chosen model, worked out here from its red, green and
+-- blue.
+local MODELS = { "hex", "rgb", "hsl", "hsv", "oklch", "cmyk" }
+local COPIED_MS = 1200
+local picked: { number }? = nil -- red, green, blue: 0 to 255
+local color_code = ""
+local picker_token = 0
+local copied_token = 0
+
+local function round(x: number): number
+	return math.floor(x + 0.5)
+end
+
+local function color_text(model: string, r: number, g: number, b: number): string
+	if model == "hex" then
+		return string.format("#%02X%02X%02X", r, g, b)
+	elseif model == "rgb" then
+		return string.format("rgb(%d, %d, %d)", r, g, b)
+	end
+	local rf, gf, bf = r / 255, g / 255, b / 255
+	local mx, mn = math.max(rf, gf, bf), math.min(rf, gf, bf)
+	local d = mx - mn
+	local h = 0
+	if d > 0 then
+		if mx == rf then
+			h = ((gf - bf) / d) % 6
+		elseif mx == gf then
+			h = (bf - rf) / d + 2
+		else
+			h = (rf - gf) / d + 4
+		end
+		h *= 60
+	end
+	if model == "hsl" then
+		local l = (mx + mn) / 2
+		local s = if d == 0 then 0 else d / (1 - math.abs(2 * l - 1))
+		return string.format("hsl(%d, %d%%, %d%%)", round(h) % 360, round(s * 100), round(l * 100))
+	elseif model == "hsv" then
+		local s = if mx == 0 then 0 else d / mx
+		return string.format("hsv(%d, %d%%, %d%%)", round(h) % 360, round(s * 100), round(mx * 100))
+	elseif model == "cmyk" then
+		local k = 1 - mx
+		if k >= 1 then
+			return "cmyk(0%, 0%, 0%, 100%)"
+		end
+		local function ch(c: number): number
+			return round((1 - c - k) / (1 - k) * 100)
+		end
+		return string.format("cmyk(%d%%, %d%%, %d%%, %d%%)", ch(rf), ch(gf), ch(bf), round(k * 100))
+	end
+	-- OKLCH: sRGB made linear, to OKLab (Björn Ottosson's matrices), to
+	-- lightness, chroma and hue.
+	local function lin(c: number): number
+		return if c <= 0.04045 then c / 12.92 else ((c + 0.055) / 1.055) ^ 2.4
+	end
+	local lr, lg, lb = lin(rf), lin(gf), lin(bf)
+	local l_ = (0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb) ^ (1 / 3)
+	local m_ = (0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb) ^ (1 / 3)
+	local s_ = (0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb) ^ (1 / 3)
+	local L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+	local A = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+	local B = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+	local C = math.sqrt(A * A + B * B)
+	if C < 0.0005 then
+		return string.format("oklch(%.1f%% 0 0)", L * 100)
+	end
+	return string.format("oklch(%.1f%% %.3f %.1f)", L * 100, C, math.deg(math.atan2(B, A)) % 360)
+end
+
+local function show_color()
+	if picked then
+		color_code = color_text(fact.color_model, picked[1], picked[2], picked[3])
+		text.color_code = color_code
+	end
+end
+
+local function copy_color()
+	if not picked then
+		return
+	end
+	run("wl-copy", { color_code }, nil, { output = false })
+	fact.color_copied = true
+	copied_token += 1
+	local token = copied_token
+	after(COPIED_MS, function()
+		if token == copied_token then
+			fact.color_copied = false
+		end
+	end)
+end
+
+-- The cover is its own pleamar process (picker.plm), started with the Shell
+-- and told to pick with `--say`. It ends with the Shell's logic, so none is
+-- left behind. (Don't ask an old one to quit first: a test film of this
+-- scene would then stop the running Shell's.)
+local PICKER = "saturn-picker"
+
+local function say_picker(what: string)
+	run("pleamar", { "--say", PICKER, what }, nil, { output = false })
+end
+
+do
+	local ok, err = pcall(spawn, "pleamar", { "--scene", "picker.plm", "--no-hud", "--answer-as", PICKER }, function() end, function(_, code)
+		log("colour picker: its cover's process ended", code)
+	end)
+	if not ok then
+		log("colour picker: could not start its cover", err)
+	end
+end
+
+local function stop_picking()
+	picker_token += 1
+	if fact.picking then
+		say_picker("fact picking false")
+	end
+	fact.picking = false
+end
+
+local function start_picking()
+	picker_token += 1
+	fact.picking = true
+	say_picker("fact picking true")
+end
+
+-- From the cover (picker.luau): the colour clicked, as red × 65536 + green ×
+-- 256 + blue.
+on("color_picked", function(c)
+	local rgb = arg(c, "c")
+	picker_token += 1
+	fact.picking = false
+	if type(rgb) ~= "number" then
+		return
+	end
+	local got = { math.floor(rgb / 65536) % 256, math.floor(rgb / 256) % 256, rgb % 256 }
+	picked = got
+	fact.color_r = got[1] / 255
+	fact.color_g = got[2] / 255
+	fact.color_b = got[3] / 255
+	fact.color_set = true
+	show_color()
+	copy_color()
+end)
+
+on("color_cancel", function()
+	picker_token += 1
+	fact.picking = false
+end)
+
+function picker_close()
+	if fact.picker_open then
+		fact.picker_open = false
+		moving()
+	end
+	stop_picking()
+end
+
+-- The pipette: opens the picker and starts picking, or closes it. It and the
+-- Control Center close each other.
+on("picker_toggle", function()
+	if fact.picker_open then
+		picker_close()
+		return
+	end
+	if fact.cc_open then
+		fact.cc_open = false
+		cc_closed()
+	end
+	fact.picker_open = true
+	moving()
+	after(GROW_MS + 60, function()
+		if fact.picker_open then
+			start_picking()
+		end
+	end)
+end)
+
+on("color_pick", function()
+	if fact.picker_open then
+		start_picking()
+	end
+end)
+
+on("color_copy", copy_color)
+
+-- The model: a press moves on to the next; the wheel turns either way.
+on("color_model_step", function(n)
+	local step = if arg(n, "n") > 0 then 1 else -1
+	local at = table.find(MODELS, fact.color_model) or 1
+	fact.color_model = MODELS[(at - 1 + step) % #MODELS + 1]
+	show_color()
+end)
+
 on("fact:toolbar_open", function(open)
 	moving()
+	-- The colour picker stands on it.
+	if not open then
+		picker_close()
+	end
 	-- Opening it closes the Control Center; closing it closes the clipboard
 	-- page that stands on it.
 	if fact.cc_open and (open or fact.cc_page == "clipboard") then
@@ -1208,6 +1418,7 @@ on("clip_toggle", function(s)
 		cc_closed()
 		return
 	end
+	picker_close()
 	fact.cc_page = "clipboard"
 	fact.cc_screen = scr
 	fact.cc_open = true

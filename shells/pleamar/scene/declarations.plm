@@ -13,6 +13,7 @@ part Declarations {
     figure pin_off = file "../icons/pin-off.svg"
     figure settings = file "../icons/settings-2.svg"
     figure tools = file "../icons/tool-case.svg"
+    figure gear = file "../icons/settings.svg"
     // The toolbar (toolbar/toolbar.plm).
     figure tool_camera = file "../icons/camera.svg"
     figure tool_video = file "../icons/video.svg"

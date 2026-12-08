@@ -1,0 +1,46 @@
+// The colour picker's cover: clear, over the whole of every monitor while
+// picking, so the pointer and the click are the Shell's and not the windows'.
+// A round magnifier sits on the cursor (shaders/magnifier.wgsl). A click
+// picks the pixel under it (picker.luau reads it and tells saturn.luau);
+// Escape gives up. toolbar/picker.plm is the floor on the pill.
+//
+// A pleamar process of its own, which saturn.luau starts with the Shell and
+// talks to with `pleamar --say saturn-picker …`. Inside saturn.plm, as a
+// named surface or a scene brought in, the magnifier read the wrong part of
+// the screen and the cover was the wrong size (pleamar 0.8.11).
+//
+//   pleamar --scene shells/pleamar/picker.plm --answer-as saturn-picker
+//   pleamar --say saturn-picker "fact picking true"
+
+scene Picker {
+    surface {
+        size: full, full
+        screens: each
+        level: overlay
+        // Over the pinned pill's strip too: other surfaces' reserved room
+        // is ignored, so the bottom of the monitor can be picked from.
+        reserve: -1
+        open: picking
+        keyboard: exclusive while picking
+    }
+
+    permissions {
+        run: "sh scripts/color.sh", "pleamar"
+    }
+
+    shader magnifier = file "shaders/magnifier.wgsl"
+
+    // Set by saturn.luau (`--say`); cleared here by a click or Escape.
+    fact picking = false
+    // To picker.luau: the monitor, the point and its width; or nothing.
+    event pick_at(s, x, y, w) ->
+    event cancelled ->
+
+    zone box pick_hit { from: 0, 0; size: screen.width, screen.height; label: "Pick the colour under the pointer"; agent: no; active: picking }
+    on press pick_hit { picking = false; emit pick_at(screen.index, floor(pointer.x), floor(pointer.y), screen.width) }
+    on key Escape while picking { picking = false; emit cancelled }
+
+    // The whole surface: the shader draws the lens where its own pointer is
+    // (`s.pointer`), and only on the monitor the pointer is over.
+    shader magnifier { at: 0, 0; size: screen.width, screen.height; values: 6, 64; show: picking }
+}

@@ -17,7 +17,7 @@ part Autohide {
     prop charge = 0 ~450ms
     follow charge = if(edge.hover > 0.5, 1, 0)
     on hover edge for 450ms while not pinned { revealed = screen.index }
-    on away edge, pill, toolbar, cc_area, cc_main, cc_wifi, cc_bt, cc_clip for 800ms while revealed == screen.index { revealed = -1 }
+    on away edge, pill, toolbar, picker_area, cc_area, cc_main, cc_wifi, cc_bt, cc_clip for 800ms while revealed == screen.index { revealed = -1 }
 
     // The line: a faint track, and the part already charged drawn over it,
     // growing from the middle and rising a little, like something being pushed.
@@ -33,6 +33,7 @@ part Autohide {
         include "glass.plm"
         include "pill/pill.plm"
         include "toolbar/toolbar.plm"
+        include "toolbar/picker.plm"
         include "control_center/control_center.plm"
     }
 }

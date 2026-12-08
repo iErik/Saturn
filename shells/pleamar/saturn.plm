@@ -31,7 +31,7 @@ scene Saturn {
     }
 
     permissions {
-        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh"
+        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "pleamar", "wl-copy"
         services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
@@ -116,6 +116,32 @@ scene Saturn {
     let toolbar_here = toolbar_open and toolbar_screen == screen.index
     let toolbar_h = 40
 
+    // The colour picker: a third level, above the toolbar, opened by its
+    // pipette (toolbar/picker.plm). Opening it starts picking: a clear cover
+    // over every monitor with a magnifier at the cursor (picker.plm, a
+    // pleamar process of its own). The colour clicked is copied, shown in
+    // the square and written in the chosen model. The colour is 0 to 1 a
+    // channel, for `rgb()`. saturn.luau does it.
+    fact picker_open = false
+    let picker_here = picker_open and toolbar_here
+    let picker_h = 44
+    fact picking = false
+    fact color_set = false
+    fact color_r = 0
+    fact color_g = 0
+    fact color_b = 0
+    fact color_model: hex | rgb | hsl | hsv | oklch | cmyk = hex
+    fact color_copied = false
+    text color_code = ""
+    event picker_toggle ->
+    event color_pick ->
+    event color_copy ->
+    event color_model_step(n) ->
+    // From the cover (picker.plm, its own process): the colour clicked, as
+    // red × 65536 + green × 256 + blue; or nothing.
+    event color_picked(c) ->
+    event color_cancel ->
+
     // The clipboard history (cliphist), shown on the Control Center's
     // clipboard page, which the toolbar's clipboard tool opens above the
     // toolbar (control_center/clipboard/). saturn.luau fills it.
@@ -155,7 +181,8 @@ scene Saturn {
     // panel still grows and its contents still fade in, the change is lost
     // in the motion.
     fact cc_peek = false
-    lens hold while (cc_open or toolbar_open or cc_moving) and not cc_peek
+    // Not while picking: the magnifier shows what is behind it as it is.
+    lens hold while (cc_open or toolbar_open or cc_moving) and not cc_peek and not picking
 
     // The Wi-Fi page: the line under its title, and the password prompt for
     // `wifi_target` (its field is `wifi_pw`).
@@ -237,11 +264,11 @@ scene Saturn {
     let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
     let bat_w = if(battery.present, 72, 0)
     // The pill's two sides. Left: the padding (10), pin and divider (45), the
-    // Workspaces and the space after them (14). Right: the battery, the tools
-    // button (34), the settings button (34) right against the clock, the
-    // clock and the padding after it (14).
+    // Workspaces and the space after them (14). Right: the battery, the gear
+    // button (34), the toolbar button (34), the settings button (34) right
+    // against the clock, the clock and the padding after it (14).
     let side_l = 69 + ws_w
-    let side_r = 82 + bat_w + clock_w
+    let side_r = 116 + bat_w + clock_w
     // The dock sits between the two sides with the same space on each side
     // of it as you see it: from the last Workspace dot (8 inside its slot,
     // then the 14 after the Workspaces) to the first icon (6 inside its

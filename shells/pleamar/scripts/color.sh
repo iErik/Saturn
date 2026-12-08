@@ -1,0 +1,30 @@
+#!/bin/sh
+# The colour picker's reading of a pixel (saturn.luau), so the scene's
+# permissions can name this file instead of a whole shell:
+#   color.sh pixel OUTPUT X Y WIDTH
+# prints the red, green and blue (0 to 255) of the pixel at X, Y of the
+# monitor OUTPUT, in logical pixels of a monitor WIDTH wide (0: as wide as
+# its screenshot, scale 1).
+set -eu
+case "${1:-}" in
+pixel)
+	dir="${XDG_RUNTIME_DIR:-/tmp}/saturn-picker"
+	mkdir -p -m 700 "$dir"
+	shot="$dir/shot.ppm"
+	grim -o "$2" -t ppm "$shot"
+	iw=$(magick identify -format %w "$shot")
+	if [ "$5" -gt 0 ]; then
+		x=$(($3 * iw / $5))
+		y=$(($4 * iw / $5))
+	else
+		x=$3
+		y=$4
+	fi
+	magick "$shot" -crop "1x1+$x+$y" +repage -format "%[fx:round(255*r)] %[fx:round(255*g)] %[fx:round(255*b)]\n" info:
+	rm -f "$shot"
+	;;
+*)
+	echo "usage: color.sh pixel OUTPUT X Y WIDTH" >&2
+	exit 2
+	;;
+esac

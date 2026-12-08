@@ -15,10 +15,17 @@ part Glass {
     follow panel_h = content_h
 
     // The toolbar's presence, 0 to 1: it raises the pill's top edge by
-    // `toolbar_h` (`pill_top`), and the Control Center grows from that edge.
+    // `toolbar_h` (`toolbar_top`), and the Control Center grows from the
+    // glass's top edge (`pill_top`).
     prop toolbar_k = 0 ~300ms
     follow toolbar_k = if(toolbar_here, 1, 0)
-    let pill_top = cy - pill_h / 2 - toolbar_h * toolbar_k
+    let toolbar_top = cy - pill_h / 2 - toolbar_h * toolbar_k
+
+    // The colour picker's presence, 0 to 1: it raises the top edge again,
+    // by `picker_h`, above the toolbar (toolbar/picker.plm).
+    prop picker_k = 0 ~300ms
+    follow picker_k = if(picker_here, 1, 0)
+    let pill_top = toolbar_top - picker_h * picker_k
 
     // Widths lead heights: the glass spreads first and then rises, so the
     // contents (clipped to the panel) are cut at the sides for less time.

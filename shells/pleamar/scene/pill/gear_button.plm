@@ -1,0 +1,13 @@
+// The gear button, left of the toolbar button. It does nothing yet.
+
+part GearButton {
+    group {
+        size: 34, pill_h
+        prop gear_hover = 0 ~quick
+        box { at: 17, pill_h / 2; size: 32, 32; corner: 16; color: veil; opacity: gear_hover }
+        figure gear { at: 17, pill_h / 2; size: icon, icon; color: ink }
+        zone box gear_hit { at: 17, pill_h / 2; size: 34, 34; corner: 17; cursor: pointer; label: "Settings" }
+        on enter gear_hit { gear_hover: 1 }
+        on leave gear_hit { gear_hover: 0 }
+    }
+}

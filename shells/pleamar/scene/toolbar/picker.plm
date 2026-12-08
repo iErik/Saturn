@@ -1,0 +1,90 @@
+// The colour picker: a third level of the pill, above the toolbar, opened by
+// the toolbar's pipette. The glass grows upwards again by `picker_h`
+// (`pill_top`, glass.plm), still one piece. Left to right: the square, in
+// the colour picked (pressed, it picks again); the colour's code in the
+// chosen model (pressed, it is copied again); and the model, which a press
+// moves on to the next and the wheel turns either way. Picking is the
+// scene picker.plm, beside saturn.plm; saturn.luau reads the pixel, copies the colour and writes
+// the code. It closes with the
+// pipette, or with the toolbar button, never because the pointer left it.
+
+part Picker {
+    // Where its row sits: the middle of its level, which does not move as
+    // the glass grows (the glass uncovers it).
+    let picker_y = cy - pill_h / 2 - toolbar_h - picker_h / 2 + 2
+
+    group {
+        show: picker_k > 0.02
+        opacity: smooth(0.2, 0.9, picker_k)
+        clip inset 2 box {
+            from: g_l, pill_top
+            size: g_r - g_l, toolbar_top - pill_top
+            corner: pill_r
+        }
+
+        // Its whole glass, so a pointer resting on it is not away (the
+        // toolbar's `away` rule). Declared first, so the pieces below take
+        // the presses.
+        zone box picker_area {
+            from: g_l, pill_top
+            size: g_r - g_l, toolbar_top - pill_top
+        }
+
+        // A hairline between it and the toolbar.
+        box {
+            at: cx, toolbar_top
+            size: g_r - g_l - 2 * pill_r, 1
+            color: ink_faint
+        }
+
+        row {
+            at: cx, picker_y
+            anchor: center middle
+            align: center
+            gap: 10
+
+            // The square. Before the first colour, and while picking, a
+            // plate with the pipette in it.
+            group {
+                size: 30, picker_h
+                prop sw_hover = 0 ~quick
+                box { at: 15, picker_h / 2; size: 28, 28; corner: 9; color: veil; opacity: 70% + 30% * sw_hover; show: not color_set }
+                box { at: 15, picker_h / 2; size: 28, 28; corner: 9; color: rgb(color_r, color_g, color_b); show: color_set }
+                box { at: 15, picker_h / 2; size: 28, 28; corner: 9; stroke: 1; color: mix(rim_line, ink_dim, sw_hover) }
+                figure tool_pipette { at: 15, picker_h / 2; size: 14, 14; color: ink_dim; show: not color_set }
+                zone box swatch_hit { at: 15, picker_h / 2; size: 32, 32; corner: 10; cursor: pointer; label: "Pick a colour" }
+                on enter swatch_hit { sw_hover: 1 }
+                on leave swatch_hit { sw_hover: 0 }
+                on press swatch_hit { emit color_pick }
+            }
+
+            // The code, or what to do. "Copied" for a moment after a copy.
+            group {
+                size: 196, picker_h
+                prop code_hover = 0 ~quick
+                box { from: -6, picker_h / 2 - 14; size: 208, 28; corner: 10; color: veil; opacity: if(color_set, code_hover, 0) }
+                text color_code { at: 0, picker_h / 2; anchor: left center; width: 150; lines: 1; size: 12.5; family: "Geist Mono"; color: ink; show: color_set and not picking }
+                text "Copied" { at: 196, picker_h / 2; anchor: right center; size: 11; family: "Geist"; color: accent; opacity: if(color_copied, 1, 0); show: color_set and not picking }
+                text pick(if(picking, 1, 0), "Press the square to pick", "Click anywhere to pick") { at: 0, picker_h / 2; anchor: left center; size: 12; family: "Geist"; color: ink_dim; show: picking or not color_set }
+                zone box code_hit { from: -6, picker_h / 2 - 14; size: 208, 28; corner: 10; cursor: pointer; label: "Copy {color_code}"; active: color_set and not picking }
+                on enter code_hit { code_hover: 1 }
+                on leave code_hit { code_hover: 0 }
+                on press code_hit { emit color_copy }
+            }
+
+            // The model.
+            group {
+                size: 62, picker_h
+                prop model_hover = 0 ~quick
+                box { at: 31, picker_h / 2; size: 62, 26; corner: 13; color: veil; opacity: 60% + 40% * model_hover }
+                text pick(color_model, "HEX", "RGB", "HSL", "HSV", "OKLCH", "CMYK") { at: 27, picker_h / 2; anchor: center; size: 11; weight: 600; family: "Geist"; color: ink }
+                figure more { at: 53, picker_h / 2; size: 10, 10; color: ink_dim }
+                zone box model_hit { at: 31, picker_h / 2; size: 62, 26; corner: 13; cursor: pointer; label: pick(color_model, "Colour model: HEX", "Colour model: RGB", "Colour model: HSL", "Colour model: HSV", "Colour model: OKLCH", "Colour model: CMYK") }
+                on enter model_hit { model_hover: 1 }
+                on leave model_hit { model_hover: 0 }
+                on press model_hit { emit color_model_step(1) }
+                on scroll model_hit { emit color_model_step(wheel) }
+            }
+        }
+    }
+}

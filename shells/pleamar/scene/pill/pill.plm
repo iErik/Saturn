@@ -1,6 +1,6 @@
 // What sits on the pill, left to right: the pin, the Workspaces, the dock (at
-// the pill's centre), the battery (where there is one), the toolbar button, the
-// button that opens the Control Center, and the clock in the right corner. The glass under it is glass.plm's.
+// the pill's centre), the battery (where there is one), the gear button, the
+// toolbar button, the button that opens the Control Center, and the clock in the right corner. The glass under it is glass.plm's.
 
 part Pill {
     // The dock's width, gliding: one for each monitor copy.
@@ -22,6 +22,7 @@ part Pill {
         include "battery.plm"
         // No space: the button's own margin (8 each side of its icon) and
         // the clock's side bearing leave about 10 between the icon and the hour.
+        include "gear_button.plm"
         include "toolbar_button.plm"
         include "settings_button.plm"
         include "clock.plm"
