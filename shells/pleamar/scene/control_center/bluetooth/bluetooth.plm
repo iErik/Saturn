@@ -13,21 +13,30 @@ part Bluetooth {
     Empty("Searching for devices…") { show: bluetooth.powered and bluetooth.pairing == none and bt_list_n == 0 }
 
     // --- The devices -------------------------------------------------
-    column {
+    // A list with `view:` scrolls with the wheel only if it has a name
+    // (pleamar 0.8.11: unnamed, inside another layout, it stays put). The
+    // group holds it and its scroll bar.
+    group {
         show: bluetooth.powered and bluetooth.pairing == none and bt_list_n > 0
-        gap: item_gap
-        view: inner, bt_list_h
-        for d in bt_list key d.address {
-            Item(d.name, bt_pick, d.index, lit: d.connected) {
-                figure bt_conn { at: 20, item_h / 2; size: 15, 15; color: ink; show: d.connected }
-                figure bt_on { at: 20, item_h / 2; size: 15, 15; color: ink_dim; show: not d.connected }
-                text d.name { at: 38, item_h / 2; anchor: left center; width: inner - 140; lines: 1; size: 12.5; weight: if(d.connected, 600, 500); family: "Geist"; color: ink }
-                text "Connecting…" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: ink_dim; show: d.busy }
-                text "{d.battery * 100}%" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist Mono"; color: accent; show: not d.busy and d.connected and d.battery >= 0 }
-                text "Connected" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: accent; show: not d.busy and d.connected and d.battery < 0 }
-                text "Paired" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: ink_dim; show: not d.busy and not d.connected and d.paired }
+        size: inner, bt_list_h
+        column bt_devices {
+            at: 0, 0
+            gap: item_gap
+            view: inner, bt_list_h
+            for d in bt_list key d.address {
+                Item(d.name, bt_pick, d.index, lit: d.connected) {
+                    figure bt_conn { at: 20, item_h / 2; size: 15, 15; color: ink; show: d.connected }
+                    figure bt_on { at: 20, item_h / 2; size: 15, 15; color: ink_dim; show: not d.connected }
+                    text d.name { at: 38, item_h / 2; anchor: left center; width: inner - 140; lines: 1; size: 12.5; weight: if(d.connected, 600, 500); family: "Geist"; color: ink }
+                    text "Connecting…" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: ink_dim; show: d.busy }
+                    text "{d.battery * 100}%" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist Mono"; color: accent; show: not d.busy and d.connected and d.battery >= 0 }
+                    text "Connected" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: accent; show: not d.busy and d.connected and d.battery < 0 }
+                    text "Paired" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: ink_dim; show: not d.busy and not d.connected and d.paired }
+                }
             }
         }
+        // Where the list is, in the panel's right margin, when it is longer than its view.
+        box { from: inner + 7, bt_list_h * bt_devices.scroll / max(bt_devices.content, 1); size: 3, bt_list_h * bt_list_h / max(bt_devices.content, bt_list_h); corner: 1.5; color: ink; opacity: if(bt_devices.content > bt_list_h + 1, 28%, 0%) }
     }
 
     // --- A pairing question ------------------------------------------

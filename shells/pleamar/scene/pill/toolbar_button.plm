@@ -1,0 +1,18 @@
+// The toolbar button, left of the settings button: it opens the toolbar
+// above the pill on this monitor (toolbar/toolbar.plm), closing the Control
+// Center, or closes it.
+
+part ToolbarButton {
+    group {
+        size: 34, pill_h
+        prop toolbar_hover = 0 ~quick
+        prop toolbar_lit = 0 ~quick
+        follow toolbar_lit = if(toolbar_here, 1, 0)
+        box { at: 17, pill_h / 2; size: 32, 32; corner: 16; color: veil; opacity: max(toolbar_hover, toolbar_lit) }
+        figure tools { at: 17, pill_h / 2; size: icon, icon; color: ink }
+        zone box toolbar_hit { at: 17, pill_h / 2; size: 34, 34; corner: 17; cursor: pointer; label: "Toolbar"; role: toggle; checked: toolbar_lit > 0.5 }
+        on enter toolbar_hit { toolbar_hover: 1 }
+        on leave toolbar_hit { toolbar_hover: 0 }
+        on press toolbar_hit { cc_moving = true; toolbar_open = if(toolbar_here, false, true); toolbar_screen = screen.index; cc_open = false }
+    }
+}

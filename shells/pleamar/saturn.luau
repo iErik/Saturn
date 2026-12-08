@@ -38,13 +38,28 @@ end
 -- How long the Control Center's glass takes to grow, shrink or change page.
 local GROW_MS = 320
 
+-- What closing the Control Center does (defined with its handlers, below).
+local cc_closed: () -> ()
+
 -- `cc_moving` holds the glass's screenshots while the Control Center grows,
 -- shrinks, changes page or resizes (saturn.plm); each move extends it.
+local PEEK_AT_MS, PEEK_MS = 200, 70
 local moving_token = 0
 local function moving()
 	moving_token += 1
 	local token = moving_token
 	fact.cc_moving = true
+	fact.cc_peek = false
+	-- One screenshot near the end of the motion, if it leaves something
+	-- open (saturn.plm, `cc_peek`).
+	after(PEEK_AT_MS, function()
+		if token == moving_token and (fact.cc_open or fact.toolbar_open) then
+			fact.cc_peek = true
+			after(PEEK_MS, function()
+				fact.cc_peek = false
+			end)
+		end
+	end)
 	after(GROW_MS, function()
 		if token == moving_token then
 			fact.cc_moving = false
@@ -935,28 +950,41 @@ end)
 -- The Control Center
 ---------------------------------------------------------------------------
 
+-- What closing the Control Center does, whoever closes it (a rule, or this
+-- logic: a fact the logic writes fires no handler of its own).
+function cc_closed()
+	-- Closed with a question open: say no to it rather than leave BlueZ
+	-- waiting for an answer nobody can see.
+	if bt.pairing ~= "none" and bt.pairing_id ~= nil then
+		pcall(sys.call, "bluetooth.cancel", bt.pairing_id)
+	end
+	fact.clip_confirm = false
+	-- Back to the main page once the glass has shrunk away.
+	after(GROW_MS, function()
+		if not fact.cc_open then
+			fact.cc_page = "main"
+			if fact.wifi_prompt then
+				close_prompt()
+			end
+			failed_ssid = nil
+			bt_failed = nil
+			publish_wifi_status()
+			publish_bt()
+		end
+	end)
+end
+
 on("fact:cc_open", function(open)
+	-- The toolbar and the Control Center close each other, whoever opens
+	-- one (a button, or a pairing question opening the Control Center),
+	-- except for the clipboard page, which opens above the toolbar.
+	if open and fact.toolbar_open and fact.cc_page ~= "clipboard" then
+		fact.toolbar_open = false
+	end
 	moving()
 	want_scan()
 	if not open then
-		-- Closed with a question open: say no to it rather than leave BlueZ
-		-- waiting for an answer nobody can see.
-		if bt.pairing ~= "none" and bt.pairing_id ~= nil then
-			pcall(sys.call, "bluetooth.cancel", bt.pairing_id)
-		end
-		-- Back to the main page once the glass has shrunk away.
-		after(GROW_MS, function()
-			if not fact.cc_open then
-				fact.cc_page = "main"
-				if fact.wifi_prompt then
-					close_prompt()
-				end
-				failed_ssid = nil
-				bt_failed = nil
-				publish_wifi_status()
-				publish_bt()
-			end
-		end)
+		cc_closed()
 		return
 	end
 	if fact.cc_page == "wifi" then
@@ -972,6 +1000,152 @@ on("fact:cc_open", function(open)
 			read_ddc(name)
 		end
 	end)
+end)
+
+-- The toolbar grows and shrinks the glass as well.
+on("fact:toolbar_open", function(open)
+	moving()
+	-- Opening it closes the Control Center; closing it closes the clipboard
+	-- page that stands on it.
+	if fact.cc_open and (open or fact.cc_page == "clipboard") then
+		fact.cc_open = false
+		cc_closed()
+	end
+end)
+
+---------------------------------------------------------------------------
+-- The clipboard history, from cliphist
+---------------------------------------------------------------------------
+
+-- cliphist keeps it: `wl-paste --watch cliphist store`, started with the
+-- session (the niri config). `cliphist list` prints `ID<TAB>preview`, newest
+-- first; a picture's preview is `[[ binary data 12 KiB png 640x480 ]]`.
+-- scripts/clip.sh copies an entry back and writes pictures' thumbnails.
+local MAX_CLIPS = 50
+local CLIP_SCRIPT = "scripts/clip.sh"
+
+local function clip_preview(s: string): string
+	s = string.gsub(s, "%s+", " ")
+	s = string.match(s, "^%s*(.-)%s*$") or s
+	if #s > 160 then
+		s = string.sub(s, 1, 160)
+	end
+	return s
+end
+
+-- Which reading of the history is shown: a thumbnail that arrives for an
+-- older one is dropped.
+local clip_gen = 0
+
+local function load_clips()
+	clip_gen += 1
+	local gen = clip_gen
+	run("cliphist", { "list" }, function(out, code)
+		if code ~= 0 or type(out) ~= "string" then
+			model.clips = {}
+			fact.clip_n = 0
+			text.clip_status = "cliphist is not available"
+			return
+		end
+		local rows = {}
+		local total = 0
+		for line in string.gmatch(out, "[^\n]+") do
+			total += 1
+			if #rows >= MAX_CLIPS then
+				continue
+			end
+			local id, preview = string.match(line, "^(%d+)\t(.*)$")
+			if id then
+				local size, ext, dims = string.match(preview, "^%[%[ binary data ([%d%.]+ %a+) (%a+) ?([%dx]*) %]%]$")
+				if ext then
+					table.insert(rows, {
+						key = id,
+						id = id,
+						image = true,
+						words = "Image" .. (if dims ~= "" then " · " .. dims else "") .. " · " .. size,
+						ext = string.lower(ext),
+						thumb = "",
+					})
+				else
+					table.insert(rows, { key = id, id = id, image = false, words = clip_preview(preview), thumb = "" })
+				end
+			end
+		end
+		model.clips = rows
+		fact.clip_n = #rows
+		text.clip_status = if #rows == 0
+			then "Nothing copied yet"
+			elseif total > #rows then "The latest " .. #rows .. " of " .. total
+			elseif #rows == 1 then "1 item"
+			else #rows .. " items"
+
+		-- Thumbnails, written once each to a private folder. A model is
+		-- written whole, so each one that arrives rewrites the list (only
+		-- what changed reaches the scene).
+		for _, r in rows do
+			if r.image and string.match(r.ext, "^%a+$") then
+				run("sh", { CLIP_SCRIPT, "thumb", r.id, r.ext }, function(path, c)
+					path = string.match(path or "", "^%s*(.-)%s*$") or ""
+					if c == 0 and path ~= "" and gen == clip_gen then
+						r.thumb = path
+						model.clips = rows
+					end
+				end)
+			end
+		end
+	end)
+end
+
+-- The clipboard tool: opens the clipboard page above the toolbar on this
+-- monitor, or closes it.
+on("clip_toggle", function(s)
+	local scr = arg(s, "s")
+	moving()
+	if fact.cc_open and fact.cc_page == "clipboard" and fact.cc_screen == scr then
+		fact.cc_open = false
+		cc_closed()
+		return
+	end
+	fact.cc_page = "clipboard"
+	fact.cc_screen = scr
+	fact.cc_open = true
+	load_clips()
+end)
+
+-- Clear: the first press asks (the button reads "Clear all?" for a few
+-- seconds), the second wipes the history and the thumbnails.
+local CONFIRM_MS = 4000
+local confirm_token = 0
+on("clip_clear", function()
+	if not fact.clip_confirm then
+		fact.clip_confirm = true
+		confirm_token += 1
+		local token = confirm_token
+		after(CONFIRM_MS, function()
+			if token == confirm_token then
+				fact.clip_confirm = false
+			end
+		end)
+		return
+	end
+	confirm_token += 1
+	fact.clip_confirm = false
+	run("sh", { CLIP_SCRIPT, "wipe" }, function()
+		load_clips()
+	end)
+end)
+
+-- An entry: copy it back, and close the panel and the toolbar.
+on("clip_pick", function(i)
+	local r = model.clips[arg(i, "i") + 1]
+	if not r then
+		return
+	end
+	run("sh", { CLIP_SCRIPT, "copy", r.id }, nil, { output = false })
+	moving()
+	fact.cc_open = false
+	cc_closed()
+	fact.toolbar_open = false
 end)
 
 on("fact:cc_page", function(page)

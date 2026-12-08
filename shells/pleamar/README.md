@@ -1,12 +1,13 @@
 # The Pleamar Shell
 
-A liquid-glass pill at the bottom centre of every monitor, built on [Pleamar](https://github.com/k4ditano/pleamar). On the left are that monitor's Workspaces; in the centre, a dock with an icon for each Window on its active Workspace, in the order of niri's columns (pressing one focuses it); then the battery (where there is one) and a settings button, and the clock in the right corner. The settings button grows the Control Center out of the pill, one piece of glass with it: Wi-Fi and Bluetooth rows, each with its switch, and volume and brightness sliders. Pressing the Wi-Fi row opens a page with the networks in range: pick one to join it, typing its password if it needs one, or disconnect from the one in use. Pressing the Bluetooth row opens a page with the devices: pick one to connect it (or disconnect it), and answer what it asks to pair, such as a code to type on a keyboard. The wheel over the settings button changes the volume directly, and with Ctrl held, the monitor's brightness; in the Control Center, the wheel over the brightness row changes it too. See `docs/architecture.md` §3 for the design.
+A liquid-glass pill at the bottom centre of every monitor, built on [Pleamar](https://github.com/k4ditano/pleamar). On the left are that monitor's Workspaces; in the centre, a dock with an icon for each Window on its active Workspace, in the order of niri's columns (pressing one focuses it); then the battery (where there is one), a toolbar button that opens the Toolbar, a second level of the pill above it, with camera, video, colour-picker, images and clipboard tools (the clipboard tool opens your clipboard history from cliphist above the toolbar, with a Clear button that asks first; the others do nothing yet), and a settings button, and the clock in the right corner. The settings button grows the Control Center out of the pill, one piece of glass with it: Wi-Fi and Bluetooth rows, each with its switch, and volume and brightness sliders. Pressing the Wi-Fi row opens a page with the networks in range: pick one to join it, typing its password if it needs one, or disconnect from the one in use. Pressing the Bluetooth row opens a page with the devices: pick one to connect it (or disconnect it), and answer what it asks to pair, such as a code to type on a keyboard. The wheel over the settings button changes the volume directly, and with Ctrl held, the monitor's brightness; in the Control Center, the wheel over the brightness row changes it too. See `docs/architecture.md` §3 for the design.
 
 ## Requirements
 
 - **pleamar** 0.8.11 or later.
 - **saturnctl** on PATH, with its daemon running, for the Workspaces: `make install` in `saturnctl/`, then `saturnctl daemon`. Without the daemon the pill still works and shows a placeholder where the Workspaces go.
 - **ddcutil** for external monitors' brightness. Your user needs access to `/dev/i2c-*` (usually the `i2c` group). A monitor without DDC/CI says so in the Control Center.
+- **cliphist** and **wl-clipboard** for the clipboard history. Something must record into it for the whole session, e.g. in niri's config: `spawn-at-startup "wl-paste" "--watch" "cliphist" "store"`.
 - NetworkManager or iwd, BlueZ and PipeWire/PulseAudio, through Pleamar's own services.
 
 ## Running
@@ -41,13 +42,16 @@ The choice, and the pin, are saved in `~/.local/share/pleamar/saturn/settings.js
 | File | What it holds |
 |---|---|
 | `saturn.plm` | the scene: surface, permissions, services, facts and events |
-| `saturn.luau` | the logic: the saturnctl bridge, ddcutil, audio/network/Bluetooth commands, Settings |
+| `saturn.luau` | the logic: the saturnctl bridge, ddcutil, audio/network/Bluetooth commands, the clipboard history, Settings |
 | `common/skins.plm` | every Skin's values |
 | `scene/declarations.plm` | the icons, shared by the parts |
 | `scene/autohide.plm` | sliding the pill away while unpinned, and the edge that brings it back; includes the three below |
 | `scene/glass.plm` | the glass: the pill and the Control Center as one shape, and its edge light |
 | `scene/glass_outline.plm` | the glass's outline, one closed path, shared by its bodies and its edge light |
-| `scene/pill/` | what sits on the pill: `pill.plm` (its row), `pin.plm`, `workspaces.plm`, `dock.plm`, `clock.plm`, `battery.plm`, `settings_button.plm` |
+| `scene/pill/` | what sits on the pill: `pill.plm` (its row), `pin.plm`, `workspaces.plm`, `dock.plm`, `clock.plm`, `battery.plm`, `toolbar_button.plm`, `settings_button.plm` |
+| `scene/toolbar/toolbar.plm` | the toolbar: the pill's second level, opened by the toolbar button |
+| `scene/control_center/clipboard/clipboard.plm` | the clipboard history page, opened by the toolbar's clipboard tool |
+| `scripts/clip.sh` | copies a cliphist entry back to the clipboard, and writes pictures' thumbnails |
 | `scene/control_center/` | the Control Center: `control_center.plm` (its three pages and the slide between them), `sizes.plm` (every page's height, which the glass is drawn from), `components.plm` (a page's head, a list row), `main/` (`toggles.plm`: the Wi-Fi and Bluetooth rows; `sliders.plm`: volume and brightness), `wifi/wifi.plm` (networks and the password prompt), `bluetooth/bluetooth.plm` (devices and pairing questions) |
 | `shaders/rim_light.wgsl` | the open Control Center's edge light: a thin rim lit where it faces the light, after the chrome edge of [liquid-glass](https://github.com/sudarshanmg/liquid-glass) |
 | `shaders/frost.wgsl` | the frosting behind the glass, a gaussian like pleamar's own, there for its wide `reach:` (see `lens hold` in `saturn.plm`) |

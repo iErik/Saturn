@@ -40,5 +40,13 @@ part CcSizes {
     let bt_body_h = if(not bluetooth.present or not bluetooth.powered, empty_h, if(bluetooth.pairing != none, pair_h, bt_list_h))
     let bt_h = head_h + 14 + bt_body_h
 
-    let content_h = pick(cc_page, main_h, wifi_h, bt_h)
+    // --- The clipboard page --------------------------------------------
+    // No more rows than the others: standing on the toolbar, a taller page
+    // would pass the top of the surface.
+    let clip_rows = clamp(clip_n, 1, list_max)
+    let clip_list_h = clip_rows * item_h + (clip_rows - 1) * item_gap
+    let clip_body_h = if(clip_n == 0, empty_h, clip_list_h)
+    let clip_h = head_h + 14 + clip_body_h
+
+    let content_h = pick(cc_page, main_h, wifi_h, bt_h, clip_h)
 }

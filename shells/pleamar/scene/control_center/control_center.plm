@@ -1,27 +1,32 @@
 // The Control Center: what grows out of the pill when its settings button is
 // pressed. The glass it sits on is the pill's own (glass.plm), grown upwards
 // by `panel_h`, which follows `content_h` (sizes.plm). It has three pages:
-// main (the radios' rows and the sliders), Wi-Fi and Bluetooth; changing page
+// main (the radios' rows and the sliders), Wi-Fi, Bluetooth, and the
+// clipboard history (opened from the toolbar, above it); changing page
 // slides one out and the other in, and the glass grows or shrinks to the new
 // one. It closes when the button is pressed again, or when the pointer has
 // left both it and the pill for a moment, unless a question is open
 // (a password, a pairing code).
 
 part ControlCenter {
-    on away pill, cc_main, cc_wifi, cc_bt for 1500ms while cc_here and not cc_busy { cc_open = false }
+    // `cc_area` is the panel's whole glass, margins included, so a pointer
+    // resting anywhere on it is not away.
+    on away pill, toolbar, cc_area, cc_main, cc_wifi, cc_bt, cc_clip for 1500ms while cc_here and not cc_busy { cc_open = false }
 
     // Each page's presence, 0 to 1: they cross-fade, the main page leaving
     // to the left and the others coming in from the right.
     prop pg_main = 1 ~260ms
     prop pg_wifi = 0 ~260ms
     prop pg_bt = 0 ~260ms
+    prop pg_clip = 0 ~260ms
     follow pg_main = if(cc_page == main, 1, 0)
     follow pg_wifi = if(cc_page == wifi, 1, 0)
     follow pg_bt = if(cc_page == bluetooth, 1, 0)
+    follow pg_clip = if(cc_page == clipboard, 1, 0)
 
     // Pages stand on the pill (anchored at their bottom), so a page that is
     // taller only pushes the glass's top edge up.
-    let cc_bottom = cy - pill_h / 2 - 18 + 8 * (1 - grow)
+    let cc_bottom = pill_top - 18 + 8 * (1 - grow)
 
     // The contents wait at their final place, above the pill, and the glass
     // uncovers them as it grows: they are clipped to the panel's own box (a
@@ -34,8 +39,15 @@ part ControlCenter {
         show: grow > 0.02
         clip inset 4 box {
             from: cx - panel_box_w / 2, panel_top
-            size: panel_box_w, cy - pill_h / 2 - panel_top
+            size: panel_box_w, pill_top - panel_top
             corner: panel_corner
+        }
+
+        // The panel's whole glass (see the `away` rule above). Declared
+        // before the pages, so their own zones still take the presses.
+        zone box cc_area {
+            from: cx - panel_box_w / 2, panel_top
+            size: panel_box_w, pill_top - panel_top
         }
 
         column cc_main {
@@ -64,6 +76,15 @@ part ControlCenter {
             opacity: pg_bt
             show: pg_bt > 0.01
             include "bluetooth/bluetooth.plm"
+        }
+
+        column cc_clip {
+            at: cx + 40 * (1 - pg_clip), cc_bottom
+            anchor: center bottom
+            gap: 14
+            opacity: pg_clip
+            show: pg_clip > 0.01
+            include "clipboard/clipboard.plm"
         }
     }
 }

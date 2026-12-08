@@ -1,0 +1,52 @@
+// The clipboard page: the history cliphist keeps (saturn.luau reads it with
+// `cliphist list`), newest first, opened from the toolbar's clipboard tool.
+// Pictures show a thumbnail and their size. Pressing an entry copies it
+// back to the clipboard and closes the panel. Clear, in the head, wipes the
+// whole history, after asking once. `clip_h` tall (sizes.plm).
+
+part Clipboard {
+    group {
+        size: inner, head_h
+        text "Clipboard" { at: 0, 9; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+        text clip_status { at: 0, 27; anchor: left center; width: inner - 100; lines: 1; size: 11.5; family: "Geist"; color: ink_dim }
+
+        // Clear: the first press asks (it reads "Clear all?" for a few
+        // seconds, `clip_confirm`), the second wipes.
+        group {
+            show: clip_n > 0
+            prop clear_hover = 0 ~quick
+            prop clear_w = 56 ~quick
+            follow clear_w = if(clip_confirm, 84, 56)
+            box { from: inner - clear_w, head_h / 2 - 13; size: clear_w, 26; corner: 13; color: if(clip_confirm, warn, veil); opacity: if(clip_confirm, 22% + 12% * clear_hover, 60% + 40% * clear_hover) }
+            text pick(if(clip_confirm, 1, 0), "Clear", "Clear all?") { at: inner - clear_w / 2, head_h / 2; anchor: center; size: 11.5; weight: 500; family: "Geist"; color: if(clip_confirm, warn, ink) }
+            zone box clear_hit { from: inner - clear_w, head_h / 2 - 13; size: clear_w, 26; corner: 13; cursor: pointer; label: if(clip_confirm, "Confirm: clear the clipboard history", "Clear the clipboard history"); agent: no }
+            on enter clear_hit { clear_hover: 1 }
+            on leave clear_hit { clear_hover: 0 }
+            on press clear_hit { emit clip_clear }
+        }
+    }
+
+    Empty("Nothing copied yet") { show: clip_n == 0 }
+
+    // A list with `view:` scrolls with the wheel only if it has a name
+    // (pleamar 0.8.11: unnamed, inside another layout, it stays put). The
+    // group holds it and its scroll bar.
+    group {
+        show: clip_n > 0
+        size: inner, clip_list_h
+        column clip_list {
+            at: 0, 0
+            gap: item_gap
+            view: inner, clip_list_h
+            for c in clips key c.key {
+                Item(c.words, clip_pick, c.index) {
+                    // An image is placed by its top left corner.
+                    image c.thumb { at: 8, (item_h - 24) / 2; size: 24, 24; fit: contain; show: c.image }
+                    text c.words { at: if(c.image, 42, 12), item_h / 2; anchor: left center; width: inner - if(c.image, 54, 24); lines: 1; size: 12.5; family: "Geist"; color: ink }
+                }
+            }
+        }
+        // Where the list is, in the panel's right margin, when it is longer than its view.
+        box { from: inner + 7, clip_list_h * clip_list.scroll / max(clip_list.content, 1); size: 3, clip_list_h * clip_list_h / max(clip_list.content, clip_list_h); corner: 1.5; color: ink; opacity: if(clip_list.content > clip_list_h + 1, 28%, 0%) }
+    }
+}

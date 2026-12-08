@@ -31,7 +31,7 @@ scene Saturn {
     }
 
     permissions {
-        run: "saturnctl", "ddcutil"
+        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh"
         services: "clock", "apps", "audio", "audio.volume", "audio.step", "audio.mute", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
@@ -45,12 +45,12 @@ scene Saturn {
     shader rim_light = file "shaders/rim_light.wgsl"
 
     // The frosting: a gaussian like pleamar's own, for its `reach:` (see
-    // `lens hold` below). 320 is more than the tallest page and its room
-    // (control_center/sizes.plm).
+    // `lens hold` below). 360 is more than the tallest page and its room,
+    // above the toolbar (control_center/sizes.plm).
     blur = file "shaders/frost.wgsl" {
         passes: wide 0.5, tall 1
         values: 36
-        reach: 320
+        reach: 360
     }
 
     // --- The Active Skin (persisted by the logic) -------------------------
@@ -106,8 +106,26 @@ scene Saturn {
     // of its pages is shown (the logic goes back to `main` once it closes).
     fact cc_open = false
     fact cc_screen = -1
-    fact cc_page: main | wifi | bluetooth = main
+    fact cc_page: main | wifi | bluetooth | clipboard = main
     let cc_here = cc_open and cc_screen == screen.index
+    // The toolbar: a second level of the pill, above it, opened by the
+    // toolbar button on one monitor (toolbar/toolbar.plm). It and the Control
+    // Center close each other.
+    fact toolbar_open = false
+    fact toolbar_screen = -1
+    let toolbar_here = toolbar_open and toolbar_screen == screen.index
+    let toolbar_h = 40
+
+    // The clipboard history (cliphist), shown on the Control Center's
+    // clipboard page, which the toolbar's clipboard tool opens above the
+    // toolbar (control_center/clipboard/). saturn.luau fills it.
+    model clips max 50 { key: text; words: text; image: bool; thumb: image 28, 28 }
+    fact clip_n = 0
+    fact clip_confirm = false
+    text clip_status = ""
+    event clip_toggle(s) ->
+    event clip_pick(i) ->
+    event clip_clear ->
 
     // The glass bends what is behind it from screenshots of the surface,
     // with the scene in them: at most one every 50 ms, after every frame of
@@ -118,7 +136,8 @@ scene Saturn {
     //     just after the motion ended, and the pointer's hover animations
     //     brought a new one every 50 ms, each worked out again from under the
     //     panel's controls, so the glass flickered.
-    // So the open panel shows the last one taken closed. A screenshot takes in
+    // So the open panel shows the last one taken closed (the toolbar is
+    // held the same way). A screenshot takes in
     // the desktop around the glass only as far as the frosting's `reach:`,
     // which is why the frosting below is the scene's own: it reaches over the
     // whole room the panel can grow into. (With pleamar's own, 22 px, the
@@ -127,7 +146,15 @@ scene Saturn {
     // once it has closed. The logic raises `cc_moving` while it opens,
     // closes, changes page or resizes.
     fact cc_moving = false
-    lens hold while cc_open or cc_moving
+    // `cc_peek` lets one screenshot through near the end of a motion that
+    // leaves something open (saturn.luau, `moving()`): a single screenshot
+    // reaches only about 230 px above the glass, whatever the frosting's
+    // `reach:` says, so the one taken closed cannot cover a tall page (a long
+    // Wi-Fi list, the clipboard page above the toolbar). Taken while the
+    // panel still grows and its contents still fade in, the change is lost
+    // in the motion.
+    fact cc_peek = false
+    lens hold while (cc_open or toolbar_open or cc_moving) and not cc_peek
 
     // The Wi-Fi page: the line under its title, and the password prompt for
     // `wifi_target` (its field is `wifi_pw`).
@@ -196,20 +223,23 @@ scene Saturn {
     let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
     let bat_w = if(battery.present, 72, 0)
     // The pill's two sides. Left: the padding (10), pin and divider (45), the
-    // Workspaces and the space after them (14). Right: the battery, the
-    // settings button (34) right against the clock, the clock and the padding
-    // after it (14).
+    // Workspaces and the space after them (14). Right: the battery, the tools
+    // button (34), the settings button (34) right against the clock, the
+    // clock and the padding after it (14).
     let side_l = 69 + ws_w
-    let side_r = 48 + bat_w + clock_w
-    // The dock sits at the pill's centre: the shorter side is padded to the
-    // longer one's width, plus 6 on each side of the icons. `dock_wf` glides
-    // to the icons' width (pill/pill.plm), and the padding comes and goes
-    // with the first icon.
+    let side_r = 82 + bat_w + clock_w
+    // The dock sits between the two sides with the same space on each side
+    // of it as you see it: from the last Workspace dot (8 inside its slot,
+    // then the 14 after the Workspaces) to the first icon (6 inside its
+    // slot), and from the last icon to the tools icon (8 inside its button),
+    // 34 each. So it is not at the pill's exact centre when the sides differ,
+    // but it looks centred between them. `dock_wf` glides to the icons' width
+    // (pill/pill.plm), and the padding comes and goes with the first icon.
     let dock_slot = 34
     prop dock_wf = 0 ~280ms
     let dock_k = clamp(dock_wf / dock_slot, 0, 1)
-    let pad_l = (max(side_l, side_r) - side_l + 6) * dock_k
-    let pad_r = (max(side_l, side_r) - side_r + 6) * dock_k
+    let pad_l = 6 * dock_k
+    let pad_r = 20 * dock_k
     let pill_w = side_l + pad_l + dock_wf + pad_r + side_r
     // The Control Center: at least 300 wide. The pill stretches while it is
     // open to stay wider (glass.plm), so the two meet in two curves.

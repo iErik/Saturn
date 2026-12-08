@@ -66,6 +66,10 @@ _Avoid_: plm shell, lite shell
 The Pleamar Shell's quick-settings panel: Wi-Fi and Bluetooth switches, each opening a page to join a network or pair a device, and volume and brightness sliders. It grows out of the pill, as one piece of glass with it, when the pill's settings button is pressed.
 _Avoid_: quick settings, card, popup, control panel
 
+**Toolbar**:
+The Pleamar Shell's row of tools that grows out of the pill as a second level above it, as one piece of glass with it, when the pill's toolbar button (the tool-case icon) is pressed. It and the Control Center close each other.
+_Avoid_: floor, tray, drawer
+
 **Dock**:
 The row of icons at the centre of the Pleamar Shell's pill: one per Window on that Output's active Workspace, its app's icon, in the order of the Compositor's columns where it has them (niri). Pressing one focuses its Window.
 _Avoid_: taskbar, app bar, launcher

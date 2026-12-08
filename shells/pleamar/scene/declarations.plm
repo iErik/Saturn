@@ -10,6 +10,13 @@ part Declarations {
     figure pin = file "../icons/pin.svg"
     figure pin_off = file "../icons/pin-off.svg"
     figure settings = file "../icons/settings-2.svg"
+    figure tools = file "../icons/tool-case.svg"
+    // The toolbar (toolbar/toolbar.plm).
+    figure tool_camera = file "../icons/camera.svg"
+    figure tool_video = file "../icons/video.svg"
+    figure tool_pipette = file "../icons/pipette.svg"
+    figure tool_book = file "../icons/book-image.svg"
+    figure tool_clipboard = file "../icons/clipboard.svg"
     figure lock = file "../icons/lock.svg"
     figure back = file "../icons/chevron-left.svg"
     figure more = file "../icons/chevron-right.svg"

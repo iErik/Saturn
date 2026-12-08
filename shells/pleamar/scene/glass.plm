@@ -14,6 +14,12 @@ part Glass {
     prop panel_h = 188 ~300ms
     follow panel_h = content_h
 
+    // The toolbar's presence, 0 to 1: it raises the pill's top edge by
+    // `toolbar_h` (`pill_top`), and the Control Center grows from that edge.
+    prop toolbar_k = 0 ~300ms
+    follow toolbar_k = if(toolbar_here, 1, 0)
+    let pill_top = cy - pill_h / 2 - toolbar_h * toolbar_k
+
     // Widths lead heights: the glass spreads first and then rises, so the
     // contents (clipped to the panel) are cut at the sides for less time.
     let wide = 1 - (1 - grow) * (1 - grow)
@@ -26,7 +32,7 @@ part Glass {
     // The panel: as wide as `panel_w` when open; closed, it has no height,
     // so it is nothing.
     let panel_box_w = mix(max(pill_w - 2 * (pill_r + fillet), 40), panel_w, wide)
-    let panel_top = mix(cy - pill_h / 2, cy - pill_h / 2 - (panel_h + 36), grow)
+    let panel_top = mix(pill_top, pill_top - (panel_h + 36), grow)
 
     // The pill stretches as the panel widens, keeping room at each end for
     // its corner and the curve into the panel.
@@ -37,7 +43,7 @@ part Glass {
     // panel that is only beginning to rise stays a smooth bump.
     let g_l = cx - pill_glass_w / 2
     let g_r = cx + pill_glass_w / 2
-    let g_t = cy - pill_h / 2
+    let g_t = pill_top
     let g_b = cy + pill_h / 2
     let p_l = cx - panel_box_w / 2
     let p_r = cx + panel_box_w / 2
@@ -56,17 +62,22 @@ part Glass {
         show: grow < 0.005
         color: plate
         glass: glass_amt
-        // More frost while open: a panel full of controls needs a calmer
-        // background than the thin pill.
-        frost: mix(frost_amt, 100%, grow)
-        tint: mix(tint_amt, tint_amt + 12%, grow)
+        // More frost while the Control Center or the toolbar is open: a
+        // taller glass full of controls needs a calmer background than the
+        // thin pill.
+        frost: mix(frost_amt, 100%, max(grow, toolbar_k))
+        tint: mix(tint_amt, tint_amt + 12%, max(grow, toolbar_k))
         smoke: smoke_amt
-        // The pill keeps the Skin's glass; the open panel bends less, with
-        // less of a rainbow, and leaves its edge light to `rim_light` below:
-        // pleamar's own highlight and border are an even stroke all round,
-        // which on a big panel read as artificial.
-        refraction: mix(refract, 100%, grow)
-        dispersion: mix(disperse, 35%, grow)
+        // The pill keeps the Skin's glass. Open (the Control Center or the
+        // toolbar), it is thinner glass with little rainbow: a thick bevel
+        // shows what is well outside the glass, and on a tall panel that is
+        // past the edge of the held screenshot (saturn.plm, `lens hold`),
+        // whose last pixels it smeared into streaks along the rim. It also
+        // leaves its edge light to `rim_light` below: pleamar's own highlight
+        // and border are an even stroke all round, which on a big panel read
+        // as artificial.
+        refraction: mix(refract, 45%, max(grow, toolbar_k))
+        dispersion: mix(disperse, 20%, max(grow, toolbar_k))
         highlight: mix(shine_amt, 45%, grow)
         shine: pointer
         border: 1, mix(rim_line, #ffffff00, grow)
@@ -78,11 +89,11 @@ part Glass {
         show: grow >= 0.005
         color: plate
         glass: glass_amt
-        frost: mix(frost_amt, 100%, grow)
-        tint: mix(tint_amt, tint_amt + 12%, grow)
+        frost: mix(frost_amt, 100%, max(grow, toolbar_k))
+        tint: mix(tint_amt, tint_amt + 12%, max(grow, toolbar_k))
         smoke: smoke_amt
-        refraction: mix(refract, 100%, grow)
-        dispersion: mix(disperse, 35%, grow)
+        refraction: mix(refract, 45%, max(grow, toolbar_k))
+        dispersion: mix(disperse, 20%, max(grow, toolbar_k))
         highlight: mix(shine_amt, 45%, grow)
         shine: cx - 260, cy - 520
         border: 1, mix(rim_line, #ffffff00, grow)
