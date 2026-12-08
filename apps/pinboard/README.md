@@ -29,6 +29,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Resize window | Drag window edges or corners |
 | Maximize / restore | Double-click top strip or its maximize button |
 | Fullscreen | `F11` |
+| Context menu (New, Lock canvas, Settings) | Right-click anywhere on the canvas |
 | Quit | `Ctrl+Q` or close button on top strip |
 
 Pasted and dropped images are always kept at their natural pixel dimensions and proportions.
@@ -54,4 +55,7 @@ Deleting an image from the board removes its copy under `images/` and never touc
 | `pinboard.luau` | camera math, clipboard & drag-and-drop import, selection/z-order/drag/delete, debounced autosave |
 | `style.plm` | visual tokens (kept separate so a future Saturn liquid-glass frame Skin can plug in) |
 | `shaders/grid.wgsl` | adaptive infinite dot-grid shader |
-| `scripts/board.py` | autosave I/O, lossless image copying, URI decoding, and natural pixel dimension probing |
+| `scene/menu.plm` | morphing translucent liquid-glass context menu, Settings, and Appearance widget |
+| `scripts/board.py` | autosave & global settings I/O, lossless image copying, URI decoding, and natural pixel dimension probing |
+| `scripts/new-window.sh` | launches an independent empty Pinboard Window (`PINBOARD_BOARD_DIR`) |
+| `icons/` | Lucide icons (`book-image` as `saturn.pinboard.svg`, `lock`, `chevron-left`, `chevron-right`, `settings-2`), ISC (`icons/LICENSE`) |

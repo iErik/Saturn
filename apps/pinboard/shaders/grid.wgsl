@@ -1,14 +1,16 @@
 // Infinite pan-and-zoom dot grid for Pinboard.
 //
 // Values passed from the scene:
-//   s.a.x = pan_x (screen px of world origin X)
-//   s.a.y = pan_y (screen px of world origin Y)
-//   s.a.z = zoom  (screen px per world px)
-//   s.color  = canvas background colour
-//   s.color2 = dot colour (with its desired peak alpha)
+//   s.a.x = pan_x            (screen px of world origin X)
+//   s.a.y = pan_y            (screen px of world origin Y)
+//   s.a.z = zoom             (screen px per world px)
+//   s.a.w = transparent_mode (0 = Matte opaque canvas + light dots,
+//                             1 = Transparent overlay with subtle black dots)
+//   s.color  = canvas background colour (used when transparent_mode == 0)
+//   s.color2 = dot colour (used when transparent_mode == 0)
 //
-// Reads neither s.time nor s.pointer so Pleamar paints only when the camera
-// or window size changes.
+// Reads neither s.time nor s.pointer so Pleamar paints only when the camera,
+// appearance, or window size changes.
 
 fn grid_dot(world: vec2<f32>, step: f32, zoom: f32, radius: f32, aa: f32) -> f32 {
     let nearest = round(world / step) * step;
@@ -39,6 +41,13 @@ fn shade(s: Shader) -> vec4<f32> {
     let orig_ring = (1.0 - smoothstep(2.4, 3.2, orig_px)) * smoothstep(1.2, 1.8, orig_px) * 0.65;
 
     let k = clamp(max(max(d0, d1), orig_ring), 0.0, 1.0);
+
+    if (s.a.w > 0.5) {
+        // Overlay mode for Liquid Glass / Clear: crisp subtle black dots on
+        // completely transparent pixels so glass refraction or desktop shines through.
+        return vec4<f32>(0.0, 0.0, 0.0, k * 0.42);
+    }
+
     let rgb = mix(s.color.rgb, s.color2.rgb, k);
     return vec4<f32>(rgb, s.color.a);
 }

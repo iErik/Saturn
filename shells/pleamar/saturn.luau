@@ -134,11 +134,16 @@ sys.watch("apps", function(list)
 	publish_workspaces()
 end)
 
+local PINBOARD_ICON = "../../apps/pinboard/icons/saturn.pinboard.svg"
+
 local function icon_for(app_id: string): string
 	if app_id == "" then
 		return GENERIC_ICON
 	end
 	local id = string.lower(app_id)
+	if id == "saturn.pinboard" then
+		return app_icons[id] or PINBOARD_ICON
+	end
 	return app_icons[id] or app_icons[string.match(id, "([^%.]+)$") or id] or id
 end
 

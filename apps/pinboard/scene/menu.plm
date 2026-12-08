@@ -1,0 +1,670 @@
+// Morphing translucent liquid-glass context menu & inline Settings / Appearance
+// widget (inspired by Marea's glass Control Center & Settings tiles).
+//
+// Included inside pinboard.plm's clipped window group. One glass `body`
+// smoothly springs its size and corner radius between three pages:
+//   * `ctx`  — compact right-click menu (New, Lock canvas, Settings)
+//   * `cfg`  — Marea-style Settings screen (< back to ctx, Appearance tile)
+//   * `look` — Appearance screen (< back to cfg, 3 preview tiles + Dot grid toggle)
+
+part ContextMenu {
+    zone box menu_backdrop {
+        from: 0, 0
+        size: w, h
+        active: menu_open
+        label: "Dismiss menu"
+    }
+    on press menu_backdrop { menu_open = false; menu_page = ctx }
+    on press right menu_backdrop { emit open_menu(px: pointer.x, py: pointer.y) }
+
+    let target_mw = pick(menu_page, menu_w, settings_w, appear_w)
+    let target_mh = pick(menu_page, menu_h, settings_h, appear_h)
+    let target_mr = if(menu_page == ctx, menu_corner, settings_corner)
+
+    prop card_w = 196 ~260ms
+    prop card_h = 123 ~260ms
+    prop card_r = 16 ~260ms
+    follow card_w = target_mw
+    follow card_h = target_mh
+    follow card_r = target_mr
+
+    // Clamp top-left origin live against the springing card size so expanding
+    // into Settings near the right or bottom edge glides cleanly back inside.
+    let mx = clamp(menu_x, 10, max(10, w - card_w - 10))
+    let my = clamp(menu_y, 10, max(10, h - card_h - 10))
+
+    // Cross-fade springs for the three pages inside the morphing glass card.
+    prop pg_ctx = 1 ~180ms
+    prop pg_cfg = 0 ~180ms
+    prop pg_look = 0 ~180ms
+    follow pg_ctx = if(menu_page == ctx, 1, 0)
+    follow pg_cfg = if(menu_page == cfg, 1, 0)
+    follow pg_look = if(menu_page == look, 1, 0)
+
+    // Slightly stronger frost & tint when sitting over a liquid-glass canvas
+    // so the floating card always separates cleanly.
+    let on_glass = if(appearance == liquid, 1, 0)
+
+    group {
+        show: menu_k > 0.01
+        opacity: menu_k
+        pivot: mx + card_w / 2, my + card_h / 2
+        scale: 0.94 + 0.06 * menu_k
+
+        // One continuous liquid-glass body that deforms as the page changes.
+        // Uses full lens refraction over Matte's opaque canvas; switches to
+        // `lens: false` over transparent modes (Liquid glass / Clear) so it
+        // frosts Pinboard's own images without painting a black uncaptured band.
+        body {
+            color: glass_plate
+            glass: glass_amt
+            lens: if(appearance == matte, 1, 0)
+            frost: mix(glass_frost, 92%, on_glass)
+            tint: mix(glass_tint, 40%, on_glass)
+            smoke: mix(glass_smoke, 34%, on_glass)
+            refraction: if(menu_page == ctx, glass_refract, 55%)
+            dispersion: if(menu_page == ctx, glass_disperse, 22%)
+            highlight: if(menu_page == ctx, glass_highlight, 65%)
+            shine: mx - 120, my - 180
+            border: 1, glass_rim
+            shadow: 0, 12, 32, glass_shadow_a
+            box {
+                from: mx, my
+                size: card_w, card_h
+                corner: card_r
+            }
+        }
+
+        // Everything inside is clipped to the morphing glass silhouette.
+        group {
+            clip box { from: mx, my; size: card_w, card_h; corner: card_r }
+
+            // ===============================================================
+            // PAGE 1: Compact Context Menu (`ctx`)
+            // ===============================================================
+            group {
+                show: pg_ctx > 0.02
+                opacity: pg_ctx
+                move: (pg_ctx - 1) * 14, 0
+
+                let row_x = mx + menu_pad
+                let row_w = menu_w - menu_pad * 2
+                let row1_y = my + menu_pad
+                let row2_y = row1_y + menu_row_h
+                let sep_y = row2_y + menu_row_h + 4
+                let row3_y = sep_y + 5
+
+                // Item 1: New
+                prop m_new_h = 0 ~quick
+                box {
+                    from: row_x, row1_y
+                    size: row_w, menu_row_h
+                    corner: 10
+                    color: glass_veil_hi
+                    opacity: m_new_h
+                }
+                line { from: row_x + 17, row1_y + menu_row_h / 2 - 5; to: row_x + 17, row1_y + menu_row_h / 2 + 5; width: 1.5; color: mix(ink_dim, ink, m_new_h) }
+                line { from: row_x + 12, row1_y + menu_row_h / 2; to: row_x + 22, row1_y + menu_row_h / 2; width: 1.5; color: mix(ink_dim, ink, m_new_h) }
+                text "New" {
+                    at: row_x + 34, row1_y + menu_row_h / 2
+                    anchor: left center
+                    size: 13
+                    weight: 500
+                    color: ink
+                }
+                zone box m_new_hit {
+                    from: row_x, row1_y
+                    size: row_w, menu_row_h
+                    corner: 10
+                    cursor: pointer
+                    active: menu_open and menu_page == ctx
+                    label: "New"
+                    role: item
+                }
+                on enter m_new_hit { m_new_h: 1 }
+                on leave m_new_hit { m_new_h: 0 }
+                on press m_new_hit { menu_open = false; menu_page = ctx; emit menu_new }
+
+                // Item 2: Lock canvas
+                prop m_lock_h = 0 ~quick
+                box {
+                    from: row_x, row2_y
+                    size: row_w, menu_row_h
+                    corner: 10
+                    color: glass_veil_hi
+                    opacity: max(m_lock_h, if(canvas_locked, 0.45, 0))
+                }
+                let lock_cy = row2_y + menu_row_h / 2
+                let lock_col = if(canvas_locked, accent, mix(ink_dim, ink, m_lock_h))
+                figure lock_icon {
+                    at: row_x + 17, lock_cy
+                    size: 14, 14
+                    color: lock_col
+                }
+                text "Lock canvas" {
+                    at: row_x + 34, lock_cy
+                    anchor: left center
+                    size: 13
+                    weight: 500
+                    color: if(canvas_locked, accent, ink)
+                }
+                group {
+                    show: canvas_locked
+                    line { from: row_x + row_w - 22, lock_cy + 0.5; to: row_x + row_w - 18.5, lock_cy + 4; width: 1.6; color: accent }
+                    line { from: row_x + row_w - 18.5, lock_cy + 4; to: row_x + row_w - 12, lock_cy - 3.5; width: 1.6; color: accent }
+                }
+                zone box m_lock_hit {
+                    from: row_x, row2_y
+                    size: row_w, menu_row_h
+                    corner: 10
+                    cursor: pointer
+                    active: menu_open and menu_page == ctx
+                    label: "Lock canvas"
+                    role: toggle
+                    checked: canvas_locked
+                }
+                on enter m_lock_hit { m_lock_h: 1 }
+                on leave m_lock_hit { m_lock_h: 0 }
+                on press m_lock_hit { menu_open = false; menu_page = ctx; emit menu_toggle_lock }
+
+                // Hairline separator
+                box {
+                    from: row_x + 8, sep_y
+                    size: row_w - 16, 1
+                    color: glass_sep
+                }
+
+                // Item 3: Settings (morphs the card into the Settings screen)
+                prop m_set_h = 0 ~quick
+                box {
+                    from: row_x, row3_y
+                    size: row_w, menu_row_h
+                    corner: 10
+                    color: glass_veil_hi
+                    opacity: m_set_h
+                }
+                let set_cy = row3_y + menu_row_h / 2
+                figure settings_icon {
+                    at: row_x + 17, set_cy
+                    size: 14, 14
+                    color: mix(ink_dim, ink, m_set_h)
+                }
+                text "Settings" {
+                    at: row_x + 34, set_cy
+                    anchor: left center
+                    size: 13
+                    weight: 500
+                    color: ink
+                }
+                figure more_icon {
+                    at: row_x + row_w - 14, set_cy
+                    size: 13, 13
+                    color: mix(ink_faint, ink_dim, m_set_h)
+                }
+                zone box m_set_hit {
+                    from: row_x, row3_y
+                    size: row_w, menu_row_h
+                    corner: 10
+                    cursor: pointer
+                    active: menu_open and menu_page == ctx
+                    label: "Settings"
+                    role: item
+                }
+                on enter m_set_hit { m_set_h: 1 }
+                on leave m_set_hit { m_set_h: 0 }
+                on press m_set_hit { menu_page = cfg }
+            }
+
+            // ===============================================================
+            // PAGE 2: Settings (`cfg`) — Marea tile layout
+            // ===============================================================
+            group {
+                show: pg_cfg > 0.02
+                opacity: pg_cfg
+                move: if(menu_page == look, (pg_cfg - 1) * 18, (1 - pg_cfg) * 18), 0
+
+                // Header: eyebrow + `< Settings` + `×`
+                text "PINBOARD" {
+                    at: mx + 44, my + 18
+                    anchor: left center
+                    size: 9.5
+                    weight: 600
+                    color: ink_faint
+                }
+
+                prop cfg_back_h = 0 ~quick
+                box {
+                    at: mx + 24, my + 34
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: cfg_back_h
+                }
+                figure back_icon {
+                    at: mx + 24, my + 34
+                    size: 15, 15
+                    color: mix(ink_dim, ink, cfg_back_h)
+                }
+                zone box cfg_back_hit {
+                    at: mx + 24, my + 34
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == cfg
+                    label: "Back to menu"
+                    role: button
+                }
+                on enter cfg_back_hit { cfg_back_h: 1 }
+                on leave cfg_back_hit { cfg_back_h: 0 }
+                on press cfg_back_hit { menu_page = ctx }
+
+                text "Settings" {
+                    at: mx + 44, my + 35
+                    anchor: left center
+                    size: 16
+                    weight: 600
+                    color: ink
+                }
+
+                prop cfg_close_h = 0 ~quick
+                let cfg_cx = mx + settings_w - 26
+                let cfg_cy = my + 28
+                box {
+                    at: cfg_cx, cfg_cy
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: cfg_close_h
+                }
+                line { from: cfg_cx - 4.5, cfg_cy - 4.5; to: cfg_cx + 4.5, cfg_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, cfg_close_h) }
+                line { from: cfg_cx + 4.5, cfg_cy - 4.5; to: cfg_cx - 4.5, cfg_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, cfg_close_h) }
+                zone box cfg_close_hit {
+                    at: cfg_cx, cfg_cy
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == cfg
+                    label: "Close settings"
+                    role: button
+                }
+                on enter cfg_close_hit { cfg_close_h: 1 }
+                on leave cfg_close_hit { cfg_close_h: 0 }
+                on press cfg_close_hit { menu_open = false; menu_page = ctx }
+
+                // Marea-style tile: Appearance (navigates to `look`)
+                let tile_x = mx + 16
+                let tile_y = my + 60
+                let tile_w = settings_w - 32
+                let tile_h = 108
+
+                prop app_tile_h = 0 ~quick
+                box {
+                    from: tile_x, tile_y
+                    size: tile_w, tile_h
+                    corner: 16
+                    color: mix(glass_veil, glass_veil_hi, app_tile_h)
+                }
+                box {
+                    from: tile_x + 0.5, tile_y + 0.5
+                    size: tile_w - 1, tile_h - 1
+                    corner: 16
+                    stroke: 1
+                    color: mix(glass_tile_border, glass_rim, app_tile_h)
+                }
+
+                // Round icon badge at top-left (Marea style)
+                let bdg_x = tile_x + 32
+                let bdg_y = tile_y + 30
+                box {
+                    at: bdg_x, bdg_y
+                    size: 36, 36
+                    corner: 18
+                    color: #ffffff14
+                }
+                // Layered frame glyph inside badge
+                box {
+                    at: bdg_x - 2, bdg_y - 1.5
+                    size: 13, 10
+                    corner: 2.5
+                    stroke: 1.4
+                    color: accent
+                }
+                box {
+                    at: bdg_x + 3, bdg_y + 2.5
+                    size: 11, 8
+                    corner: 2
+                    color: #14171cc0
+                }
+                box {
+                    at: bdg_x + 3, bdg_y + 2.5
+                    size: 11, 8
+                    corner: 2
+                    stroke: 1.3
+                    color: ink
+                }
+
+                text "Appearance" {
+                    at: tile_x + 16, tile_y + 68
+                    anchor: left center
+                    size: 14
+                    weight: 600
+                    color: ink
+                }
+                text "{appearance_label}" {
+                    at: tile_x + 16, tile_y + 88
+                    anchor: left center
+                    size: 12
+                    color: ink_dim
+                }
+                figure more_icon {
+                    at: tile_x + tile_w - 22, tile_y + tile_h / 2
+                    size: 16, 16
+                    color: mix(ink_faint, ink, app_tile_h)
+                }
+                zone box app_tile_hit {
+                    from: tile_x, tile_y
+                    size: tile_w, tile_h
+                    corner: 16
+                    cursor: pointer
+                    active: menu_open and menu_page == cfg
+                    label: "Appearance"
+                    role: button
+                }
+                on enter app_tile_hit { app_tile_h: 1 }
+                on leave app_tile_hit { app_tile_h: 0 }
+                on press app_tile_hit { menu_page = look }
+            }
+
+            // ===============================================================
+            // PAGE 3: Appearance (`look`) — 3 preview tiles + Dot grid toggle
+            // ===============================================================
+            group {
+                show: pg_look > 0.02
+                opacity: pg_look
+                move: (1 - pg_look) * 18, 0
+
+                // Header: eyebrow + `< Appearance` + `×`
+                text "PINBOARD" {
+                    at: mx + 44, my + 18
+                    anchor: left center
+                    size: 9.5
+                    weight: 600
+                    color: ink_faint
+                }
+
+                prop look_back_h = 0 ~quick
+                box {
+                    at: mx + 24, my + 34
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: look_back_h
+                }
+                figure back_icon {
+                    at: mx + 24, my + 34
+                    size: 15, 15
+                    color: mix(ink_dim, ink, look_back_h)
+                }
+                zone box look_back_hit {
+                    at: mx + 24, my + 34
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == look
+                    label: "Back to settings"
+                    role: button
+                }
+                on enter look_back_hit { look_back_h: 1 }
+                on leave look_back_hit { look_back_h: 0 }
+                on press look_back_hit { menu_page = cfg }
+
+                text "Appearance" {
+                    at: mx + 44, my + 35
+                    anchor: left center
+                    size: 16
+                    weight: 600
+                    color: ink
+                }
+
+                prop look_close_h = 0 ~quick
+                let lk_cx = mx + appear_w - 26
+                let lk_cy = my + 28
+                box {
+                    at: lk_cx, lk_cy
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: look_close_h
+                }
+                line { from: lk_cx - 4.5, lk_cy - 4.5; to: lk_cx + 4.5, lk_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, look_close_h) }
+                line { from: lk_cx + 4.5, lk_cy - 4.5; to: lk_cx - 4.5, lk_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, look_close_h) }
+                zone box look_close_hit {
+                    at: lk_cx, lk_cy
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == look
+                    label: "Close settings"
+                    role: button
+                }
+                on enter look_close_hit { look_close_h: 1 }
+                on leave look_close_hit { look_close_h: 0 }
+                on press look_close_hit { menu_open = false; menu_page = ctx }
+
+                // Three side-by-side visual appearance tiles: Matte, Liquid glass, Clear
+                let opt_gap = 10
+                let opt_w = (appear_w - 32 - opt_gap * 2) / 3
+                let opt_h = 114
+                let opt_y = my + 60
+                let opt1_x = mx + 16
+                let opt2_x = opt1_x + opt_w + opt_gap
+                let opt3_x = opt2_x + opt_w + opt_gap
+                let sw_w = opt_w - 20
+                let sw_h = 58
+
+                // --- Option 1: Matte (dark dotted) ---
+                let is_matte = appearance == matte
+                prop opt_m_h = 0 ~quick
+                box {
+                    from: opt1_x, opt_y
+                    size: opt_w, opt_h
+                    corner: 14
+                    color: if(is_matte, accent_veil, mix(glass_veil, glass_veil_hi, opt_m_h))
+                }
+                box {
+                    from: opt1_x + 0.5, opt_y + 0.5
+                    size: opt_w - 1, opt_h - 1
+                    corner: 14
+                    stroke: if(is_matte, 1.5, 1)
+                    color: if(is_matte, accent, mix(glass_tile_border, glass_rim, opt_m_h))
+                }
+                // Miniature dark matte dotted swatch
+                let s1x = opt1_x + 10
+                let s1y = opt_y + 11
+                box { from: s1x, s1y; size: sw_w, sw_h; corner: 8; color: #18181b }
+                box { from: s1x + 0.5, s1y + 0.5; size: sw_w - 1, sw_h - 1; corner: 8; stroke: 1; color: #ffffff20 }
+                ellipse { at: s1x + 18, s1y + 18; radius: 1.3; color: #6c6c78 }
+                ellipse { at: s1x + sw_w / 2, s1y + 18; radius: 1.3; color: #6c6c78 }
+                ellipse { at: s1x + sw_w - 18, s1y + 18; radius: 1.3; color: #6c6c78 }
+                ellipse { at: s1x + 18, s1y + sw_h - 18; radius: 1.3; color: #6c6c78 }
+                ellipse { at: s1x + sw_w / 2, s1y + sw_h - 18; radius: 1.3; color: #6c6c78 }
+                ellipse { at: s1x + sw_w - 18, s1y + sw_h - 18; radius: 1.3; color: #6c6c78 }
+                box { at: s1x + sw_w / 2, s1y + sw_h / 2; size: 28, 18; corner: 3; color: #3a6ea5 }
+                text "Matte" {
+                    at: opt1_x + opt_w / 2, opt_y + 88
+                    anchor: center center
+                    size: 12.5
+                    weight: if(is_matte, 600, 500)
+                    color: if(is_matte, accent, ink)
+                }
+                zone box opt_matte_hit {
+                    from: opt1_x, opt_y
+                    size: opt_w, opt_h
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == look
+                    label: "Matte"
+                    role: toggle
+                    checked: is_matte
+                }
+                on enter opt_matte_hit { opt_m_h: 1 }
+                on leave opt_matte_hit { opt_m_h: 0 }
+                on press opt_matte_hit { emit set_appearance(mode: 0) }
+
+                // --- Option 2: Liquid glass ---
+                let is_liquid = appearance == liquid
+                prop opt_g_h = 0 ~quick
+                box {
+                    from: opt2_x, opt_y
+                    size: opt_w, opt_h
+                    corner: 14
+                    color: if(is_liquid, accent_veil, mix(glass_veil, glass_veil_hi, opt_g_h))
+                }
+                box {
+                    from: opt2_x + 0.5, opt_y + 0.5
+                    size: opt_w - 1, opt_h - 1
+                    corner: 14
+                    stroke: if(is_liquid, 1.5, 1)
+                    color: if(is_liquid, accent, mix(glass_tile_border, glass_rim, opt_g_h))
+                }
+                // Miniature translucent liquid-glass swatch
+                let s2x = opt2_x + 10
+                let s2y = opt_y + 11
+                box { from: s2x, s2y; size: sw_w, sw_h; corner: 8; color: #1c2e38 }
+                ellipse { at: s2x + 22, s2y + 20; radius: 18; color: #4ba3c344 }
+                ellipse { at: s2x + sw_w - 20, s2y + sw_h - 16; radius: 16; color: #9cc4ff38 }
+                box { from: s2x + 4, s2y + 4; size: sw_w - 8, sw_h - 8; corner: 6; color: #ffffff1c }
+                box { from: s2x + 0.5, s2y + 0.5; size: sw_w - 1, sw_h - 1; corner: 8; stroke: 1.2; color: #ffffff52 }
+                line { from: s2x + 10, s2y + 8; to: s2x + sw_w - 14, s2y + 8; width: 1.2; color: #ffffff66 }
+                text "Liquid glass" {
+                    at: opt2_x + opt_w / 2, opt_y + 88
+                    anchor: center center
+                    size: 12.5
+                    weight: if(is_liquid, 600, 500)
+                    color: if(is_liquid, accent, ink)
+                }
+                zone box opt_glass_hit {
+                    from: opt2_x, opt_y
+                    size: opt_w, opt_h
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == look
+                    label: "Liquid glass"
+                    role: toggle
+                    checked: is_liquid
+                }
+                on enter opt_glass_hit { opt_g_h: 1 }
+                on leave opt_glass_hit { opt_g_h: 0 }
+                on press opt_glass_hit { emit set_appearance(mode: 1) }
+
+                // --- Option 3: Clear (nearly transparent) ---
+                let is_clear = appearance == clear
+                prop opt_c_h = 0 ~quick
+                box {
+                    from: opt3_x, opt_y
+                    size: opt_w, opt_h
+                    corner: 14
+                    color: if(is_clear, accent_veil, mix(glass_veil, glass_veil_hi, opt_c_h))
+                }
+                box {
+                    from: opt3_x + 0.5, opt_y + 0.5
+                    size: opt_w - 1, opt_h - 1
+                    corner: 14
+                    stroke: if(is_clear, 1.5, 1)
+                    color: if(is_clear, accent, mix(glass_tile_border, glass_rim, opt_c_h))
+                }
+                // Miniature ultra-ghost swatch (faint frame + floating cards)
+                let s3x = opt3_x + 10
+                let s3y = opt_y + 11
+                box { from: s3x, s3y; size: sw_w, sw_h; corner: 8; color: #ffffff08 }
+                box { from: s3x + 0.5, s3y + 0.5; size: sw_w - 1, sw_h - 1; corner: 8; stroke: 1; color: #ffffff28 }
+                box { from: s3x + 14, s3y + 14; size: 26, 20; corner: 3; color: #e07a68d8 }
+                box { from: s3x + 34, s3y + 24; size: 30, 22; corner: 3; color: #7aa2f7e8 }
+                text "Clear" {
+                    at: opt3_x + opt_w / 2, opt_y + 88
+                    anchor: center center
+                    size: 12.5
+                    weight: if(is_clear, 600, 500)
+                    color: if(is_clear, accent, ink)
+                }
+                zone box opt_clear_hit {
+                    from: opt3_x, opt_y
+                    size: opt_w, opt_h
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == look
+                    label: "Clear"
+                    role: toggle
+                    checked: is_clear
+                }
+                on enter opt_clear_hit { opt_c_h: 1 }
+                on leave opt_clear_hit { opt_c_h: 0 }
+                on press opt_clear_hit { emit set_appearance(mode: 2) }
+
+                // --- Dot grid toggle row below the 3 cards ---
+                let gr_x = mx + 16
+                let gr_y = opt_y + opt_h + 12
+                let gr_w = appear_w - 32
+                let gr_h = 52
+
+                prop grid_row_h = 0 ~quick
+                prop grid_sw = 1 ~quick
+                follow grid_sw = if(show_grid, 1, 0)
+
+                box {
+                    from: gr_x, gr_y
+                    size: gr_w, gr_h
+                    corner: 14
+                    color: mix(glass_veil, glass_veil_hi, grid_row_h)
+                }
+                box {
+                    from: gr_x + 0.5, gr_y + 0.5
+                    size: gr_w - 1, gr_h - 1
+                    corner: 14
+                    stroke: 1
+                    color: mix(glass_tile_border, glass_rim, grid_row_h)
+                }
+                text "Dot grid" {
+                    at: gr_x + 16, gr_y + 19
+                    anchor: left center
+                    size: 13
+                    weight: 600
+                    color: ink
+                }
+                text "Show adaptive canvas dots" {
+                    at: gr_x + 16, gr_y + 36
+                    anchor: left center
+                    size: 11.5
+                    color: ink_dim
+                }
+                // Pill switch
+                let sw_px = gr_x + gr_w - 54
+                let sw_py = gr_y + (gr_h - 22) / 2
+                box {
+                    from: sw_px, sw_py
+                    size: 40, 22
+                    corner: 11
+                    color: mix(#ffffff26, accent, grid_sw)
+                }
+                ellipse {
+                    at: sw_px + 11 + 18 * grid_sw, sw_py + 11
+                    radius: 8
+                    color: #ffffff
+                }
+                zone box grid_toggle_hit {
+                    from: gr_x, gr_y
+                    size: gr_w, gr_h
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == look
+                    label: "Dot grid"
+                    role: toggle
+                    checked: show_grid
+                }
+                on enter grid_toggle_hit { grid_row_h: 1 }
+                on leave grid_toggle_hit { grid_row_h: 0 }
+                on press grid_toggle_hit { emit toggle_grid }
+            }
+        }
+    }
+}

@@ -7,6 +7,7 @@
 library Style {
     // Canvas: neutral dark matte so reference colours stay accurate.
     let canvas_bg = #18181b
+    let clear_bg = #10121608
     let grid_dot = #565660
     let win_border = #ffffff18
 
@@ -15,21 +16,48 @@ library Style {
     let ink_dim = #f4f4f6b8
     let ink_faint = #f4f4f688
 
-    // Accents: selection ring and drag-over highlight.
+    // Accents: selection ring, active tiles, and drag-over highlight.
     let accent = #9cc4ff
+    let accent_veil = #9cc4ff24
     let danger_bg = #e5484d40
     let danger_ink = #ff8a8e
 
-    // Auto-hiding top strip and bottom-right status pill.
+    // Auto-hiding top strip, bottom-right status pill, and liquid-glass menus.
     let strip_bg = #18181be8
     let strip_border = #ffffff14
     let veil = #ffffff16
     let pill_bg = #111114e0
     let pill_border = #ffffff1a
 
+    // Translucent liquid glass (matches Saturn's Pleamar Shell liquid Skin).
+    let glass_plate = #14171c
+    let glass_rim = #ffffff2e
+    let glass_sep = #ffffff1a
+    let glass_veil = #ffffff14
+    let glass_veil_hi = #ffffff20
+    let glass_tile_border = #ffffff1c
+    let glass_amt = 100%
+    let glass_frost = 72%
+    let glass_tint = 24%
+    let glass_smoke = 22%
+    let glass_refract = 115%
+    let glass_disperse = 55%
+    let glass_highlight = 90%
+    let glass_shadow_a = 34%
+
     // Geometry.
     let win_corner = 10
     let strip_h = 34
     let resize_edge = 5
     let resize_corner = 11
+    let menu_w = 196
+    let menu_row_h = 34
+    let menu_pad = 6
+    let menu_corner = 16
+    let menu_h = menu_pad * 2 + menu_row_h * 3 + 9
+    let settings_w = 348
+    let settings_h = 186
+    let appear_w = 386
+    let appear_h = 262
+    let settings_corner = 22
 }

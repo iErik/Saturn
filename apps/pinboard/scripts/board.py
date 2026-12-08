@@ -6,11 +6,14 @@ Handles storage in $XDG_DATA_HOME/pinboard/autosave/ (defaulting to
 natural pixel dimension probing, and atomic board.json saves.
 
 Subcommands:
-  init                       Ensure autosave dir exists; print JSON {dir, board}.
+  init                       Ensure autosave & settings dirs exist; print JSON
+                             {dir, board, settings}.
   save                       Read board.json JSON from stdin; write atomically.
+  save-settings              Read settings.json JSON from stdin; write globally.
   probe <path>               Print JSON {ok, w, h, name} for an image file.
   import-file <src> <id>     Losslessly copy <src> (path or file:// URI) into
                              images/<id>.<ext> and print JSON metadata.
+  paste-clipboard <id>       Read Wayland clipboard via wl-paste into images/.
   delete-file <rel_path>     Delete an image file inside autosave/images/.
 """
 
@@ -51,10 +54,21 @@ IMAGE_MIMES = [
 ]
 
 
-def autosave_dir() -> Path:
+def config_root() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME", "").strip()
     base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
-    return base / "pinboard" / "autosave"
+    return base / "pinboard"
+
+
+def settings_file() -> Path:
+    return config_root() / "settings.json"
+
+
+def autosave_dir() -> Path:
+    override = os.environ.get("PINBOARD_BOARD_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return config_root() / "autosave"
 
 
 def ensure_dirs(root: Path) -> Path:
@@ -228,7 +242,16 @@ def cmd_init():
             it["abs"] = str(abs_path)
             valid_items.append(it)
         board["items"] = valid_items
-    print(json.dumps({"dir": str(root), "board": board}))
+
+    settings = None
+    sp = settings_file()
+    if sp.is_file():
+        try:
+            settings = json.loads(sp.read_text(encoding="utf-8"))
+        except Exception:
+            settings = None
+
+    print(json.dumps({"dir": str(root), "board": board, "settings": settings}))
 
 
 def cmd_save():
@@ -240,6 +263,18 @@ def cmd_save():
     tmp_path = root / ".board.json.tmp"
     tmp_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp_path, board_path)
+    print(json.dumps({"ok": True}))
+
+
+def cmd_save_settings():
+    root = config_root()
+    root.mkdir(parents=True, exist_ok=True)
+    raw = sys.stdin.read()
+    data = json.loads(raw)
+    sp = settings_file()
+    tmp = root / ".settings.json.tmp"
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, sp)
     print(json.dumps({"ok": True}))
 
 
@@ -490,6 +525,8 @@ def main():
         cmd_init()
     elif cmd == "save":
         cmd_save()
+    elif cmd == "save-settings":
+        cmd_save_settings()
     elif cmd == "probe" and len(sys.argv) >= 3:
         cmd_probe(sys.argv[2])
     elif cmd == "import-file" and len(sys.argv) >= 4:

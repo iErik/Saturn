@@ -21,18 +21,35 @@ scene Pinboard {
     }
 
     permissions {
-        run: "python3 scripts/board.py"
+        run: "python3 scripts/board.py", "sh scripts/new-window.sh"
         services: "clipboard"
     }
 
     shader grid = file "shaders/grid.wgsl"
+    figure app_icon = file "icons/saturn.pinboard.svg"
+    figure lock_icon = file "icons/lock.svg"
+    figure back_icon = file "icons/chevron-left.svg"
+    figure more_icon = file "icons/chevron-right.svg"
+    figure settings_icon = file "icons/settings-2.svg"
 
     // --- Camera & interaction state (driven by pinboard.luau) --------------
     fact pan_x = 550
     fact pan_y = 360
     fact zoom = 1
     fact space_held = false
+    fact canvas_locked = false
     fact drag_mode: none | pan | item | zooming = none
+
+    // Appearance (global setting in settings.json, optional per-board override).
+    fact appearance: matte | liquid | clear = matte
+    fact show_grid = true
+    text appearance_label = "Matte"
+
+    // Morphing context menu & Settings widget (`scene/menu.plm`).
+    fact menu_open = false
+    fact menu_page: ctx | cfg | look = ctx
+    fact menu_x = 0
+    fact menu_y = 0
 
     // Auto-hiding top strip (show_top_strip lets a future setting hide it).
     fact show_top_strip = true
@@ -71,6 +88,11 @@ scene Pinboard {
     event fit_view(w, h) ->
     event view_sized(w, h) ->
     event window_blur ->
+    event open_menu(px, py) ->
+    event menu_new ->
+    event menu_toggle_lock ->
+    event set_appearance(mode) ->
+    event toggle_grid ->
 
     let w = screen.width
     let h = screen.height
@@ -86,6 +108,12 @@ scene Pinboard {
     prop hud_k = 0 ~quick
     follow hud_k = if(hud_open, 1, 0)
 
+    prop lock_k = 0 ~quick
+    follow lock_k = if(canvas_locked, 1, 0)
+
+    prop menu_k = 0 ~quick
+    follow menu_k = if(menu_open, 1, 0)
+
     // Keep logic aware of the current window size.
     on change screen.width { emit view_sized(w: screen.width, h: screen.height) }
     on change screen.height { emit view_sized(w: screen.width, h: screen.height) }
@@ -97,7 +125,8 @@ scene Pinboard {
     on key Shift+Insert { emit paste_cmd(w: screen.width, h: screen.height) }
     on key Delete { emit delete_selected }
     on key BackSpace { emit delete_selected }
-    on key Escape { emit clear_selection }
+    on key Escape while menu_open { menu_open = false; menu_page = ctx }
+    on key Escape while not menu_open { emit clear_selection }
     on key 0 { emit reset_view(w: screen.width, h: screen.height) }
     on key Home { emit reset_view(w: screen.width, h: screen.height) }
     on key f { emit fit_view(w: screen.width, h: screen.height) }
@@ -105,24 +134,79 @@ scene Pinboard {
     on key F11 { toggle fullscreen self }
     on key space { space_held = true }
     on keyup space { space_held = false }
-    on blur { space_held = false; emit window_blur }
+    on blur { space_held = false; menu_open = false; menu_page = ctx; emit window_blur }
 
     // --- Clipped window contents -------------------------------------------
     group {
         clip box { from: 0, 0; size: w, h; corner: win_r }
 
-    // 1. Infinite dot-grid background.
+    // 1. Window background & adaptive dot grid (Matte / Liquid glass / Clear).
+    // Matte: solid dark canvas (with optional light dots).
+    box {
+        from: 0, 0
+        size: w, h
+        corner: win_r
+        color: canvas_bg
+        show: appearance == matte and not show_grid
+    }
     shader grid {
         at: 0, 0
         size: w, h
         corner: win_r
-        values: pan_x, pan_y, zoom
+        values: pan_x, pan_y, zoom, 0
         colors: canvas_bg, grid_dot
+        show: appearance == matte and show_grid
     }
 
-    // 2. Empty-board hint.
+    // Liquid glass: translucent glass body matching Saturn's Pleamar Shell.
+    // `lens: false` keeps genuine alpha translucency on `kind: window` under
+    // compositors without Hyprland window-position IPC (like Niri) instead of
+    // filling the uncaptured lens with opaque black, while still requesting
+    // compositor background blur (`ext-background-effect`) where supported.
+    body {
+        show: appearance == liquid
+        color: glass_plate
+        glass: glass_amt
+        lens: false
+        frost: 42%
+        tint: 22%
+        smoke: 16%
+        highlight: 80%
+        shine: w * 0.25, -h * 0.35
+        border: 1, glass_rim
+        box { from: 0, 0; size: w, h; corner: win_r }
+    }
+
+    // Clear: ultra-ghost ~3% tint so images float cleanly over other windows.
+    box {
+        from: 0, 0
+        size: w, h
+        corner: win_r
+        color: clear_bg
+        show: appearance == clear
+    }
+
+    // Black dot-grid overlay for Liquid glass and Clear modes when enabled.
+    shader grid {
+        at: 0, 0
+        size: w, h
+        corner: win_r
+        values: pan_x, pan_y, zoom, 1
+        colors: canvas_bg, grid_dot
+        show: appearance != matte and show_grid
+    }
+
+    // 2. Empty-board hint (sits on a subtle dark pill in Liquid glass / Clear
+    //    so it remains legible over bright or busy wallpapers).
     group {
         show: items.count == 0
+        box {
+            at: w / 2, h / 2 + 2
+            size: 420, 68
+            corner: 16
+            color: #14171cc8
+            show: appearance != matte
+        }
         text "Paste with Ctrl+V or drop images here" {
             at: w / 2, h / 2 - 10
             anchor: center center
@@ -146,6 +230,7 @@ scene Pinboard {
         label: "Canvas"
     }
     on press canvas { emit canvas_press(px: pointer.x, py: pointer.y, ctrl: key.ctrl) }
+    on press right canvas { emit open_menu(px: pointer.x, py: pointer.y) }
     on drag canvas { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release canvas { emit pointer_release }
     on scroll canvas { emit canvas_scroll(wy: wheel.y, wx: wheel.x, px: pointer.x, py: pointer.y) }
@@ -175,12 +260,13 @@ scene Pinboard {
             zone box hit {
                 from: sx, sy
                 size: sw, sh
-                cursor: if(drag_mode == item and img.selected, grabbing, grab)
+                cursor: if(canvas_locked, if(drag_mode == pan, grabbing, default), if(drag_mode == item and img.selected, grabbing, grab))
                 label: img.name
                 role: item
                 selected: img.selected
             }
             on press hit { emit item_press(i: img.index, px: pointer.x, py: pointer.y, ctrl: key.ctrl) }
+            on press right hit { emit open_menu(px: pointer.x, py: pointer.y) }
             on drag hit { emit pointer_drag(px: pointer.x, py: pointer.y) }
             on release hit { emit pointer_release }
         }
@@ -196,6 +282,7 @@ scene Pinboard {
         label: "Pan canvas"
     }
     on press pan_overlay { emit pan_press(px: pointer.x, py: pointer.y) }
+    on press right pan_overlay { emit open_menu(px: pointer.x, py: pointer.y) }
     on drag pan_overlay { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release pan_overlay { emit pointer_release }
 
@@ -207,6 +294,7 @@ scene Pinboard {
         label: "Zoom canvas"
     }
     on press zoom_overlay { emit zoom_press(px: pointer.x, py: pointer.y) }
+    on press right zoom_overlay { emit open_menu(px: pointer.x, py: pointer.y) }
     on drag zoom_overlay { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release zoom_overlay { emit pointer_release }
 
@@ -264,18 +352,31 @@ scene Pinboard {
         }
         on double top_drag { toggle maximize self }
 
+        figure app_icon {
+            at: 20, strip_h / 2
+            size: 16, 16
+            color: if(self.active, ink, ink_dim)
+        }
         text "Pinboard" {
-            at: 14, strip_h / 2
+            at: 35, strip_h / 2
             anchor: left center
             size: 12
             weight: 600
             color: if(self.active, ink, ink_dim)
         }
         text "{zoom_label}" {
-            at: 78, strip_h / 2
+            at: 99, strip_h / 2
             anchor: left center
             size: 11
             color: ink_faint
+        }
+        text "· Locked" {
+            at: 142, strip_h / 2
+            anchor: left center
+            size: 11
+            weight: 500
+            color: accent
+            show: canvas_locked
         }
 
         // Window buttons: Minimize, Maximize/Restore, Close.
@@ -348,7 +449,60 @@ scene Pinboard {
         }
     }
 
-    // 7. Invisible edge & corner resize handles when unmaximized.
+    // 6b. Persistent clickable lock indicator (bottom-right) while locked.
+    prop lock_pill_h = 0 ~quick
+    let lp_w = 88
+    let lp_h = 28
+    let lp_x = w - 14 - lp_w
+    let lp_y = h - 14 - lp_h
+    group {
+        show: lock_k > 0.01
+        opacity: lock_k
+        move: 0, (1 - lock_k) * 6
+
+        box {
+            from: lp_x, lp_y
+            size: lp_w, lp_h
+            corner: 14
+            color: mix(pill_bg, #232833ee, lock_pill_h)
+        }
+        box {
+            from: lp_x + 0.5, lp_y + 0.5
+            size: lp_w - 1, lp_h - 1
+            corner: 14
+            stroke: 1
+            color: mix(pill_border, accent, 0.28 + 0.32 * lock_pill_h)
+        }
+        figure lock_icon {
+            at: lp_x + 20, lp_y + lp_h / 2
+            size: 13, 13
+            color: accent
+        }
+        text "Locked" {
+            at: lp_x + 33, lp_y + lp_h / 2
+            anchor: left center
+            size: 12
+            weight: 500
+            color: ink
+        }
+        zone box lock_pill_hit {
+            from: lp_x, lp_y
+            size: lp_w, lp_h
+            corner: 14
+            cursor: pointer
+            active: canvas_locked and not menu_open
+            label: "Unlock canvas"
+            role: button
+        }
+        on enter lock_pill_hit { lock_pill_h: 1 }
+        on leave lock_pill_hit { lock_pill_h: 0 }
+        on press lock_pill_hit { emit menu_toggle_lock }
+    }
+
+    // 7. Morphing liquid-glass context menu & inline Settings / Appearance.
+    include "scene/menu.plm"
+
+    // 8. Invisible edge & corner resize handles when unmaximized.
     group {
         show: not full
         zone box edge_n {
@@ -411,14 +565,15 @@ scene Pinboard {
         }
     }
 
-    // 8. Pure visual overlays: subtle window frame, drop highlight, HUD pill.
+    // 9. Pure visual overlays: subtle window frame, drop highlight, HUD pill.
+    //    In Clear mode, the border shows only while focused, dragging, or open menu.
     box {
         from: 0.5, 0.5
         size: w - 1, h - 1
         corner: win_r
         stroke: 1
         color: win_border
-        show: not full
+        show: not full and (appearance != clear or self.active or drag_mode != none or menu_open)
     }
     box {
         from: 2, 2
@@ -431,7 +586,7 @@ scene Pinboard {
     }
 
     row {
-        at: w - 14, h - 14
+        at: w - 14, h - 14 - (lp_h + 8) * lock_k
         anchor: right bottom
         padding: 6
         corner: 999

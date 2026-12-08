@@ -4,12 +4,16 @@
 -- ~/.local/share/pinboard/autosave/ (board.json + images/).
 
 local HELPER = "scripts/board.py"
+local NEW_WINDOW_SCRIPT = "scripts/new-window.sh"
 local MAX_ITEMS = 128
 local MIN_ZOOM = 0.05
 local MAX_ZOOM = 16.0
 local SAVE_DEBOUNCE_MS = 350
 local HUD_MS = 1400
 local CASCADE_WORLD = 28
+local MENU_W = 196
+local MENU_H = 123
+local MENU_MARGIN = 10
 
 type BoardItem = {
 	id: string,
@@ -44,8 +48,33 @@ local camera = {
 	zoom = 1.0,
 }
 
+type AppearanceMode = "matte" | "liquid" | "clear"
+
+local APPEARANCE_NAMES: { [number]: AppearanceMode } = {
+	[0] = "matte",
+	[1] = "liquid",
+	[2] = "clear",
+}
+
+local APPEARANCE_LABELS: { [AppearanceMode]: string } = {
+	matte = "Matte",
+	liquid = "Liquid glass",
+	clear = "Clear",
+}
+
+local VALID_APPEARANCE: { [string]: boolean } = {
+	matte = true,
+	liquid = true,
+	clear = true,
+}
+
 local items: { BoardItem } = {}
 local selected_id: string? = nil
+local canvas_locked = false
+local global_appearance: AppearanceMode = "matte"
+local global_show_grid = true
+local board_appearance_override: AppearanceMode? = nil
+local board_grid_override: boolean? = nil
 local drag: DragState? = nil
 local id_seq = 0
 local board_loaded = false
@@ -152,6 +181,24 @@ local function set_drag_mode(mode: "none" | "pan" | "item" | "zooming")
 	fact.drag_mode = mode
 end
 
+local function effective_appearance(): AppearanceMode
+	return board_appearance_override or global_appearance
+end
+
+local function effective_show_grid(): boolean
+	if board_grid_override ~= nil then
+		return board_grid_override
+	end
+	return global_show_grid
+end
+
+local function publish_appearance()
+	local mode = effective_appearance()
+	fact.appearance = mode
+	fact.show_grid = effective_show_grid()
+	text.appearance_label = APPEARANCE_LABELS[mode] or "Matte"
+end
+
 ---------------------------------------------------------------------------
 -- Persistence (~/.local/share/pinboard/autosave/board.json)
 ---------------------------------------------------------------------------
@@ -174,8 +221,9 @@ local function write_board_now()
 			h = it.h,
 		})
 	end
-	local payload = {
+	local payload: { [string]: any } = {
 		version = 1,
+		locked = canvas_locked,
 		camera = {
 			pan_x = camera.pan_x,
 			pan_y = camera.pan_y,
@@ -183,8 +231,26 @@ local function write_board_now()
 		},
 		items = serialized_items,
 	}
+	if board_appearance_override ~= nil then
+		payload.appearance = board_appearance_override
+	end
+	if board_grid_override ~= nil then
+		payload.show_grid = board_grid_override
+	end
 	local encoded = json.encode(payload)
 	run("python3", { HELPER, "save" }, nil, { input = encoded, output = false })
+end
+
+local function write_settings_now()
+	if not board_loaded then
+		return
+	end
+	local encoded = json.encode({
+		version = 1,
+		appearance = global_appearance,
+		show_grid = global_show_grid,
+	})
+	run("python3", { HELPER, "save-settings" }, nil, { input = encoded, output = false })
 end
 
 local function schedule_save()
@@ -217,8 +283,27 @@ local function load_board()
 		if type(data.dir) == "string" then
 			autosave_dir = data.dir
 		end
+		local settings = data.settings
+		if type(settings) == "table" then
+			if type(settings.appearance) == "string" and VALID_APPEARANCE[settings.appearance] then
+				global_appearance = settings.appearance :: AppearanceMode
+			end
+			if type(settings.show_grid) == "boolean" then
+				global_show_grid = settings.show_grid
+			end
+		end
 		local board = data.board
 		if type(board) == "table" then
+			if type(board.locked) == "boolean" then
+				canvas_locked = board.locked
+				fact.canvas_locked = canvas_locked
+			end
+			if type(board.appearance) == "string" and VALID_APPEARANCE[board.appearance] then
+				board_appearance_override = board.appearance :: AppearanceMode
+			end
+			if type(board.show_grid) == "boolean" then
+				board_grid_override = board.show_grid
+			end
 			if type(board.camera) == "table" then
 				local px = tonumber(board.camera.pan_x)
 				local py = tonumber(board.camera.pan_y)
@@ -260,6 +345,7 @@ local function load_board()
 			end
 			items = loaded
 		end
+		publish_appearance()
 		publish_camera()
 		publish_items()
 	end)
@@ -481,6 +567,10 @@ end
 
 local paste_busy = false
 local function paste_from_clipboard(w: number, h: number)
+	if canvas_locked then
+		show_hud("Canvas is locked")
+		return
+	end
 	if paste_busy then
 		return
 	end
@@ -535,6 +625,10 @@ local function paste_from_clipboard(w: number, h: number)
 end
 
 local function delete_selected()
+	if canvas_locked then
+		show_hud("Canvas is locked")
+		return
+	end
 	local idx = find_item_index(selected_id)
 	if not idx then
 		return
@@ -619,6 +713,10 @@ on("item_press", function(p)
 
 	if ctrl then
 		start_zoom_drag(px, py)
+		return
+	end
+	if canvas_locked then
+		start_pan(px, py)
 		return
 	end
 	if not idx0 then
@@ -729,6 +827,10 @@ end)
 ---------------------------------------------------------------------------
 
 local function handle_drop(data: any, _mime: any)
+	if canvas_locked then
+		show_hud("Canvas is locked")
+		return
+	end
 	if type(data) ~= "string" or data == "" then
 		return
 	end
@@ -788,6 +890,71 @@ on("view_sized", function(p)
 	end
 	if h and h > 0 then
 		view_h = h
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Context menu
+---------------------------------------------------------------------------
+
+on("open_menu", function(p)
+	local px = tonumber(arg(p, "px", 1)) or (view_w / 2)
+	local py = tonumber(arg(p, "py", 2)) or (view_h / 2)
+	local max_x = math.max(MENU_MARGIN, view_w - MENU_W - MENU_MARGIN)
+	local max_y = math.max(MENU_MARGIN, view_h - MENU_H - MENU_MARGIN)
+	fact.menu_x = clamp(px, MENU_MARGIN, max_x)
+	fact.menu_y = clamp(py, MENU_MARGIN, max_y)
+	fact.menu_page = "ctx"
+	fact.menu_open = true
+end)
+
+on("menu_new", function()
+	run("sh", { NEW_WINDOW_SCRIPT }, nil, { output = false })
+end)
+
+on("menu_toggle_lock", function()
+	canvas_locked = not canvas_locked
+	fact.canvas_locked = canvas_locked
+	if canvas_locked then
+		if selected_id ~= nil then
+			selected_id = nil
+			publish_items()
+		end
+		if drag and drag.mode == "item" then
+			drag = nil
+			set_drag_mode("none")
+		end
+	else
+		show_hud("Canvas unlocked")
+	end
+	write_board_now()
+end)
+
+on("set_appearance", function(p)
+	local idx = tonumber(arg(p, "mode", 1))
+	local mode = if idx ~= nil then APPEARANCE_NAMES[idx] else nil
+	if not mode then
+		return
+	end
+	global_appearance = mode
+	-- Clear any per-board override so changing the global setting applies live.
+	local had_override = board_appearance_override ~= nil
+	board_appearance_override = nil
+	publish_appearance()
+	write_settings_now()
+	if had_override then
+		write_board_now()
+	end
+end)
+
+on("toggle_grid", function()
+	global_show_grid = not effective_show_grid()
+	local had_override = board_grid_override ~= nil
+	board_grid_override = nil
+	publish_appearance()
+	write_settings_now()
+	if had_override then
+		write_board_now()
 	end
 end)
 
