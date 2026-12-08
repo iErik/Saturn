@@ -1,10 +1,50 @@
-// The clock, 24-hour, in Geist Mono.
+// The clock, 12-hour: the hour large and bright, the colon and the minutes
+// large in the accent colour, and beside them, small and stacked, the
+// weekday over am or pm. In the pill's right corner, as wide as its texts
+// measure (`clock_w`, saturn.plm), so the settings button stays the same
+// distance from it.
 
 part Clock {
-    text now.time {
-        size: clock_size
-        weight: 600
-        family: "Geist Mono"
-        color: ink
+    group {
+        size: clock_w, pill_h
+        row {
+            at: clock_w, pill_h / 2
+            anchor: right middle
+            gap: 5
+            row {
+                gap: 1
+                text "{if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))}" {
+                    measure: clock_hour
+                    size: clock_size
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text ":{floor(now.minute / 10)}{mod(now.minute, 10)}" {
+                    measure: clock_min
+                    size: clock_size
+                    weight: 600
+                    family: "Geist"
+                    color: accent
+                }
+            }
+            column {
+                gap: 0
+                text pick(now.weekday, "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT") {
+                    measure: clock_day
+                    size: clock_small
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text pick(if(now.hour >= 12, 1, 0), "am", "pm") {
+                    measure: clock_ampm
+                    size: clock_small
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+            }
+        }
     }
 }

@@ -1,0 +1,48 @@
+// The dock: one icon per Window on this copy's monitor's active Workspace,
+// each its app's own icon (saturn.luau finds it from the app's `.desktop`
+// entry), in the order the Windows stand in niri's columns: left to right,
+// and top to bottom within a column; floating ones after. The Window with
+// the focus is lit, with a dot under it. Pressing an icon focuses its Window.
+
+part Dock {
+    group {
+        size: dock_wf, pill_h
+        show: dock_wf > 0.5
+        row {
+            at: dock_wf / 2, pill_h / 2
+            anchor: center middle
+            gap: 0
+            for d in dock key d.key {
+                group {
+                    prop dk_hover = 0 ~quick
+                    show: d.scr == screen.index
+                    size: dock_slot, pill_h
+                    box {
+                        at: dock_slot / 2, pill_h / 2
+                        size: 30, 30
+                        corner: 9
+                        color: veil
+                        opacity: max(dk_hover, if(d.focused, 1, 0))
+                    }
+                    // An image is placed by its top left corner.
+                    image d.icon {
+                        at: dock_slot / 2 - 11, pill_h / 2 - 12
+                        size: 22, 22
+                        fit: contain
+                    }
+                    box {
+                        show: d.focused or d.urgent
+                        at: dock_slot / 2, pill_h / 2 + 15
+                        size: 3, 3
+                        corner: 1.5
+                        color: if(d.urgent, warn, ink)
+                    }
+                    zone box dk_hit { at: dock_slot / 2, pill_h / 2; size: dock_slot, 34; cursor: pointer; label: d.name }
+                    on enter dk_hit { dk_hover: 1 }
+                    on leave dk_hit { dk_hover: 0 }
+                    on press dk_hit { emit dock_pick(d.index) }
+                }
+            }
+        }
+    }
+}

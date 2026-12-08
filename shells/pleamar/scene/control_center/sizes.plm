@@ -1,0 +1,44 @@
+// The Control Center's sizes. The glass is drawn from `content_h`, not
+// measured (CLAUDE.md, pleamar quirks), so every page's height is spelled out
+// here: keep it in step with what its files draw. Included at the top of the
+// scene, so every part reads these.
+
+part CcSizes {
+    // --- The main page (main/) ----------------------------------------
+    // Wi-Fi and Bluetooth rows, then the two sliders (28 each).
+    let toggle_h = 48
+    let toggles_h = toggle_h * 2 + 8
+    // A slider's track: the row less its badge (28), percentage (36) and gaps.
+    let slider_w = inner - 28 - 36 - 20
+    let main_h = toggles_h + 14 + 28 + 14 + 28
+
+    // --- A list page's parts (wifi/, bluetooth/) ----------------------
+    let head_h = 36
+    let item_h = 36
+    let item_gap = 4
+    // At most this many rows are seen; the rest scroll.
+    let list_max = 5
+    // A placeholder in a list's place ("Wi-Fi is off", "No networks found").
+    let empty_h = 36
+    let button_h = 32
+
+    // --- The Wi-Fi page -----------------------------------------------
+    let wifi_rows = clamp(wifi_n, 1, list_max)
+    let wifi_list_h = wifi_rows * item_h + (wifi_rows - 1) * item_gap
+    // "Password for …", the field, the buttons.
+    let prompt_h = 18 + 10 + 36 + 10 + button_h
+    let wifi_body_h = if(not network.wifi, empty_h, if(wifi_prompt, prompt_h, wifi_list_h))
+    let wifi_h = head_h + 14 + wifi_body_h
+
+    // --- The Bluetooth page -------------------------------------------
+    let bt_rows = clamp(bt_list_n, 1, list_max)
+    let bt_list_h = bt_rows * item_h + (bt_rows - 1) * item_gap
+    // The question (two lines), the field or code (none to authorize), the
+    // buttons.
+    let pair_mid = if(bluetooth.pairing == authorize, 0, 36 + 12)
+    let pair_h = 36 + 12 + pair_mid + button_h
+    let bt_body_h = if(not bluetooth.present or not bluetooth.powered, empty_h, if(bluetooth.pairing != none, pair_h, bt_list_h))
+    let bt_h = head_h + 14 + bt_body_h
+
+    let content_h = pick(cc_page, main_h, wifi_h, bt_h)
+}

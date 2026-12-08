@@ -1,0 +1,28 @@
+// The outline of the glass: the pill and the Control Center as one closed
+// path, clockwise from the panel's top-left corner. The two sides of the
+// panel meet the pill's top in two inward curves. Included in each body of
+// glass.plm and in the silhouette its edge light reads; the numbers are
+// glass.plm's.
+
+part GlassOutline {
+    path {
+        at: 0, 0
+        move p_l, panel_top + panel_corner
+        curve p_l + panel_corner, panel_top via p_l, panel_top
+        line p_r - panel_corner, panel_top
+        curve p_r, panel_top + panel_corner via p_r, panel_top
+        line p_r, g_t - p_f
+        curve p_r + p_f, g_t via p_r, g_t
+        line g_r - pill_r, g_t
+        curve g_r, g_t + pill_r via g_r, g_t
+        line g_r, g_b - pill_r
+        curve g_r - pill_r, g_b via g_r, g_b
+        line g_l + pill_r, g_b
+        curve g_l, g_b - pill_r via g_l, g_b
+        line g_l, g_t + pill_r
+        curve g_l + pill_r, g_t via g_l, g_t
+        line p_l - p_f, g_t
+        curve p_l, g_t - p_f via p_l, g_t
+        close
+    }
+}

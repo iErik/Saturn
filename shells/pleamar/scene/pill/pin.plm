@@ -15,5 +15,7 @@ part Pin {
         // pointer leaves.
         on press pin_hit { toggle pinned; revealed = screen.index }
     }
+    space 6
     box { size: 1, 16; color: ink_faint }
+    space 8
 }

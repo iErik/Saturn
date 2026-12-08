@@ -5,8 +5,6 @@
 // Pressing a dot activates its Workspace through saturnctl.
 
 part Workspaces {
-    let slot = 18
-
     group {
         // Its own spring: unhurried, and it never overshoots.
         prop pos = 0 ~250ms

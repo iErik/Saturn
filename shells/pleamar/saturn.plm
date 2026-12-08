@@ -1,8 +1,9 @@
 // The Pleamar Shell (docs/architecture.md §3): one liquid-glass pill at the
 // bottom centre of every monitor, with its Workspaces on the left, the clock in
-// the middle and the audio, brightness, Wi-Fi and Bluetooth buttons (and the
-// battery, where there is one) on the right. Each button opens a card above the
-// pill.
+// the middle, and on the right the battery (where there is one) and a settings
+// button. That button grows the Control Center out of the pill, one piece of
+// glass with it: Wi-Fi and Bluetooth (each with its own page, to join a
+// network or pair a device), volume and brightness.
 //
 //   pleamar --scene shells/pleamar/saturn.plm
 //   pleamar --say saturn "fact skin frosted"        # liquid | frosted | classic
@@ -15,13 +16,23 @@ import "pleamar:ui"
 import "common/skins.plm"
 
 scene Saturn {
-    // Tall enough for the cards above the pill; the empty part lets clicks
-    // through. While pinned, windows keep clear of the pill's strip.
-    surface { size: 640, 300; anchor: bottom; screens: each; level: top; reserve: 72 while pinned }
+    // Tall enough for the Control Center above the pill (`surf_h`); the empty
+    // part lets clicks through. While pinned, windows keep clear of the pill's
+    // strip.
+    surface {
+        size: 640, 400;
+        anchor: bottom;
+        screens: each;
+        level: top;
+        reserve: 62 while pinned
+        // Only while something is being typed: a Wi-Fi password, or a
+        // Bluetooth device's code.
+        keyboard: on_demand while cc_typing
+    }
 
     permissions {
         run: "saturnctl", "ddcutil"
-        services: "clock", "audio", "audio.volume", "audio.step", "audio.mute", "network", "network.wifi", "bluetooth", "bluetooth.power", "battery", "brightness", "brightness.level", "files", "files.write"
+        services: "clock", "apps", "audio", "audio.volume", "audio.step", "audio.mute", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
     font file "fonts/Geist-Regular.otf"
@@ -30,17 +41,35 @@ scene Saturn {
     font file "fonts/GeistMono-Medium.otf"
     font file "fonts/GeistMono-SemiBold.otf"
 
+    // The Control Center's edge light (scene/glass.plm).
+    shader rim_light = file "shaders/rim_light.wgsl"
+
+    // The frosting: a gaussian like pleamar's own, for its `reach:` (see
+    // `lens hold` below). 320 is more than the tallest page and its room
+    // (control_center/sizes.plm).
+    blur = file "shaders/frost.wgsl" {
+        passes: wide 0.5, tall 1
+        values: 36
+        reach: 320
+    }
+
     // --- The Active Skin (persisted by the logic) -------------------------
     fact skin: liquid | frosted | classic = liquid
     event next_skin ->
     on next_skin { skin = if(skin == liquid, frosted, if(skin == frosted, classic, liquid)) }
 
     // --- Services ---------------------------------------------------------
-    service clock as now { time: text = "--:--" }
+    service clock as now { hour: number; minute: number; weekday: number }
     service audio { volume: number; muted: bool }
     service network { online: bool; kind: none | wired | wifi = none; name: text; strength: number; wifi: bool }
     model bt_devs max 8 { name: text; connected: bool; battery: number = -1 }
-    service bluetooth { present: bool; powered: bool; devices: bt_devs }
+    // Declaring `pairing` makes BlueZ ask this scene when a device it
+    // connects to wants a code or a yes (saturn.luau answers).
+    service bluetooth {
+        present: bool; powered: bool; discovering: bool; devices: bt_devs
+        pairing: none | pin | passkey | confirm | display | authorize = none
+        pairing_name: text; pairing_code: text
+    }
     service battery { present: bool; percent: number; charging: bool }
 
     // --- What the logic reports -------------------------------------------
@@ -49,11 +78,18 @@ scene Saturn {
     model ws max 32 { id: text; scr: number = -1; idx: number; active: bool; urgent: bool }
     // Per monitor copy, by screen index: how many Workspaces it shows, and the
     // place (from 0) of the active one; -1 for none.
-    model strip max 4 { n: number; active: number = -1 }
+    model strip max 4 { n: number; active: number = -1; dock_n: number }
+    // The dock: one icon per Window on each monitor's active Workspace
+    // (`scr`), in the order of niri's columns, and whether it has the focus.
+    // Pressing one focuses it (saturn.luau).
+    model dock max 24 { key: text; scr: number = -1; icon: image 24, 24; name: text; focused: bool; urgent: bool }
+    event dock_pick(i) ->
     fact daemon_up = false
     // Each monitor copy's brightness, by screen index.
     model mon max 4 { light: number = 0.5; has_light: bool = false }
     let bt_connected = bt_devs.0.connected
+    // How many Bluetooth devices are connected (the logic counts).
+    fact bt_n = 0
     // The network service has been seen to report strength as 0..1, though its
     // reference says 0..100: take either.
     let wifi_pct = if(network.strength <= 1, network.strength * 100, network.strength)
@@ -65,12 +101,59 @@ scene Saturn {
     fact pinned = true
     fact revealed = -1
 
-    // --- The open card ----------------------------------------------------
-    // One card at a time, on one monitor: `card` says which (0 none, 1 audio,
-    // 2 brightness, 3 Wi-Fi, 4 Bluetooth) and `card_screen` where.
-    fact card = 0
-    fact card_screen = -1
-    let mine = card_screen == screen.index
+    // --- The Control Center -----------------------------------------------
+    // Open on one monitor at a time: `cc_screen` says which; `cc_page` which
+    // of its pages is shown (the logic goes back to `main` once it closes).
+    fact cc_open = false
+    fact cc_screen = -1
+    fact cc_page: main | wifi | bluetooth = main
+    let cc_here = cc_open and cc_screen == screen.index
+
+    // The glass bends what is behind it from screenshots of the surface,
+    // with the scene in them: at most one every 50 ms, after every frame of
+    // the scene. While the Control Center is open or moving, none is taken:
+    //   * while it moves, a new one every 50 ms made the bent background jump
+    //     while the shape moved smoothly;
+    //   * once it is open, the first fresh one changed the inside of the glass
+    //     just after the motion ended, and the pointer's hover animations
+    //     brought a new one every 50 ms, each worked out again from under the
+    //     panel's controls, so the glass flickered.
+    // So the open panel shows the last one taken closed. A screenshot takes in
+    // the desktop around the glass only as far as the frosting's `reach:`,
+    // which is why the frosting below is the scene's own: it reaches over the
+    // whole room the panel can grow into. (With pleamar's own, 22 px, the
+    // open panel had nothing, or made-up colours, to blur; a faint glass box
+    // over that room, to widen the screenshot, showed.) A fresh one is taken
+    // once it has closed. The logic raises `cc_moving` while it opens,
+    // closes, changes page or resizes.
+    fact cc_moving = false
+    lens hold while cc_open or cc_moving
+
+    // The Wi-Fi page: the line under its title, and the password prompt for
+    // `wifi_target` (its field is `wifi_pw`).
+    text wifi_status = ""
+    // The networks in range as the logic sorts them (connected, saved, then
+    // strongest; `strength` 0 to 100), `wifi_n` of them. Filled by the logic,
+    // not straight from the service: a service-filled model under a keyed
+    // `for` lost its names when a scan reordered the list.
+    model nets max 12 { ssid: text; strength: number; secure: bool; known: bool; active: bool }
+    fact wifi_n = 0
+    fact wifi_prompt = false
+    text wifi_target = ""
+    text wifi_pw = ""
+
+    // The Bluetooth page: the line under its title, and the devices as the
+    // logic sorts them (connected, paired, then the named ones in range).
+    text bt_status = ""
+    model bt_list max 16 { name: text; address: text; connected: bool; paired: bool; battery: number = -1; busy: bool }
+    fact bt_list_n = 0
+
+    // A code to type for a pairing (its field is `bt_code`).
+    text bt_code = ""
+    let bt_typing = bluetooth.pairing == pin or bluetooth.pairing == passkey
+    let cc_typing = cc_here and ((cc_page == wifi and wifi_prompt) or (cc_page == bluetooth and bt_typing))
+    // While a question is open, the Control Center does not close by itself.
+    let cc_busy = wifi_prompt or bluetooth.pairing != none
 
     // --- Events the logic answers -----------------------------------------
     event activate(i) ->
@@ -81,11 +164,60 @@ scene Saturn {
     event light_wheel(s, n) ->
     event toggle_wifi ->
     event toggle_bt ->
+    event wifi_pick(i) ->
+    event wifi_join ->
+    event wifi_cancel ->
+    event wifi_disconnect ->
+    event bt_pick(i) ->
+    event bt_answer ->
+    event bt_yes ->
+    event bt_no ->
 
     // --- Geometry ---------------------------------------------------------
+    // The pill and the Control Center above it are one glass shape, drawn
+    // from these numbers: Pleamar 0.8.11 does not hand a layout's measured
+    // size to shapes in `screens: each` copies, so every piece of the pill has
+    // a fixed width and this adds them up (keep it in step with scene/pill/).
+    let surf_h = 400
     let cx = 320
-    let cy = 254
+    let cy = surf_h - 36
+    let slot = 22
+    // The clock: as wide as its texts measure (pill/clock.plm), the hour and
+    // the minutes 1 apart, then 5 and the wider of the weekday and am/pm. It
+    // changes a little with the time (9:11 is narrower than 9:58), so the
+    // pill glides to it.
+    measure clock_hour
+    measure clock_min
+    measure clock_day
+    measure clock_ampm
+    let clock_text_w = clock_hour.width + 1 + clock_min.width + 5 + max(clock_day.width, clock_ampm.width)
+    prop clock_w = 80 ~300ms
+    follow clock_w = if(clock_hour.width > 0, ceil(clock_text_w), 80)
+    let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
+    let bat_w = if(battery.present, 72, 0)
+    // The pill's two sides. Left: the padding (10), pin and divider (45), the
+    // Workspaces and the space after them (14). Right: the battery, the
+    // settings button (34) right against the clock, the clock and the padding
+    // after it (14).
+    let side_l = 69 + ws_w
+    let side_r = 48 + bat_w + clock_w
+    // The dock sits at the pill's centre: the shorter side is padded to the
+    // longer one's width, plus 6 on each side of the icons. `dock_wf` glides
+    // to the icons' width (pill/pill.plm), and the padding comes and goes
+    // with the first icon.
+    let dock_slot = 34
+    prop dock_wf = 0 ~280ms
+    let dock_k = clamp(dock_wf / dock_slot, 0, 1)
+    let pad_l = (max(side_l, side_r) - side_l + 6) * dock_k
+    let pad_r = (max(side_l, side_r) - side_r + 6) * dock_k
+    let pill_w = side_l + pad_l + dock_wf + pad_r + side_r
+    // The Control Center: at least 300 wide. The pill stretches while it is
+    // open to stay wider (glass.plm), so the two meet in two curves.
+    let panel_w = clamp(pill_w - 48, 300, 360)
+    let inner = panel_w - 36
 
     include "scene/declarations.plm"
+    include "scene/control_center/sizes.plm"
+    include "scene/control_center/components.plm"
     include "scene/autohide.plm"
 }

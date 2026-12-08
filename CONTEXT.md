@@ -62,6 +62,14 @@ _Avoid_: QML shell, main shell
 The Shell built on Pleamar: one fixed structure whose looks are Skins.
 _Avoid_: plm shell, lite shell
 
+**Control Center**:
+The Pleamar Shell's quick-settings panel: Wi-Fi and Bluetooth switches, each opening a page to join a network or pair a device, and volume and brightness sliders. It grows out of the pill, as one piece of glass with it, when the pill's settings button is pressed.
+_Avoid_: quick settings, card, popup, control panel
+
+**Dock**:
+The row of icons at the centre of the Pleamar Shell's pill: one per Window on that Output's active Workspace, its app's icon, in the order of the Compositor's columns where it has them (niri). Pressing one focuses its Window.
+_Avoid_: taskbar, app bar, launcher
+
 **Shared layer**:
 The non-visual part of the Quickshell Shell that every Theme uses: the connection to the Daemon, the Services, Settings, and state that must survive a Theme switch.
 _Avoid_: core, common, shared module

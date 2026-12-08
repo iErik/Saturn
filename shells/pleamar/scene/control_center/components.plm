@@ -1,0 +1,50 @@
+// Pieces the Control Center's pages share. Included at the top of the scene,
+// outside any layout.
+
+part CcComponents {
+    // A list page's head: a back button to the main page, its title with a
+    // status line under it, and the switch for its radio.
+    component PageHead(title: text, status: text, on: bool, flip: event) {
+        size: inner, head_h
+        row {
+            align: center
+            gap: 10
+            group {
+                size: 28, head_h
+                prop hover = 0 ~quick
+                box { at: 14, head_h / 2; size: 28, 28; corner: 14; color: veil; opacity: 50% + 50% * hover }
+                figure back { at: 14, head_h / 2; size: 16, 16; color: ink }
+                zone box back_hit { at: 14, head_h / 2; size: 32, 32; corner: 16; cursor: pointer; label: "Back" }
+                on enter back_hit { hover: 1 }
+                on leave back_hit { hover: 0 }
+                on press back_hit { cc_page = main }
+            }
+            group {
+                size: inner - 28 - 10 - 44 - 10, head_h
+                text title { at: 0, 9; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+                text status { at: 0, 27; anchor: left center; width: inner - 92; lines: 1; size: 11.5; family: "Geist"; color: ink_dim }
+            }
+            Switch(on, flip, accent: accent)
+        }
+    }
+
+    // A row of a list: its plate, lit under the pointer and while `lit`;
+    // pressed, it fires `chosen` with its place `i`. What it shows goes inside
+    // it, drawn from its top-left corner.
+    component Item(name: text, chosen: event, i: number, lit: bool = false) {
+        size: inner, item_h
+        prop hover = 0 ~quick
+        box { from: 0, 0; size: inner, item_h; corner: 12; color: veil; opacity: if(lit, 100%, 55% + 45% * hover) }
+        zone box hit { from: 0, 0; size: inner, item_h; corner: 12; cursor: pointer; label: name }
+        on enter hit { hover: 1 }
+        on leave hit { hover: 0 }
+        on press hit { emit chosen(i) }
+        children { }
+    }
+
+    // A placeholder where a list would be.
+    component Empty(words: text) {
+        size: inner, empty_h
+        text words { at: inner / 2, empty_h / 2; anchor: center; size: 12.5; family: "Geist"; color: ink_dim }
+    }
+}

@@ -1,0 +1,80 @@
+// The Bluetooth page: the devices (connected, paired, then the named ones in
+// range, searched for while the page is open). Pressing one connects it, or
+// disconnects it if it is connected. When a device asks something to pair —a
+// code to type, a code to compare, a code to type on the device itself (a
+// keyboard), or a yes— the question takes the list's place until it is
+// answered (saturn.luau answers BlueZ). `bt_h` tall (sizes.plm).
+
+part Bluetooth {
+    PageHead("Bluetooth", bt_status, bluetooth.powered, toggle_bt)
+
+    Empty("Bluetooth is unavailable") { show: not bluetooth.present }
+    Empty("Bluetooth is off") { show: bluetooth.present and not bluetooth.powered }
+    Empty("Searching for devices…") { show: bluetooth.powered and bluetooth.pairing == none and bt_list_n == 0 }
+
+    // --- The devices -------------------------------------------------
+    column {
+        show: bluetooth.powered and bluetooth.pairing == none and bt_list_n > 0
+        gap: item_gap
+        view: inner, bt_list_h
+        for d in bt_list key d.address {
+            Item(d.name, bt_pick, d.index, lit: d.connected) {
+                figure bt_conn { at: 20, item_h / 2; size: 15, 15; color: ink; show: d.connected }
+                figure bt_on { at: 20, item_h / 2; size: 15, 15; color: ink_dim; show: not d.connected }
+                text d.name { at: 38, item_h / 2; anchor: left center; width: inner - 140; lines: 1; size: 12.5; weight: if(d.connected, 600, 500); family: "Geist"; color: ink }
+                text "Connecting…" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: ink_dim; show: d.busy }
+                text "{d.battery * 100}%" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist Mono"; color: accent; show: not d.busy and d.connected and d.battery >= 0 }
+                text "Connected" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: accent; show: not d.busy and d.connected and d.battery < 0 }
+                text "Paired" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: ink_dim; show: not d.busy and not d.connected and d.paired }
+            }
+        }
+    }
+
+    // --- A pairing question ------------------------------------------
+    column {
+        show: bluetooth.powered and bluetooth.pairing != none
+        gap: 12
+        group {
+            size: inner, 36
+            text "Enter the code to pair with {bluetooth.pairing_name}" { at: 0, 18; anchor: left center; width: inner; lines: 2; size: 12.5; weight: 500; family: "Geist"; color: ink; show: bt_typing }
+            text "Does {bluetooth.pairing_name} show this code?" { at: 0, 18; anchor: left center; width: inner; lines: 2; size: 12.5; weight: 500; family: "Geist"; color: ink; show: bluetooth.pairing == confirm }
+            text "Type this code on {bluetooth.pairing_name}, then press Enter on it" { at: 0, 18; anchor: left center; width: inner; lines: 2; size: 12.5; weight: 500; family: "Geist"; color: ink; show: bluetooth.pairing == display }
+            text "Allow {bluetooth.pairing_name} to pair with this computer?" { at: 0, 18; anchor: left center; width: inner; lines: 2; size: 12.5; weight: 500; family: "Geist"; color: ink; show: bluetooth.pairing == authorize }
+        }
+        // The field for a code to type, or the code to compare or type on
+        // the device.
+        group {
+            show: bt_typing
+            size: inner, 36
+            box { from: 0, 0; size: inner, 36; corner: 12; color: veil }
+            box { from: 0, 0; size: inner, 36; corner: 12; stroke: 1; color: rim_line }
+            input bt_code {
+                at: 12, 9
+                width: inner - 24
+                placeholder: "Code"
+                size: 13
+                family: "Geist Mono"
+                color: ink
+                label: "Pairing code"
+            }
+        }
+        group {
+            show: bluetooth.pairing == confirm or bluetooth.pairing == display
+            size: inner, 36
+            box { from: 0, 0; size: inner, 36; corner: 12; color: veil }
+            text bluetooth.pairing_code { at: inner / 2, 18; anchor: center; size: 20; weight: 600; family: "Geist Mono"; color: ink }
+        }
+        row {
+            gap: 8
+            Button("Cancel", bt_no, (inner - 8) / 2, h: button_h, kind: 1, family: "Geist") { show: bt_typing }
+            Button("Pair", bt_answer, (inner - 8) / 2, h: button_h, kind: 0, family: "Geist") { show: bt_typing }
+            Button("No", bt_no, (inner - 8) / 2, h: button_h, kind: 1, family: "Geist") { show: bluetooth.pairing == confirm }
+            Button("Yes", bt_yes, (inner - 8) / 2, h: button_h, kind: 0, family: "Geist") { show: bluetooth.pairing == confirm }
+            Button("Deny", bt_no, (inner - 8) / 2, h: button_h, kind: 1, family: "Geist") { show: bluetooth.pairing == authorize }
+            Button("Allow", bt_yes, (inner - 8) / 2, h: button_h, kind: 0, family: "Geist") { show: bluetooth.pairing == authorize }
+            Button("Cancel", bt_no, inner, h: button_h, kind: 1, family: "Geist") { show: bluetooth.pairing == display }
+        }
+    }
+    on submit bt_code { emit bt_answer }
+    on key Escape while bt_typing { emit bt_no }
+}

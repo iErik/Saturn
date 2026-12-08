@@ -1,0 +1,66 @@
+// The Control Center's sliders, 28 tall each: the volume, with a button that
+// mutes it, and this monitor's brightness (or a word on why there is none),
+// which the wheel over its row also changes.
+
+part Sliders {
+    // --- Volume ------------------------------------------------------
+    row {
+        align: center
+        gap: 10
+        group {
+            size: 28, 28
+            prop mute_hover = 0 ~quick
+            box { at: 14, 14; size: 28, 28; corner: 14; color: veil; opacity: 50% + 50% * mute_hover }
+            figure vol_x { at: 14, 14; size: 16, 16; color: ink; show: audio.muted or audio.volume < 0.005 }
+            figure vol_0 { at: 14, 14; size: 16, 16; color: ink; show: not audio.muted and audio.volume >= 0.005 and audio.volume < 0.2 }
+            figure vol_1 { at: 14, 14; size: 16, 16; color: ink; show: not audio.muted and audio.volume >= 0.2 and audio.volume < 0.6 }
+            figure vol_2 { at: 14, 14; size: 16, 16; color: ink; show: not audio.muted and audio.volume >= 0.6 }
+            zone box mute_hit { at: 14, 14; size: 28, 28; corner: 14; cursor: pointer; label: if(audio.muted, "Unmute", "Mute"); role: toggle; checked: audio.muted }
+            on enter mute_hit { mute_hover: 1 }
+            on leave mute_hit { mute_hover: 0 }
+            on press mute_hit { emit toggle_mute }
+        }
+        Slider(audio.volume, set_volume, w: slider_w, accent: accent)
+        group {
+            size: 36, 28
+            text "{if(audio.muted, 0, audio.volume * 100)}%" { at: 36, 14; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim }
+        }
+    }
+
+    // --- Brightness --------------------------------------------------
+    // The wheel anywhere over the row changes it too: a wheel reaches every
+    // zone under the pointer, so this one sits behind the slider without
+    // taking its presses (it is declared first).
+    group {
+        size: inner, 28
+        zone box light_wheel_hit { from: 0, 0; size: inner, 28; label: "Brightness"; active: mon.$screen.has_light }
+        on scroll light_wheel_hit { emit light_wheel(screen.index, wheel) }
+        row {
+            align: center
+            gap: 10
+            group {
+                size: 28, 28
+                box { at: 14, 14; size: 28, 28; corner: 14; color: veil; opacity: 50% }
+                figure sun { at: 14, 14; size: 16, 16; color: ink; opacity: if(mon.$screen.has_light, 100%, 45%) }
+            }
+            group {
+                show: mon.$screen.has_light
+                size: slider_w + 46, 28
+                row {
+                    align: center
+                    gap: 10
+                    Slider(mon.$screen.light, set_light, w: slider_w, accent: accent)
+                    group {
+                        size: 36, 28
+                        text "{mon.$screen.light * 100}%" { at: 36, 14; anchor: right center; size: 12; weight: 500; family: "Geist Mono"; color: ink_dim }
+                    }
+                }
+            }
+            group {
+                show: not mon.$screen.has_light
+                size: slider_w + 46, 28
+                text "No DDC/CI on this display" { at: 0, 14; anchor: left center; size: 12.5; family: "Geist"; color: ink_dim }
+            }
+        }
+    }
+}

@@ -93,7 +93,7 @@ The starting set is a few basic Skins. Adding one means adding its values to the
 
 ### What it is now
 
-The first version is **one glass pill at the bottom centre of every monitor** (`screens: each`). It shows that monitor's Workspaces as dots on the left, a 24-hour clock in the middle, and audio, brightness, Wi-Fi and Bluetooth buttons on the right, plus the battery where there is one. Each button opens a card above the pill: a slider for volume and brightness, a switch for Wi-Fi and Bluetooth. The wheel over audio or brightness changes them directly. A pin at the pill's left end chooses between keeping a strip of the screen (pinned) and hiding below the edge until the pointer is held against it for a moment (unpinned). Icons are [Lucide](https://lucide.dev)'s, and the fonts are Geist and Geist Mono; both are vendored in `shells/pleamar/`.
+The first version is **one glass pill at the bottom centre of every monitor** (`screens: each`). It shows that monitor's Workspaces as dots on the left, a dock in the centre (an icon per Window on the active Workspace, from saturnctl's Windows, in the order of niri's columns from their `column` and `row`, each icon found through Pleamar's `apps` service), then the battery, where there is one, and a settings button, and in the right corner a 12-hour clock (the hour, the minutes in the accent colour, and the weekday over am or pm). That button grows the **Control Center** out of the pill, as one piece of glass with it (the pill stretches to hold it): Wi-Fi and Bluetooth rows with a switch for each radio, and sliders for volume and brightness. Each row opens a page inside the Control Center: the Wi-Fi networks in range, to join one (with a password prompt), or the Bluetooth devices, to connect one and answer its pairing questions (a PIN or passkey to type, a code to compare, a code to type on the device, a yes). The wheel over the settings button changes the volume directly, and with Ctrl held, the brightness (as does the wheel over the Control Center's brightness row). A pin at the pill's left end chooses between keeping a strip of the screen (pinned) and hiding below the edge until the pointer is held against it for a moment (unpinned). Icons are [Lucide](https://lucide.dev)'s, and the fonts are Geist and Geist Mono; both are vendored in `shells/pleamar/`.
 
 Where its data comes from:
 
@@ -128,7 +128,7 @@ shells/
   pleamar/                 # the Pleamar Shell: one scene with Skins
     saturn.plm             # the scene's root; includes the parts below
     saturn.luau            # logic: saturnctl bridge, ddcutil brightness, Settings
-    scene/                 # the scene split into included parts (pill, cards, ...)
+    scene/                 # the scene split into included parts: glass, pill/, control_center/
     common/skins.plm       # the palette library: every Skin's values
     icons/  fonts/         # vendored Lucide icons, Geist and Geist Mono
 docs/

@@ -2,11 +2,15 @@
 -- The Pleamar Shell's logic: everything that is not drawing (docs/architecture.md §3).
 --
 --   * the saturnctl bridge: `saturnctl subscribe compositor` gives the
---     Workspaces, one JSON event per line; `saturnctl activate-workspace <id>`
---     switches (docs/saturnctl-protocol.md, "CLI as a transport");
+--     Workspaces and Windows, one JSON event per line; `saturnctl
+--     activate-workspace <id>` and `focus-window <id>` act on them
+--     (docs/saturnctl-protocol.md, "CLI as a transport"); the dock's icons
+--     come from Pleamar's `apps` service (the installed `.desktop` entries);
 --   * brightness: ddcutil (DDC/CI) for external monitors, Pleamar's
 --     `brightness` service for a laptop's own panel;
---   * audio, Wi-Fi and Bluetooth commands, through Pleamar's services;
+--   * audio, and Wi-Fi and Bluetooth: the radios, joining a network,
+--     connecting a device and answering its pairing questions, through
+--     Pleamar's services;
 --   * Settings: the Active Skin and the pin, kept in this scene's folder.
 
 ---------------------------------------------------------------------------
@@ -25,6 +29,27 @@ local function arg(payload: any, name: string, position: number?): any
 		return v
 	end
 	return payload
+end
+
+---------------------------------------------------------------------------
+-- The Control Center's motion
+---------------------------------------------------------------------------
+
+-- How long the Control Center's glass takes to grow, shrink or change page.
+local GROW_MS = 320
+
+-- `cc_moving` holds the glass's screenshots while the Control Center grows,
+-- shrinks, changes page or resizes (saturn.plm); each move extends it.
+local moving_token = 0
+local function moving()
+	moving_token += 1
+	local token = moving_token
+	fact.cc_moving = true
+	after(GROW_MS, function()
+		if token == moving_token then
+			fact.cc_moving = false
+		end
+	end)
 end
 
 ---------------------------------------------------------------------------
@@ -59,9 +84,124 @@ end
 ---------------------------------------------------------------------------
 
 local MAX_WORKSPACES = 32
+local publish_workspaces: () -> ()
 local workspaces = {} -- the last list saturnctl sent, protocol objects
+local windows = {} -- the same, for Windows
 
-local function publish_workspaces()
+---------------------------------------------------------------------------
+-- The dock: the apps with Windows on each monitor's active Workspace
+---------------------------------------------------------------------------
+
+local MAX_DOCK = 24
+local GENERIC_ICON = "application-x-executable"
+
+-- An app id (lower case) -> its icon, from the `.desktop` entries: by the
+-- entry's file name (`org.gnome.Nautilus`, which is the app id its Windows
+-- give), by the last part of it (`nautilus`), and by its StartupWMClass.
+local app_icons: { [string]: string } = {}
+
+sys.watch("apps", function(list)
+	local icons = {}
+	for _, app in list or {} do
+		local icon = app.icon
+		if type(icon) == "string" and icon ~= "" then
+			local id = string.lower(app.id or "")
+			local short = string.match(id, "([^%.]+)$") or id
+			local wm = string.lower(app.wmclass or "")
+			for _, key in { short, wm, id } do
+				if key ~= "" then
+					icons[key] = icon
+				end
+			end
+		end
+	end
+	app_icons = icons
+	publish_workspaces()
+end)
+
+local function icon_for(app_id: string): string
+	if app_id == "" then
+		return GENERIC_ICON
+	end
+	local id = string.lower(app_id)
+	return app_icons[id] or app_icons[string.match(id, "([^%.]+)$") or id] or id
+end
+
+-- The order of windows that have no place in a scrolling layout (floating
+-- ones, and every one on a Compositor without columns): the order in which
+-- each was first seen, so icons don't move about while Windows come and go.
+local seen_order: { [string]: number } = {}
+local seen_next = 0
+
+-- Builds `model.dock` for the active Workspace of each monitor copy, one icon
+-- per Window, in the order of niri's columns (left to right, then top to
+-- bottom within a column), floating Windows after them; returns how many
+-- each copy shows.
+local function publish_dock(by_name: { [string]: number }): { number }
+	local active_ws: { [string]: number } = {} -- Workspace id -> screen index
+	for _, w in workspaces do
+		local scr = by_name[w.output]
+		if w.is_active and scr then
+			active_ws[w.id] = scr
+		end
+	end
+
+	local rows = {}
+	for _, win in windows do
+		local scr = active_ws[win.workspace_id or ""]
+		if scr then
+			if not seen_order[win.id] then
+				seen_next += 1
+				seen_order[win.id] = seen_next
+			end
+			local app = win.app_id or ""
+			table.insert(rows, {
+				key = win.id,
+				id = win.id,
+				scr = scr,
+				icon = icon_for(app),
+				name = if app ~= "" then app else "Window",
+				focused = win.is_focused == true,
+				urgent = win.is_urgent == true,
+				column = tonumber(win.column) or 0,
+				row = tonumber(win.row) or 0,
+				order = seen_order[win.id],
+			})
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.scr ~= b.scr then
+			return a.scr < b.scr
+		end
+		-- In the layout first, by column and then row; floating after.
+		local a_tiled, b_tiled = a.column > 0, b.column > 0
+		if a_tiled ~= b_tiled then
+			return a_tiled
+		end
+		if a.column ~= b.column then
+			return a.column < b.column
+		end
+		if a.row ~= b.row then
+			return a.row < b.row
+		end
+		return a.order < b.order
+	end)
+	while #rows > MAX_DOCK do
+		table.remove(rows)
+	end
+	model.dock = rows
+
+	local counts = {}
+	for i = 1, MAX_SCREENS do
+		counts[i] = 0
+	end
+	for _, r in rows do
+		counts[r.scr + 1] += 1
+	end
+	return counts
+end
+
+function publish_workspaces()
 	local by_name = screen_names()
 	local rows = {}
 	for _, w in workspaces do
@@ -84,11 +224,12 @@ local function publish_workspaces()
 	end)
 	model.ws = rows
 
-	-- Per monitor copy: how many Workspaces it shows, and the place (from 0)
-	-- of the active one, which its indicator glides to.
+	-- Per monitor copy: how many Workspaces it shows, the place (from 0) of
+	-- the active one, which its indicator glides to, and how many dock icons.
+	local docks = publish_dock(by_name)
 	local strips = {}
 	for i = 1, MAX_SCREENS do
-		strips[i] = { n = 0, active = -1 }
+		strips[i] = { n = 0, active = -1, dock_n = docks[i] }
 	end
 	for _, row in rows do
 		local strip = strips[row.scr + 1]
@@ -114,9 +255,13 @@ local function on_event_line(line: string)
 	fact.daemon_up = true
 	if msg.event == "state" then
 		workspaces = msg.data.workspaces or {}
+		windows = msg.data.windows or {}
 		publish_workspaces()
 	elseif msg.event == "workspaces.changed" then
 		workspaces = msg.data or {}
+		publish_workspaces()
+	elseif msg.event == "windows.changed" then
+		windows = msg.data or {}
 		publish_workspaces()
 	end
 end
@@ -128,6 +273,7 @@ local subscribe: () -> ()
 local function retry_later(why: string)
 	fact.daemon_up = false
 	workspaces = {}
+	windows = {}
 	publish_workspaces()
 	log(why .. "; trying again in " .. retry_ms .. " ms")
 	after(retry_ms, subscribe)
@@ -143,6 +289,14 @@ function subscribe()
 		retry_later("cannot run saturnctl: " .. tostring(err))
 	end
 end
+
+-- A dock icon: focus its Window.
+on("dock_pick", function(i)
+	local r = model.dock[arg(i, "i") + 1]
+	if r then
+		run("saturnctl", { "focus-window", r.id }, nil, { output = false })
+	end
+end)
 
 on("activate", function(i)
 	local row = model.ws[arg(i, "i") + 1]
@@ -165,6 +319,8 @@ local function is_internal(name: string): boolean
 	return string.find(name, "^eDP") ~= nil or string.find(name, "^LVDS") ~= nil or string.find(name, "^DSI") ~= nil
 end
 
+local last_mon = ""
+
 local function publish_brightness()
 	local rows = {}
 	for i = 0, MAX_SCREENS - 1 do
@@ -178,7 +334,13 @@ local function publish_brightness()
 		end
 		table.insert(rows, row)
 	end
-	model.mon = rows
+	-- Only when something changed: rewriting the model redraws whatever reads
+	-- it, and this runs on every ddcutil answer and every few seconds.
+	local key = json.encode(rows)
+	if key ~= last_mon then
+		last_mon = key
+		model.mon = rows
+	end
 end
 
 -- `ddcutil detect --brief`: blocks with "I2C bus: /dev/i2c-6" and
@@ -270,7 +432,7 @@ local function light_of(index: number): number?
 end
 
 on("set_light", function(v)
-	set_light(fact.card_screen, arg(v, "v"))
+	set_light(fact.cc_screen, arg(v, "v"))
 end)
 
 on("light_wheel", function(p)
@@ -298,7 +460,7 @@ run("ddcutil", { "detect", "--brief" }, function(out, code)
 end)
 
 ---------------------------------------------------------------------------
--- Audio, Wi-Fi, Bluetooth
+-- Audio
 ---------------------------------------------------------------------------
 
 on("set_volume", function(v)
@@ -314,34 +476,511 @@ on("toggle_mute", function()
 	sys.call("audio.mute")
 end)
 
-local wifi_on = false
+---------------------------------------------------------------------------
+-- Wi-Fi: the radio, and joining a network from the Control Center's page
+---------------------------------------------------------------------------
+
+-- Joining takes seconds and does not wait: it has worked when the network
+-- turns active. With iwd a failure says why (`error`); with NetworkManager
+-- it never does, so a join that is not active after JOIN_MS has failed.
+local JOIN_MS = 25000
+-- `error` is about the last attempt, so it may still hold the previous one's
+-- for a moment after a new one starts.
+local ERROR_GRACE_MS = 1500
+local SCAN_MS = 10000
+
+local MAX_NETS = 12
+
+local net: any = { wifi = false, kind = "none", name = "", error = "none", networks = {} }
+local wifi_rows: { any } = {} -- the page's list, as `nets` holds it
+local last_wifi_rows = ""
+local joining: any = nil -- { ssid, with_password, armed }
+local join_token = 0
+local failed_ssid: string? = nil
+
+local function publish_wifi_status()
+	local s
+	if not net.wifi then
+		s = "Off"
+	elseif joining then
+		s = "Connecting to " .. joining.ssid .. "…"
+	elseif failed_ssid then
+		s = if fact.wifi_prompt then "Wrong password? Try again" else "Couldn't join " .. failed_ssid
+	elseif net.kind == "wifi" and net.name ~= "" then
+		s = "Connected to " .. net.name
+	elseif net.kind == "wired" then
+		s = "Using a wired connection"
+	else
+		s = "Not connected"
+	end
+	text.wifi_status = s
+end
+
+local function ask_password(ssid: string)
+	moving()
+	text.wifi_target = ssid
+	text.wifi_pw = ""
+	fact.wifi_prompt = true
+	focus("wifi_pw")
+end
+
+local function close_prompt()
+	moving()
+	fact.wifi_prompt = false
+	text.wifi_pw = ""
+	focus()
+end
+
+local function join_failed(ssid: string, ask_again: boolean)
+	joining = nil
+	failed_ssid = ssid
+	if ask_again then
+		-- NetworkManager keeps what it was given as a saved network: forget it,
+		-- so the next try asks for the password again.
+		pcall(sys.call, "network.forget", ssid)
+		ask_password(ssid)
+	end
+	publish_wifi_status()
+end
+
+local function join(ssid: string, password: string?)
+	join_token += 1
+	local token = join_token
+	failed_ssid = nil
+	joining = { ssid = ssid, with_password = password ~= nil, armed = false }
+	local ok, err
+	if password then
+		ok, err = pcall(sys.call, "network.connect", ssid, password)
+	else
+		ok, err = pcall(sys.call, "network.connect", ssid)
+	end
+	if not ok then
+		log("could not join " .. ssid .. ": " .. tostring(err))
+		joining = nil
+		failed_ssid = ssid
+		publish_wifi_status()
+		return
+	end
+	after(ERROR_GRACE_MS, function()
+		if joining and join_token == token then
+			joining.armed = true
+		end
+	end)
+	after(JOIN_MS, function()
+		if joining and join_token == token then
+			join_failed(ssid, joining.with_password)
+		end
+	end)
+	publish_wifi_status()
+end
+
+-- The page's list: named networks only (a hidden one cannot be picked by
+-- name), one per name, connected first, then saved, then strongest.
+local function publish_networks()
+	local by_ssid: { [string]: any } = {}
+	for _, w in net.networks do
+		local ssid = w.ssid or ""
+		if ssid ~= "" then
+			-- Reported as 0..1 by this service, though its reference says 0..100.
+			local s = w.strength or 0
+			local pct = if s <= 1 then s * 100 else s
+			local row = by_ssid[ssid]
+			if not row then
+				row = { ssid = ssid, strength = pct, secure = w.secure == true, known = false, active = false }
+				by_ssid[ssid] = row
+			end
+			row.strength = math.max(row.strength, pct)
+			row.known = row.known or w.known == true
+			row.active = row.active or w.active == true
+		end
+	end
+	local rows = {}
+	for _, row in by_ssid do
+		table.insert(rows, row)
+	end
+	local function rank(r: any): number
+		return if r.active then 0 elseif r.known then 1 else 2
+	end
+	table.sort(rows, function(a, b)
+		if rank(a) ~= rank(b) then
+			return rank(a) < rank(b)
+		end
+		if a.strength ~= b.strength then
+			return a.strength > b.strength
+		end
+		return a.ssid < b.ssid
+	end)
+	while #rows > MAX_NETS do
+		table.remove(rows)
+	end
+	wifi_rows = rows
+	local key = json.encode(rows)
+	if key ~= last_wifi_rows then
+		last_wifi_rows = key
+		model.nets = rows
+		fact.wifi_n = #rows
+	end
+end
+
 sys.watch("network", function(n)
-	wifi_on = n.wifi == true
+	net = {
+		wifi = n.wifi == true,
+		kind = n.kind or "none",
+		name = n.name or "",
+		error = n.error or "none",
+		networks = n.networks or {},
+	}
+	if joining then
+		local joined = net.kind == "wifi" and net.name == joining.ssid
+		for _, w in net.networks do
+			if w.active and w.ssid == joining.ssid then
+				joined = true
+			end
+		end
+		if joined then
+			joining = nil
+			failed_ssid = nil
+		elseif joining.armed and net.error ~= "none" then
+			join_failed(joining.ssid, net.error == "password" or joining.with_password)
+		end
+	end
+	publish_networks()
+	publish_wifi_status()
 end)
+
 on("toggle_wifi", function()
-	sys.call("network.wifi", not wifi_on)
+	sys.call("network.wifi", not net.wifi)
 end)
 
-local bt_powered = false
+-- A network of the page's list, by its place in `nets`.
+on("wifi_pick", function(i)
+	local w = wifi_rows[arg(i, "i") + 1]
+	if not w or w.active or joining then
+		return
+	end
+	if w.known or not w.secure then
+		join(w.ssid, nil)
+	else
+		failed_ssid = nil
+		ask_password(w.ssid)
+		publish_wifi_status()
+	end
+end)
+
+on("wifi_join", function()
+	local password = text.wifi_pw or ""
+	if password == "" then
+		return
+	end
+	local ssid = text.wifi_target
+	close_prompt()
+	join(ssid, password)
+end)
+
+on("wifi_disconnect", function()
+	failed_ssid = nil
+	pcall(sys.call, "network.disconnect")
+end)
+
+on("wifi_cancel", function()
+	close_prompt()
+	failed_ssid = nil
+	publish_wifi_status()
+end)
+
+-- While the page is open the list is kept fresh.
+local scan_token = 0
+local function scan_wifi()
+	scan_token += 1
+	local token = scan_token
+	local function again()
+		if token ~= scan_token or not fact.cc_open or fact.cc_page ~= "wifi" then
+			return
+		end
+		if net.wifi then
+			pcall(sys.call, "network.scan")
+		end
+		after(SCAN_MS, again)
+	end
+	again()
+end
+
+---------------------------------------------------------------------------
+-- Bluetooth: the radio, the page's device list, connecting and pairing
+---------------------------------------------------------------------------
+
+local MAX_BT = 16
+-- Connecting may pair first, which can wait on someone typing a code: the
+-- deadline only runs out while no pairing question is open.
+local CONNECT_MS = 30000
+
+local bt: any = { present = false, powered = false, discovering = false, devices = {}, pairing = "none", pairing_id = nil }
+local bt_rows: { any } = {}
+local connecting: any = nil -- { address, name }
+local connect_token = 0
+local bt_failed: string? = nil
+local bt_note: string? = nil -- a passing word, such as a code that was refused
+local last_bt_rows = ""
+
+local function looks_like_address(s: string): boolean
+	return string.match(s, "^%x%x[:%-]%x%x[:%-]%x%x") ~= nil
+end
+
+local function publish_bt()
+	-- The devices the page lists: connected ones, paired ones, and the ones in
+	-- range that have a name (the nameless ones are mostly not for people).
+	local rows = {}
+	local connected = 0
+	for _, d in bt.devices do
+		local name = d.name or ""
+		local named = name ~= "" and not looks_like_address(name)
+		if d.connected then
+			connected += 1
+		end
+		if d.connected or d.paired or named then
+			table.insert(rows, {
+				name = if named then name else d.address,
+				address = d.address,
+				connected = d.connected == true,
+				paired = d.paired == true,
+				battery = d.battery or -1,
+				busy = connecting ~= nil and connecting.address == d.address,
+			})
+		end
+	end
+	local function rank(r: any): number
+		return if r.connected then 0 elseif r.paired then 1 else 2
+	end
+	table.sort(rows, function(a, b)
+		if rank(a) ~= rank(b) then
+			return rank(a) < rank(b)
+		end
+		return string.lower(a.name) < string.lower(b.name)
+	end)
+	while #rows > MAX_BT do
+		table.remove(rows)
+	end
+	bt_rows = rows
+	fact.bt_n = connected
+	-- Scanning reports often: only rewrite the list when it changed.
+	local key = json.encode(rows)
+	if key ~= last_bt_rows then
+		last_bt_rows = key
+		model.bt_list = rows
+		fact.bt_list_n = #rows
+	end
+
+	local s
+	if not bt.present then
+		s = "Unavailable"
+	elseif not bt.powered then
+		s = "Off"
+	elseif bt_note then
+		s = bt_note
+	elseif connecting then
+		s = if bt.pairing ~= "none" then "Pairing with " .. connecting.name .. "…" else "Connecting to " .. connecting.name .. "…"
+	elseif bt_failed then
+		s = "Couldn't connect to " .. bt_failed
+	elseif bt.discovering then
+		s = "Searching for devices…"
+	elseif connected > 0 then
+		s = connected .. " connected"
+	else
+		s = "No devices connected"
+	end
+	text.bt_status = s
+end
+
+local function device(address: string): any
+	for _, d in bt.devices do
+		if d.address == address then
+			return d
+		end
+	end
+	return nil
+end
+
+local function connect_over(ok: boolean)
+	if connecting and not ok then
+		bt_failed = connecting.name
+	end
+	connecting = nil
+	publish_bt()
+end
+
+local function wait_connect(token: number)
+	after(CONNECT_MS, function()
+		if not connecting or connect_token ~= token then
+			return
+		end
+		if bt.pairing ~= "none" then
+			wait_connect(token)
+		else
+			connect_over(false)
+		end
+	end)
+end
+
+-- Searching while the Bluetooth page is open, and only then.
+local scanning = false
+local function want_scan()
+	local want = fact.cc_open and fact.cc_page == "bluetooth" and bt.powered
+	if want ~= scanning then
+		scanning = want
+		pcall(sys.call, "bluetooth.scan", want)
+	end
+end
+
 sys.watch("bluetooth", function(b)
-	bt_powered = b.powered == true
+	local asked_before, id_before = bt.pairing, bt.pairing_id
+	bt = {
+		present = b.present == true,
+		powered = b.powered == true,
+		discovering = b.discovering == true,
+		devices = b.devices or {},
+		pairing = b.pairing or "none",
+		pairing_id = b.pairing_id,
+	}
+
+	-- A pairing question needs whoever sits there: show it, on the monitor
+	-- the Control Center was last opened on.
+	if bt.pairing ~= "none" and (bt.pairing ~= asked_before or bt.pairing_id ~= id_before) then
+		bt_note = nil
+		if not fact.cc_open then
+			if fact.cc_screen < 0 then
+				fact.cc_screen = 0
+			end
+			fact.cc_open = true
+		end
+		fact.cc_page = "bluetooth"
+		if bt.pairing == "pin" or bt.pairing == "passkey" then
+			text.bt_code = ""
+			focus("bt_code")
+		end
+	elseif bt.pairing == "none" and asked_before ~= "none" then
+		text.bt_code = ""
+		bt_note = nil
+		focus()
+	end
+
+	if connecting then
+		local d = device(connecting.address)
+		if d and d.connected then
+			connecting = nil
+			bt_failed = nil
+		end
+	end
+	want_scan()
+	publish_bt()
 end)
+
 on("toggle_bt", function()
-	sys.call("bluetooth.power", not bt_powered)
+	sys.call("bluetooth.power", not bt.powered)
+end)
+
+-- A device of the page's list, by its place in `bt_list`.
+on("bt_pick", function(i)
+	local d = bt_rows[arg(i, "i") + 1]
+	if not d then
+		return
+	end
+	if d.connected then
+		pcall(sys.call, "bluetooth.disconnect", d.address)
+		return
+	end
+	if connecting then
+		return
+	end
+	bt_failed = nil
+	connect_token += 1
+	connecting = { address = d.address, name = d.name }
+	local ok, err = pcall(sys.call, "bluetooth.connect", d.address)
+	if not ok then
+		log("could not connect " .. d.name .. ": " .. tostring(err))
+		connect_over(false)
+		return
+	end
+	wait_connect(connect_token)
+	publish_bt()
+end)
+
+-- Answering a pairing question, naming the question it answers.
+on("bt_answer", function()
+	if bt.pairing_id == nil then
+		return
+	end
+	local ok = pcall(sys.call, "bluetooth.answer", bt.pairing_id, text.bt_code or "")
+	if not ok then
+		bt_note = "That code is not valid"
+		text.bt_code = ""
+		focus("bt_code")
+		publish_bt()
+	end
+end)
+
+on("bt_yes", function()
+	if bt.pairing_id ~= nil then
+		pcall(sys.call, "bluetooth.confirm", bt.pairing_id)
+	end
+end)
+
+on("bt_no", function()
+	if bt.pairing_id ~= nil then
+		pcall(sys.call, "bluetooth.cancel", bt.pairing_id)
+	end
+	connect_over(false)
 end)
 
 ---------------------------------------------------------------------------
--- The open card
+-- The Control Center
 ---------------------------------------------------------------------------
 
--- Opening the brightness card reads the monitor again: someone may have
--- changed it from its own buttons.
-on("fact:card", function(card)
-	if card == 2 then
-		local name = screen_name(fact.card_screen)
-		if name and ddc_bus[name] then
+on("fact:cc_open", function(open)
+	moving()
+	want_scan()
+	if not open then
+		-- Closed with a question open: say no to it rather than leave BlueZ
+		-- waiting for an answer nobody can see.
+		if bt.pairing ~= "none" and bt.pairing_id ~= nil then
+			pcall(sys.call, "bluetooth.cancel", bt.pairing_id)
+		end
+		-- Back to the main page once the glass has shrunk away.
+		after(GROW_MS, function()
+			if not fact.cc_open then
+				fact.cc_page = "main"
+				if fact.wifi_prompt then
+					close_prompt()
+				end
+				failed_ssid = nil
+				bt_failed = nil
+				publish_wifi_status()
+				publish_bt()
+			end
+		end)
+		return
+	end
+	if fact.cc_page == "wifi" then
+		scan_wifi()
+	end
+	-- Opening reads the monitor's brightness again: someone may have changed
+	-- it from its own buttons. Only once the panel has finished growing:
+	-- ddcutil answers in about 200 ms, and a slider that jumped while the glass
+	-- was still rising read as a stutter.
+	after(GROW_MS, function()
+		local name = screen_name(fact.cc_screen)
+		if fact.cc_open and name and ddc_bus[name] then
 			read_ddc(name)
 		end
+	end)
+end)
+
+on("fact:cc_page", function(page)
+	moving()
+	want_scan()
+	if page == "wifi" then
+		scan_wifi()
+	elseif fact.wifi_prompt then
+		close_prompt()
 	end
 end)
 

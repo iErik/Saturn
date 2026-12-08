@@ -1,0 +1,102 @@
+// The glass: the pill and the Control Center that grows out of it, as one
+// piece. It is one closed path, the outline of both together: the panel's
+// sides meet the pill's top in two inward curves. (Two boxes melted with
+// `blend:` gave the same outline, but the glass's light is worked out per
+// shape, so each box's hidden edge showed as a lit line inside the other.)
+// What sits on it is in pill/ and control_center/.
+
+part Glass {
+    prop grow = 0 ~300ms
+    follow grow = if(cc_here, 1, 0)
+
+    // How tall the Control Center's contents are: the open page's
+    // (`content_h`, control_center/sizes.plm).
+    prop panel_h = 188 ~300ms
+    follow panel_h = content_h
+
+    // Widths lead heights: the glass spreads first and then rises, so the
+    // contents (clipped to the panel) are cut at the sides for less time.
+    let wide = 1 - (1 - grow) * (1 - grow)
+
+    // The curves where the panel's sides meet the pill's top, and the pill's
+    // own corners (a pill as round as it is tall).
+    let fillet = 16
+    let pill_r = min(pill_corner, pill_h / 2)
+
+    // The panel: as wide as `panel_w` when open; closed, it has no height,
+    // so it is nothing.
+    let panel_box_w = mix(max(pill_w - 2 * (pill_r + fillet), 40), panel_w, wide)
+    let panel_top = mix(cy - pill_h / 2, cy - pill_h / 2 - (panel_h + 36), grow)
+
+    // The pill stretches as the panel widens, keeping room at each end for
+    // its corner and the curve into the panel.
+    let pill_glass_w = max(pill_w, panel_box_w + 2 * (pill_r + fillet))
+
+    // The outline's numbers: the pill's edges, the panel's edges and height,
+    // and its corners and curves, never more than half its height, so a
+    // panel that is only beginning to rise stays a smooth bump.
+    let g_l = cx - pill_glass_w / 2
+    let g_r = cx + pill_glass_w / 2
+    let g_t = cy - pill_h / 2
+    let g_b = cy + pill_h / 2
+    let p_l = cx - panel_box_w / 2
+    let p_r = cx + panel_box_w / 2
+    let p_h = g_t - panel_top
+    let panel_corner = min(card_corner, p_h / 2)
+    let p_f = min(fillet, p_h / 2)
+
+    // The glass, twice: the same body, lit from two places. Closed, the light
+    // is the pointer (`shine: pointer`), which makes the small pill catch it
+    // as the hand moves. Open, it is a fixed light above the panel, where the
+    // edge light (below) has it too: the pointer's light turns round the rim
+    // in steps of 2 degrees, and over the big panel every small move of the
+    // pointer swung it a long way, so the glass seemed to blink. The two
+    // swap the moment the panel begins to grow.
+    body {
+        show: grow < 0.005
+        color: plate
+        glass: glass_amt
+        // More frost while open: a panel full of controls needs a calmer
+        // background than the thin pill.
+        frost: mix(frost_amt, 100%, grow)
+        tint: mix(tint_amt, tint_amt + 12%, grow)
+        smoke: smoke_amt
+        // The pill keeps the Skin's glass; the open panel bends less, with
+        // less of a rainbow, and leaves its edge light to `rim_light` below:
+        // pleamar's own highlight and border are an even stroke all round,
+        // which on a big panel read as artificial.
+        refraction: mix(refract, 100%, grow)
+        dispersion: mix(disperse, 35%, grow)
+        highlight: mix(shine_amt, 45%, grow)
+        shine: pointer
+        border: 1, mix(rim_line, #ffffff00, grow)
+        shadow: 0, 4, 20, shadow_a
+        include "glass_outline.plm"
+    }
+
+    body {
+        show: grow >= 0.005
+        color: plate
+        glass: glass_amt
+        frost: mix(frost_amt, 100%, grow)
+        tint: mix(tint_amt, tint_amt + 12%, grow)
+        smoke: smoke_amt
+        refraction: mix(refract, 100%, grow)
+        dispersion: mix(disperse, 35%, grow)
+        highlight: mix(shine_amt, 45%, grow)
+        shine: cx - 260, cy - 520
+        border: 1, mix(rim_line, #ffffff00, grow)
+        shadow: 0, 4, 20, shadow_a
+        include "glass_outline.plm"
+    }
+
+    // The edge light (shaders/rim_light.wgsl), only on the Skins with glass: a
+    // thin rim lit where it faces a light above the panel's left part, a
+    // soft glow inside it and a faint echo on the far side. The
+    // shader reads this plain silhouette and draws the light instead of it.
+    group {
+        show: grow > 0.01 and glass_amt > 0
+        shader: rim_light, edge_amt * grow, 0.18, -0.35
+        include "glass_outline.plm"
+    }
+}

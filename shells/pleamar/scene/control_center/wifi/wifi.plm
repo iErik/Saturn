@@ -1,0 +1,76 @@
+// The Wi-Fi page: the networks in range (scanned while the page is open), and
+// a password prompt for a secured one never joined before. Pressing a saved
+// or open network joins it at once; the connected one can be left. How a join goes is the head's status line
+// (saturn.luau). `wifi_h` tall (sizes.plm).
+
+part Wifi {
+    PageHead("Wi-Fi", wifi_status, network.wifi, toggle_wifi)
+
+    Empty("Wi-Fi is off") { show: not network.wifi }
+    Empty("No networks found") { show: network.wifi and not wifi_prompt and wifi_n == 0 }
+
+    // --- The networks ------------------------------------------------
+    // The connected one has a Disconnect button (drawn after the row's own
+    // zone, so it takes its presses); pressing any other joins it.
+    column {
+        show: network.wifi and not wifi_prompt and wifi_n > 0
+        gap: item_gap
+        view: inner, wifi_list_h
+        for n in nets key n.ssid {
+            group {
+                size: inner, item_h
+                Item(n.ssid, wifi_pick, n.index, lit: n.active) {
+                    figure wifi_3 { at: 20, item_h / 2; size: 15, 15; color: ink; show: n.strength >= 75 }
+                    figure wifi_high { at: 20, item_h / 2; size: 15, 15; color: ink; show: n.strength >= 50 and n.strength < 75 }
+                    figure wifi_2 { at: 20, item_h / 2; size: 15, 15; color: ink; show: n.strength >= 25 and n.strength < 50 }
+                    figure wifi_1 { at: 20, item_h / 2; size: 15, 15; color: ink; show: n.strength < 25 }
+                    text n.ssid { at: 38, item_h / 2; anchor: left center; width: inner - 140; lines: 1; size: 12.5; weight: if(n.active, 600, 500); family: "Geist"; color: ink }
+                    figure lock { at: inner - 84, item_h / 2; size: 12, 12; color: ink_dim; show: n.secure and not n.active }
+                    text "Saved" { at: inner - 12, item_h / 2; anchor: right center; size: 11.5; family: "Geist"; color: ink_dim; show: n.known and not n.active }
+                }
+                group {
+                    show: n.active
+                    prop dc_hover = 0 ~quick
+                    box { at: inner - 46, item_h / 2; size: 76, 24; corner: 12; color: accent; opacity: 18% + 14% * dc_hover }
+                    text "Disconnect" { at: inner - 46, item_h / 2; anchor: center; size: 11.5; weight: 500; family: "Geist"; color: accent }
+                    zone box dc_hit { at: inner - 46, item_h / 2; size: 76, 24; corner: 12; cursor: pointer; label: "Disconnect from {n.ssid}" }
+                    on enter dc_hit { dc_hover: 1 }
+                    on leave dc_hit { dc_hover: 0 }
+                    on press dc_hit { emit wifi_disconnect }
+                }
+            }
+        }
+    }
+
+    // --- The password prompt -----------------------------------------
+    column {
+        show: network.wifi and wifi_prompt
+        gap: 10
+        group {
+            size: inner, 18
+            text "Password for “{wifi_target}”" { at: 0, 9; anchor: left center; width: inner; lines: 1; size: 12.5; weight: 500; family: "Geist"; color: ink }
+        }
+        group {
+            size: inner, 36
+            box { from: 0, 0; size: inner, 36; corner: 12; color: veil }
+            box { from: 0, 0; size: inner, 36; corner: 12; stroke: 1; color: rim_line }
+            input wifi_pw {
+                at: 12, 9
+                width: inner - 24
+                secret: true
+                placeholder: "Password"
+                size: 13
+                family: "Geist"
+                color: ink
+                label: "Wi-Fi password"
+            }
+        }
+        row {
+            gap: 8
+            Button("Cancel", wifi_cancel, (inner - 8) / 2, h: button_h, kind: 1, family: "Geist")
+            Button("Connect", wifi_join, (inner - 8) / 2, h: button_h, kind: 0, family: "Geist")
+        }
+    }
+    on submit wifi_pw { emit wifi_join }
+    on key Escape while wifi_prompt { emit wifi_cancel }
+}

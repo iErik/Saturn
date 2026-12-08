@@ -1,0 +1,67 @@
+// The main page's first rows: Wi-Fi and Bluetooth. Each switch turns its
+// radio on or off; the rest of the row opens its page, to join a network or
+// connect a device. The badge fills with the accent while the radio is on.
+// `toggles_h` tall (sizes.plm).
+
+part Toggles {
+    // --- Wi-Fi -------------------------------------------------------
+    group {
+        size: inner, toggle_h
+        prop wifi_hover = 0 ~quick
+        prop wifi_lit = 0 ~quick
+        follow wifi_lit = if(network.wifi, 1, 0)
+        // Declared first, so the switch, drawn over it, takes its own presses.
+        zone box wifi_row { from: 0, 0; size: inner, toggle_h; corner: 16; cursor: pointer; label: "Wi-Fi networks" }
+        on enter wifi_row { wifi_hover: 1 }
+        on leave wifi_row { wifi_hover: 0 }
+        on press wifi_row { cc_page = wifi }
+        box { from: 0, 0; size: inner, toggle_h; corner: 16; color: veil; opacity: 70% + 30% * wifi_hover }
+        ellipse { at: 26, toggle_h / 2; radius: 16; color: mix(veil, accent, wifi_lit) }
+        figure wired { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wired }
+        figure wifi_3 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct >= 75 }
+        figure wifi_high { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct >= 50 and wifi_pct < 75 }
+        figure wifi_2 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct >= 25 and wifi_pct < 50 }
+        figure wifi_1 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct < 25 }
+        figure wifi_off { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink_dim, plate, wifi_lit); show: network.kind == none }
+        text "Wi-Fi" { at: 52, toggle_h / 2 - 8; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+        text network.name { at: 52, toggle_h / 2 + 9; anchor: left center; width: inner - 130; lines: 1; size: 11.5; family: "Geist"; color: ink_dim; show: network.kind == wifi }
+        text "Wired" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: network.kind == wired }
+        text "Not connected" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: network.kind == none and network.wifi }
+        text "Off" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: network.kind == none and not network.wifi }
+        figure more { at: inner - 70, toggle_h / 2; size: 14, 14; color: ink_dim }
+        row {
+            at: inner - 56, toggle_h / 2
+            anchor: left center
+            Switch(network.wifi, toggle_wifi, accent: accent)
+        }
+    }
+
+    // --- Bluetooth ---------------------------------------------------
+    group {
+        size: inner, toggle_h
+        prop bt_hover = 0 ~quick
+        prop bt_lit = 0 ~quick
+        follow bt_lit = if(bluetooth.present and bluetooth.powered, 1, 0)
+        zone box bt_row { from: 0, 0; size: inner, toggle_h; corner: 16; cursor: pointer; label: "Bluetooth devices"; active: bluetooth.present }
+        on enter bt_row { bt_hover: 1 }
+        on leave bt_row { bt_hover: 0 }
+        on press bt_row { cc_page = bluetooth }
+        box { from: 0, 0; size: inner, toggle_h; corner: 16; color: veil; opacity: 70% + 30% * bt_hover }
+        ellipse { at: 26, toggle_h / 2; radius: 16; color: mix(veil, accent, bt_lit) }
+        figure bt_conn { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, bt_lit); show: bluetooth.powered and bt_connected }
+        figure bt_on { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, bt_lit); show: bluetooth.powered and not bt_connected }
+        figure bt_off { at: 26, toggle_h / 2; size: 16, 16; color: ink_dim; show: not bluetooth.powered }
+        text "Bluetooth" { at: 52, toggle_h / 2 - 8; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink; opacity: if(bluetooth.present, 100%, 45%) }
+        text "{bt_n} connected" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: bluetooth.present and bluetooth.powered and bt_n > 0 }
+        text "On" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: bluetooth.present and bluetooth.powered and bt_n == 0 }
+        text "Off" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: bluetooth.present and not bluetooth.powered }
+        text "Unavailable" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: not bluetooth.present }
+        figure more { at: inner - 70, toggle_h / 2; size: 14, 14; color: ink_dim; show: bluetooth.present }
+        row {
+            show: bluetooth.present
+            at: inner - 56, toggle_h / 2
+            anchor: left center
+            Switch(bluetooth.powered, toggle_bt, accent: accent)
+        }
+    }
+}
