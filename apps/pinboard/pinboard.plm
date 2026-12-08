@@ -22,7 +22,7 @@ scene Pinboard {
 
     permissions {
         run: "python3 scripts/board.py", "sh scripts/new-window.sh"
-        services: "clipboard"
+        services: "clipboard", "files"
     }
 
     shader grid = file "shaders/grid.wgsl"
@@ -47,13 +47,14 @@ scene Pinboard {
 
     // Morphing context menu & Settings widget (`scene/menu.plm`).
     fact menu_open = false
-    fact menu_page: ctx | cfg | look = ctx
+    fact menu_page: ctx | file | cfg | look = ctx
     fact menu_x = 0
     fact menu_y = 0
 
     // Auto-hiding top strip (show_top_strip lets a future setting hide it).
     fact show_top_strip = true
     fact top_reveal = false
+    text doc_title = "Pinboard"
 
     // Brief bottom-right HUD pill (zoom %, paste/delete feedback).
     fact hud_open = false
@@ -90,6 +91,9 @@ scene Pinboard {
     event window_blur ->
     event open_menu(px, py) ->
     event menu_new ->
+    event menu_open_file ->
+    event menu_save ->
+    event menu_save_as ->
     event menu_toggle_lock ->
     event set_appearance(mode) ->
     event toggle_grid ->
@@ -130,6 +134,11 @@ scene Pinboard {
     on key 0 { emit reset_view(w: screen.width, h: screen.height) }
     on key Home { emit reset_view(w: screen.width, h: screen.height) }
     on key f { emit fit_view(w: screen.width, h: screen.height) }
+    on key Ctrl+n { emit menu_new }
+    on key Ctrl+o { emit menu_open_file }
+    on key Ctrl+s { emit menu_save }
+    on key Ctrl+Shift+s { emit menu_save_as }
+    on key Ctrl+Shift+S { emit menu_save_as }
     on key Ctrl+q { quit }
     on key F11 { toggle fullscreen self }
     on key space { space_held = true }
@@ -352,31 +361,37 @@ scene Pinboard {
         }
         on double top_drag { toggle maximize self }
 
-        figure app_icon {
-            at: 20, strip_h / 2
-            size: 16, 16
-            color: if(self.active, ink, ink_dim)
-        }
-        text "Pinboard" {
-            at: 35, strip_h / 2
-            anchor: left center
-            size: 12
-            weight: 600
-            color: if(self.active, ink, ink_dim)
-        }
-        text "{zoom_label}" {
-            at: 99, strip_h / 2
-            anchor: left center
-            size: 11
-            color: ink_faint
-        }
-        text "· Locked" {
-            at: 142, strip_h / 2
-            anchor: left center
-            size: 11
-            weight: 500
-            color: accent
-            show: canvas_locked
+        row {
+            at: 12, strip_h / 2
+            anchor: left middle
+            align: center
+            gap: 8
+            group {
+                size: 16, 16
+                figure app_icon {
+                    at: 8, 8
+                    size: 16, 16
+                    color: if(self.active, ink, ink_dim)
+                }
+            }
+            text doc_title {
+                size: 12
+                weight: 600
+                color: if(self.active, ink, ink_dim)
+                tight: true
+            }
+            text "{zoom_label}" {
+                size: 11
+                color: ink_faint
+                tight: true
+            }
+            text "· Locked" {
+                size: 11
+                weight: 500
+                color: accent
+                tight: true
+                show: canvas_locked
+            }
         }
 
         // Window buttons: Minimize, Maximize/Restore, Close.

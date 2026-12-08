@@ -6,15 +6,26 @@ Handles storage in $XDG_DATA_HOME/pinboard/autosave/ (defaulting to
 natural pixel dimension probing, and atomic board.json saves.
 
 Subcommands:
-  init                       Ensure autosave & settings dirs exist; print JSON
-                             {dir, board, settings}.
-  save                       Read board.json JSON from stdin; write atomically.
+  init                       Ensure working & settings dirs exist; if
+                             PINBOARD_OPEN_FILE is set, unpack that .pin into a
+                             fresh session dir. Print JSON
+                             {dir, board, settings, current_file, is_autosave}.
+  save                       Read board.json JSON from stdin; write atomically
+                             into the active working directory.
   save-settings              Read settings.json JSON from stdin; write globally.
+  pack <dest.pin>            Read board.json JSON from stdin and write a
+                             lossless .pin ZIP archive atomically.
+  unpack <src.pin>           Unpack a .pin archive into a fresh session working
+                             dir and print JSON {ok, dir, board, current_file}.
   probe <path>               Print JSON {ok, w, h, name} for an image file.
   import-file <src> <id>     Losslessly copy <src> (path or file:// URI) into
                              images/<id>.<ext> and print JSON metadata.
   paste-clipboard <id>       Read Wayland clipboard via wl-paste into images/.
-  delete-file <rel_path>     Delete an image file inside autosave/images/.
+  delete-file <rel_path>     Delete an image file inside <work_dir>/images/.
+
+Optional environment variables:
+  PINBOARD_BOARD_DIR         Explicit working directory instead of autosave/.
+  PINBOARD_OPEN_FILE         .pin file to unpack and load on startup.
 """
 
 import json
@@ -23,7 +34,9 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 SUPPORTED_EXTS = {
@@ -38,6 +51,19 @@ SUPPORTED_EXTS = {
     ".avif",
     ".svg",
 }
+
+# Already-compressed raster formats are stored uncompressed in .pin archives
+# (instant, 100% bit-for-bit lossless); raw/vector formats use lossless deflate.
+ALREADY_COMPRESSED_EXTS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".avif",
+}
+
+PIN_MIMETYPE = "application/x-pinboard"
 
 IMAGE_MIMES = [
     ("image/png", ".png"),
@@ -64,11 +90,92 @@ def settings_file() -> Path:
     return config_root() / "settings.json"
 
 
-def autosave_dir() -> Path:
+def autosave_dir(override_arg: str | None = None) -> Path:
+    if override_arg:
+        return Path(override_arg).expanduser()
     override = os.environ.get("PINBOARD_BOARD_DIR", "").strip()
     if override:
         return Path(override).expanduser()
     return config_root() / "autosave"
+
+
+def new_session_dir() -> Path:
+    base = Path(os.environ.get("XDG_RUNTIME_DIR", "").strip() or tempfile.gettempdir())
+    base.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="pinboard-session-", dir=str(base)))
+
+
+def resolve_board_items(root: Path, board: dict | None) -> dict | None:
+    if isinstance(board, dict) and isinstance(board.get("items"), list):
+        root_res = root.resolve()
+        valid_items = []
+        for it in board["items"]:
+            if not isinstance(it, dict):
+                continue
+            rel = it.get("file")
+            if not isinstance(rel, str) or not rel:
+                continue
+            abs_path = (root / rel).resolve()
+            try:
+                abs_path.relative_to(root_res)
+            except ValueError:
+                continue
+            if not abs_path.is_file():
+                continue
+            it["abs"] = str(abs_path)
+            valid_items.append(it)
+        board["items"] = valid_items
+    return board
+
+
+def unpack_pin_archive(pin_path: Path) -> tuple[Path, dict]:
+    if not pin_path.is_file():
+        raise FileNotFoundError(f"not found: {pin_path}")
+    dest = new_session_dir()
+    images_dir = ensure_dirs(dest)
+    dest_res = dest.resolve()
+    images_res = images_dir.resolve()
+    board = None
+
+    with zipfile.ZipFile(pin_path, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename.replace("\\", "/").lstrip("/")
+            if not name or ".." in Path(name).parts:
+                continue
+            if name == "board.json":
+                board = json.loads(zf.read(info).decode("utf-8"))
+            elif name.startswith("images/"):
+                rel = Path(name)
+                if len(rel.parts) != 2:
+                    continue
+                target = (dest / rel).resolve()
+                try:
+                    target.relative_to(images_res)
+                except ValueError:
+                    continue
+                with zf.open(info, "r") as src_fp, target.open("wb") as dst_fp:
+                    shutil.copyfileobj(src_fp, dst_fp)
+
+    if not isinstance(board, dict):
+        shutil.rmtree(dest, ignore_errors=True)
+        raise ValueError("archive is missing board.json")
+
+    resolve_board_items(dest, board)
+    # Also persist the unpacked manifest inside the session dir for consistency.
+    (dest / "board.json").write_text(json.dumps(board, indent=2) + "\n", encoding="utf-8")
+    return dest, board
+
+
+def read_global_settings():
+    sp = settings_file()
+    if sp.is_file():
+        try:
+            return json.loads(sp.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+    return None
 
 
 def ensure_dirs(root: Path) -> Path:
@@ -214,6 +321,35 @@ def normalize_source_path(raw: str) -> Path | None:
 
 
 def cmd_init():
+    settings = read_global_settings()
+    open_env = os.environ.get("PINBOARD_OPEN_FILE", "").strip()
+    if open_env:
+        pin_path = Path(open_env).expanduser().resolve()
+        try:
+            root, board = unpack_pin_archive(pin_path)
+            print(json.dumps({
+                "dir": str(root),
+                "board": board,
+                "settings": settings,
+                "current_file": str(pin_path),
+                "is_autosave": False,
+            }))
+            return
+        except Exception as exc:
+            # Fall back to an empty session dir and report the open error.
+            root = new_session_dir()
+            ensure_dirs(root)
+            print(json.dumps({
+                "dir": str(root),
+                "board": None,
+                "settings": settings,
+                "current_file": None,
+                "is_autosave": False,
+                "open_error": str(exc),
+            }))
+            return
+
+    override = os.environ.get("PINBOARD_BOARD_DIR", "").strip()
     root = autosave_dir()
     ensure_dirs(root)
     board_path = root / "board.json"
@@ -223,39 +359,19 @@ def cmd_init():
             board = json.loads(board_path.read_text(encoding="utf-8"))
         except Exception:
             board = None
-    if isinstance(board, dict) and isinstance(board.get("items"), list):
-        # Resolve relative paths against autosave dir and drop missing files.
-        valid_items = []
-        for it in board["items"]:
-            if not isinstance(it, dict):
-                continue
-            rel = it.get("file")
-            if not isinstance(rel, str) or not rel:
-                continue
-            abs_path = (root / rel).resolve()
-            try:
-                abs_path.relative_to(root.resolve())
-            except ValueError:
-                continue
-            if not abs_path.is_file():
-                continue
-            it["abs"] = str(abs_path)
-            valid_items.append(it)
-        board["items"] = valid_items
+    resolve_board_items(root, board)
 
-    settings = None
-    sp = settings_file()
-    if sp.is_file():
-        try:
-            settings = json.loads(sp.read_text(encoding="utf-8"))
-        except Exception:
-            settings = None
-
-    print(json.dumps({"dir": str(root), "board": board, "settings": settings}))
+    print(json.dumps({
+        "dir": str(root),
+        "board": board,
+        "settings": settings,
+        "current_file": None,
+        "is_autosave": (override == ""),
+    }))
 
 
-def cmd_save():
-    root = autosave_dir()
+def cmd_save(work_dir: str | None = None):
+    root = autosave_dir(work_dir)
     ensure_dirs(root)
     raw = sys.stdin.read()
     data = json.loads(raw)
@@ -264,6 +380,103 @@ def cmd_save():
     tmp_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp_path, board_path)
     print(json.dumps({"ok": True}))
+
+
+def cmd_pack(dest_raw: str, work_dir: str | None = None):
+    dest = Path(dest_raw).expanduser()
+    if dest.suffix.lower() != ".pin":
+        dest = dest.with_name(dest.name + ".pin")
+    dest = dest.resolve()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    root = autosave_dir(work_dir).resolve()
+    raw = sys.stdin.read()
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        print(json.dumps({"ok": False, "error": "invalid_board"}))
+        return
+
+    # Write archive atomically beside destination, then replace.
+    fd, tmp_name = tempfile.mkstemp(prefix=".pinboard-pack-", suffix=".tmp", dir=str(dest.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with zipfile.ZipFile(tmp_path, "w") as zf:
+            # 1. Uncompressed mimetype first (ODF/EPUB/ORA magic convention).
+            zi_mime = zipfile.ZipInfo("mimetype")
+            zi_mime.compress_type = zipfile.ZIP_STORED
+            zf.writestr(zi_mime, PIN_MIMETYPE.encode("ascii"))
+
+            # 2. Deflate-compressed board.json manifest.
+            board_bytes = (json.dumps(data, indent=2) + "\n").encode("utf-8")
+            zf.writestr("board.json", board_bytes, compress_type=zipfile.ZIP_DEFLATED)
+
+            # 3. Referenced images (stored uncompressed if already compressed).
+            seen: set[str] = set()
+            for it in data.get("items") or []:
+                if not isinstance(it, dict):
+                    continue
+                rel = it.get("file")
+                if not isinstance(rel, str) or not rel or rel in seen:
+                    continue
+                seen.add(rel)
+                src = (root / rel).resolve()
+                try:
+                    src.relative_to(root)
+                except ValueError:
+                    continue
+                if not src.is_file():
+                    continue
+                comp = (
+                    zipfile.ZIP_STORED
+                    if src.suffix.lower() in ALREADY_COMPRESSED_EXTS
+                    else zipfile.ZIP_DEFLATED
+                )
+                zf.write(src, arcname=rel, compress_type=comp)
+
+        os.replace(tmp_path, dest)
+    except Exception as exc:
+        tmp_path.unlink(missing_ok=True)
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return
+
+    print(json.dumps({"ok": True, "path": str(dest), "name": dest.name}))
+
+
+def cmd_clone_session(work_dir: str | None = None):
+    """Clone the current board dir into an isolated session dir so subsequent
+    edits to a newly saved .pin file never mutate autosave/."""
+    src = autosave_dir(work_dir).resolve()
+    dst = new_session_dir()
+    dst_images = ensure_dirs(dst)
+    src_images = src / "images"
+    if src_images.is_dir():
+        for f in src_images.iterdir():
+            if f.is_file():
+                shutil.copy2(f, dst_images / f.name)
+    src_board = src / "board.json"
+    if src_board.is_file():
+        shutil.copy2(src_board, dst / "board.json")
+    print(json.dumps({"ok": True, "dir": str(dst)}))
+
+
+def cmd_unpack(src_raw: str):
+    src = normalize_source_path(src_raw)
+    if src is None:
+        src = Path(src_raw).expanduser()
+    src = src.resolve()
+    try:
+        root, board = unpack_pin_archive(src)
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return
+    print(json.dumps({
+        "ok": True,
+        "dir": str(root),
+        "board": board,
+        "current_file": str(src),
+        "name": src.name,
+    }))
 
 
 def cmd_save_settings():
@@ -291,7 +504,7 @@ def cmd_probe(arg: str):
     print(json.dumps({"ok": True, "w": w, "h": h, "name": p.name}))
 
 
-def import_one_file(raw_src: str, item_id: str) -> dict | None:
+def import_one_file(raw_src: str, item_id: str, work_dir: str | None = None) -> dict | None:
     src = normalize_source_path(raw_src)
     if src is None:
         return None
@@ -304,7 +517,7 @@ def import_one_file(raw_src: str, item_id: str) -> dict | None:
     safe_id = "".join(c for c in item_id if c.isalnum() or c in ("-", "_"))
     if not safe_id:
         return None
-    root = autosave_dir()
+    root = autosave_dir(work_dir)
     images = ensure_dirs(root)
     rel = f"images/{safe_id}{ext}"
     dst = images / f"{safe_id}{ext}"
@@ -320,7 +533,7 @@ def import_one_file(raw_src: str, item_id: str) -> dict | None:
     }
 
 
-def cmd_import_file(raw_src: str, item_id: str):
+def cmd_import_file(raw_src: str, item_id: str, work_dir: str | None = None):
     src = normalize_source_path(raw_src)
     if src is None:
         print(json.dumps({"ok": False, "error": "not_a_file"}))
@@ -337,7 +550,7 @@ def cmd_import_file(raw_src: str, item_id: str):
     if not safe_id:
         print(json.dumps({"ok": False, "error": "bad_id"}))
         return
-    root = autosave_dir()
+    root = autosave_dir(work_dir)
     images = ensure_dirs(root)
     rel = f"images/{safe_id}{ext}"
     dst = images / f"{safe_id}{ext}"
@@ -353,7 +566,7 @@ def cmd_import_file(raw_src: str, item_id: str):
     }))
 
 
-def cmd_paste_clipboard(base_id: str):
+def cmd_paste_clipboard(base_id: str, work_dir: str | None = None):
     wl_paste = shutil.which("wl-paste")
     if not wl_paste or not os.environ.get("WAYLAND_DISPLAY"):
         print(json.dumps({"ok": False, "reason": "no_wl_paste"}))
@@ -393,7 +606,7 @@ def cmd_paste_clipboard(base_id: str):
             break
 
     if chosen_mime and chosen_ext:
-        root = autosave_dir()
+        root = autosave_dir(work_dir)
         images = ensure_dirs(root)
         rel = f"images/{safe_base}{chosen_ext}"
         dst = images / f"{safe_base}{chosen_ext}"
@@ -463,7 +676,7 @@ def cmd_paste_clipboard(base_id: str):
                         continue
                     if uri_mime == "x-special/gnome-copied-files" and idx == 0 and s in ("copy", "cut"):
                         continue
-                    item = import_one_file(s, f"{safe_base}-{len(imported) + 1}")
+                    item = import_one_file(s, f"{safe_base}-{len(imported) + 1}", work_dir)
                     if item:
                         imported.append(item)
                 if imported:
@@ -490,7 +703,7 @@ def cmd_paste_clipboard(base_id: str):
                     if not s or s.startswith("#"):
                         continue
                     if s.startswith(("file://", "/", "~/")):
-                        item = import_one_file(s, f"{safe_base}-{len(imported) + 1}")
+                        item = import_one_file(s, f"{safe_base}-{len(imported) + 1}", work_dir)
                         if item:
                             imported.append(item)
                 if imported:
@@ -500,8 +713,8 @@ def cmd_paste_clipboard(base_id: str):
     print(json.dumps({"ok": False, "reason": "no_image", "types": offered}))
 
 
-def cmd_delete_file(rel: str):
-    root = autosave_dir().resolve()
+def cmd_delete_file(rel: str, work_dir: str | None = None):
+    root = autosave_dir(work_dir).resolve()
     images = (root / "images").resolve()
     target = (root / rel).resolve()
     try:
@@ -518,23 +731,34 @@ def cmd_delete_file(rel: str):
 
 
 def main():
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    work_dir = None
+    if len(args) >= 2 and args[0] == "--dir":
+        work_dir = args[1]
+        args = args[2:]
+    if not args:
         sys.exit(2)
-    cmd = sys.argv[1]
+    cmd = args[0]
     if cmd == "init":
         cmd_init()
     elif cmd == "save":
-        cmd_save()
+        cmd_save(work_dir)
     elif cmd == "save-settings":
         cmd_save_settings()
-    elif cmd == "probe" and len(sys.argv) >= 3:
-        cmd_probe(sys.argv[2])
-    elif cmd == "import-file" and len(sys.argv) >= 4:
-        cmd_import_file(sys.argv[2], sys.argv[3])
-    elif cmd == "paste-clipboard" and len(sys.argv) >= 3:
-        cmd_paste_clipboard(sys.argv[2])
-    elif cmd == "delete-file" and len(sys.argv) >= 3:
-        cmd_delete_file(sys.argv[2])
+    elif cmd == "pack" and len(args) >= 2:
+        cmd_pack(args[1], work_dir)
+    elif cmd == "clone-session":
+        cmd_clone_session(work_dir)
+    elif cmd == "unpack" and len(args) >= 2:
+        cmd_unpack(args[1])
+    elif cmd == "probe" and len(args) >= 2:
+        cmd_probe(args[1])
+    elif cmd == "import-file" and len(args) >= 3:
+        cmd_import_file(args[1], args[2], work_dir)
+    elif cmd == "paste-clipboard" and len(args) >= 2:
+        cmd_paste_clipboard(args[1], work_dir)
+    elif cmd == "delete-file" and len(args) >= 2:
+        cmd_delete_file(args[1], work_dir)
     else:
         sys.exit(2)
 

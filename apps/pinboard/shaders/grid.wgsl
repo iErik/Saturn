@@ -43,9 +43,28 @@ fn shade(s: Shader) -> vec4<f32> {
     let k = clamp(max(max(d0, d1), orig_ring), 0.0, 1.0);
 
     if (s.a.w > 0.5) {
-        // Overlay mode for Liquid Glass / Clear: crisp subtle black dots on
-        // completely transparent pixels so glass refraction or desktop shines through.
-        return vec4<f32>(0.0, 0.0, 0.0, k * 0.42);
+        // Overlay mode for Liquid Glass / Clear: crisp black dots with a
+        // whisper-thin light etched rim so they read cleanly over both bright
+        // windows and dark frosted glass, while staying 100% transparent between dots.
+        let r0 = 0.85;
+        let r1 = 1.05;
+        let core0 = grid_dot(world, step0, zoom, r0, aa) * (1.0 - frac) * 0.70;
+        let core1 = grid_dot(world, step1, zoom, r1, aa) * (0.55 + 0.45 * frac);
+        let core = clamp(max(max(core0, core1), orig_ring), 0.0, 1.0);
+
+        let halo0 = grid_dot(world, step0, zoom, r0 + 0.85, aa) * (1.0 - frac) * 0.65;
+        let halo1 = grid_dot(world, step1, zoom, r1 + 0.85, aa) * (0.55 + 0.45 * frac);
+        let halo = clamp(max(halo0, halo1) - core, 0.0, 1.0);
+
+        let dark_a = core * 0.78;
+        let rim_a = halo * 0.22;
+        let out_a = clamp(dark_a + rim_a, 0.0, 1.0);
+        if (out_a < 0.001) {
+            return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+        }
+        // Straight-alpha colour: black in core, soft white in the 1px etched rim.
+        let lum = rim_a / out_a;
+        return vec4<f32>(lum, lum, lum, out_a);
     }
 
     let rgb = mix(s.color.rgb, s.color2.rgb, k);

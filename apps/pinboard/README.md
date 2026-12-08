@@ -15,7 +15,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Action | Input |
 |---|---|
 | Paste image / copied image files | `Ctrl+V` |
-| Drop image files | Drag & drop onto the window |
+| Drop image files (or a `.pin` board) | Drag & drop onto the window |
 | Select & bring to front | Left-click image |
 | Move image | Left-drag image |
 | Deselect | Left-click empty canvas or `Escape` |
@@ -25,27 +25,47 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Smooth zoom | `Ctrl` + left-drag anywhere (up/right zooms in, down/left zooms out) |
 | Reset view (100% at origin) | `0` or `Home` |
 | Fit all images in view | `F` |
+| New window | `Ctrl+N` or Context menu → **File → New** |
+| Open `.pin` board | `Ctrl+O` or Context menu → **File → Open…** |
+| Save / Save as `.pin` | `Ctrl+S` / `Ctrl+Shift+S` or Context menu → **File → Save / Save as…** |
 | Move window | `Super` + left-drag anywhere, or drag the auto-hiding top strip |
 | Resize window | Drag window edges or corners |
 | Maximize / restore | Double-click top strip or its maximize button |
 | Fullscreen | `F11` |
-| Context menu (New, Lock canvas, Settings) | Right-click anywhere on the canvas |
+| Context menu (File, Lock canvas, Settings) | Right-click anywhere on the canvas |
 | Quit | `Ctrl+Q` or close button on top strip |
 
 Pasted and dropped images are always kept at their natural pixel dimensions and proportions.
 
 ## Storage & `.pin` format
 
-Pinboard auto-saves to `$XDG_DATA_HOME/pinboard/autosave/` (defaulting to `~/.local/share/pinboard/autosave/`):
+Untitled boards auto-save to `$XDG_DATA_HOME/pinboard/autosave/` (defaulting to `~/.local/share/pinboard/autosave/`), and global preferences live in `~/.local/share/pinboard/settings.json`.
+
+Explicitly saved boards use the **`.pin`** format — a standard ZIP container (`application/x-pinboard`) written atomically:
 
 ```
-~/.local/share/pinboard/autosave/
-├── board.json          # version 1 manifest (camera state + z-ordered items with relative paths)
+my-board.pin (ZIP)
+├── mimetype            # uncompressed: "application/x-pinboard"
+├── board.json          # deflate-compressed version 1 manifest (camera, lock, optional overrides, items)
 └── images/
-    └── img-<id>.<ext>  # lossless copies of pasted PNGs and dropped/imported image files
+    └── img-<id>.<ext>  # stored uncompressed for PNG/JPEG/WebP/GIF/AVIF (100% lossless), deflate for BMP/TIFF/SVG
 ```
 
-Deleting an image from the board removes its copy under `images/` and never touches the original file on disk. This self-contained directory layout maps directly to the planned `.pin` archive format (a lossless ZIP archive bundling `board.json` and `images/`).
+Opening or saving a `.pin` file binds the window to that document (`Pinboard · my-board.pin`, with `•` when modified) in an isolated session directory so your `~/.local/share/pinboard/autosave/` scratchpad is never overwritten.
+
+### File manager integration
+
+Run once to register `*.pin` (`application/x-pinboard`) and install `saturn.pinboard.desktop` so double-clicking a `.pin` file in your file manager opens it in a new Pinboard Window:
+
+```sh
+apps/pinboard/scripts/install-desktop.sh
+```
+
+Or open any `.pin` file directly from a terminal:
+
+```sh
+apps/pinboard/scripts/open.sh path/to/board.pin
+```
 
 ## Layout
 
@@ -56,6 +76,9 @@ Deleting an image from the board removes its copy under `images/` and never touc
 | `style.plm` | visual tokens (kept separate so a future Saturn liquid-glass frame Skin can plug in) |
 | `shaders/grid.wgsl` | adaptive infinite dot-grid shader |
 | `scene/menu.plm` | morphing translucent liquid-glass context menu, Settings, and Appearance widget |
-| `scripts/board.py` | autosave & global settings I/O, lossless image copying, URI decoding, and natural pixel dimension probing |
+| `scripts/board.py` | autosave, global settings, lossless image copying, probing, and `.pin` pack/unpack |
 | `scripts/new-window.sh` | launches an independent empty Pinboard Window (`PINBOARD_BOARD_DIR`) |
+| `scripts/open.sh` | launches Pinboard, optionally opening a `.pin` file in a new Window (`PINBOARD_OPEN_FILE`) |
+| `scripts/install-desktop.sh` | installs `saturn.pinboard.desktop` and registers `*.pin` (`application/x-pinboard`) |
+| `desktop/saturn-pinboard-mime.xml` | Freedesktop MIME type definition for `.pin` archives |
 | `icons/` | Lucide icons (`book-image` as `saturn.pinboard.svg`, `lock`, `chevron-left`, `chevron-right`, `settings-2`), ISC (`icons/LICENSE`) |

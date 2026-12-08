@@ -55,6 +55,8 @@ library Style {
     let menu_pad = 6
     let menu_corner = 16
     let menu_h = menu_pad * 2 + menu_row_h * 3 + 9
+    let file_w = 252
+    let file_h = 202
     let settings_w = 348
     let settings_h = 186
     let appear_w = 386

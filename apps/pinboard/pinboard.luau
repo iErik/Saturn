@@ -39,7 +39,10 @@ type DragState = {
 	moved: boolean,
 }
 
-local autosave_dir = ""
+local work_dir = ""
+local is_autosave = true
+local current_file: string? = nil
+local dirty = false
 local view_w = 1100
 local view_h = 720
 local camera = {
@@ -199,16 +202,35 @@ local function publish_appearance()
 	text.appearance_label = APPEARANCE_LABELS[mode] or "Matte"
 end
 
+local function update_doc_title()
+	if current_file and current_file ~= "" then
+		local name = string.match(current_file, "([^/]+)$") or current_file
+		text.doc_title = "Pinboard · " .. name .. (if dirty then " •" else "")
+	else
+		text.doc_title = "Pinboard"
+	end
+end
+
+local function helper_args(cmd: string, ...: string): { string }
+	local args: { string } = { HELPER }
+	if work_dir ~= "" then
+		table.insert(args, "--dir")
+		table.insert(args, work_dir)
+	end
+	table.insert(args, cmd)
+	for _, a in { ... } do
+		table.insert(args, a)
+	end
+	return args
+end
+
 ---------------------------------------------------------------------------
--- Persistence (~/.local/share/pinboard/autosave/board.json)
+-- Persistence (autosave/board.json + global settings.json + .pin archives)
 ---------------------------------------------------------------------------
 
 local save_token = 0
 
-local function write_board_now()
-	if not board_loaded then
-		return
-	end
+local function serialize_board(): string
 	local serialized_items = {}
 	for _, it in items do
 		table.insert(serialized_items, {
@@ -237,8 +259,24 @@ local function write_board_now()
 	if board_grid_override ~= nil then
 		payload.show_grid = board_grid_override
 	end
-	local encoded = json.encode(payload)
-	run("python3", { HELPER, "save" }, nil, { input = encoded, output = false })
+	return json.encode(payload)
+end
+
+local function mark_dirty()
+	if current_file ~= nil and not dirty then
+		dirty = true
+		update_doc_title()
+	end
+end
+
+local function write_board_now(content_changed: boolean?)
+	if not board_loaded then
+		return
+	end
+	if content_changed ~= false then
+		mark_dirty()
+	end
+	run("python3", helper_args("save"), nil, { input = serialize_board(), output = false })
 end
 
 local function write_settings_now()
@@ -253,36 +291,123 @@ local function write_settings_now()
 	run("python3", { HELPER, "save-settings" }, nil, { input = encoded, output = false })
 end
 
-local function schedule_save()
+local function schedule_save(content_changed: boolean?)
 	if not board_loaded then
 		return
+	end
+	if content_changed ~= false then
+		mark_dirty()
 	end
 	save_token += 1
 	local token = save_token
 	after(SAVE_DEBOUNCE_MS, function()
 		if token == save_token then
-			write_board_now()
+			write_board_now(false)
 		end
 	end)
+end
+
+local function apply_board_state(board: any)
+	selected_id = nil
+	drag = nil
+	set_drag_mode("none")
+	canvas_locked = false
+	board_appearance_override = nil
+	board_grid_override = nil
+	camera.pan_x = view_w / 2
+	camera.pan_y = view_h / 2
+	camera.zoom = 1.0
+	items = {}
+
+	if type(board) == "table" then
+		if type(board.locked) == "boolean" then
+			canvas_locked = board.locked
+		end
+		if type(board.appearance) == "string" and VALID_APPEARANCE[board.appearance] then
+			board_appearance_override = board.appearance :: AppearanceMode
+		end
+		if type(board.show_grid) == "boolean" then
+			board_grid_override = board.show_grid
+		end
+		if type(board.camera) == "table" then
+			local px = tonumber(board.camera.pan_x)
+			local py = tonumber(board.camera.pan_y)
+			local z = tonumber(board.camera.zoom)
+			if px and py and z and z > 0 then
+				camera.pan_x = px
+				camera.pan_y = py
+				camera.zoom = clamp(z, MIN_ZOOM, MAX_ZOOM)
+			end
+		end
+		local loaded: { BoardItem } = {}
+		if type(board.items) == "table" then
+			for _, raw in board.items do
+				if #loaded >= MAX_ITEMS then
+					break
+				end
+				if
+					type(raw) == "table"
+					and type(raw.id) == "string"
+					and type(raw.file) == "string"
+					and type(raw.abs) == "string"
+				then
+					local w = tonumber(raw.w) or 0
+					local h = tonumber(raw.h) or 0
+					if w > 0 and h > 0 then
+						table.insert(loaded, {
+							id = raw.id,
+							file = raw.file,
+							abs = raw.abs,
+							name = if type(raw.name) == "string" and raw.name ~= "" then raw.name else raw.id,
+							x = tonumber(raw.x) or 0,
+							y = tonumber(raw.y) or 0,
+							w = w,
+							h = h,
+						})
+					end
+				end
+			end
+		end
+		items = loaded
+	end
+
+	fact.canvas_locked = canvas_locked
+	publish_appearance()
+	publish_camera()
+	publish_items()
+	update_doc_title()
 end
 
 local function load_board()
 	run("python3", { HELPER, "init" }, function(out, code)
 		board_loaded = true
 		if code ~= 0 or not out or out == "" then
+			publish_appearance()
 			publish_camera()
 			publish_items()
+			update_doc_title()
 			return
 		end
 		local ok, data = pcall(json.decode, out)
 		if not ok or type(data) ~= "table" then
+			publish_appearance()
 			publish_camera()
 			publish_items()
+			update_doc_title()
 			return
 		end
 		if type(data.dir) == "string" then
-			autosave_dir = data.dir
+			work_dir = data.dir
 		end
+		if type(data.is_autosave) == "boolean" then
+			is_autosave = data.is_autosave
+		end
+		if type(data.current_file) == "string" and data.current_file ~= "" then
+			current_file = data.current_file
+		else
+			current_file = nil
+		end
+		dirty = false
 		local settings = data.settings
 		if type(settings) == "table" then
 			if type(settings.appearance) == "string" and VALID_APPEARANCE[settings.appearance] then
@@ -292,63 +417,83 @@ local function load_board()
 				global_show_grid = settings.show_grid
 			end
 		end
-		local board = data.board
-		if type(board) == "table" then
-			if type(board.locked) == "boolean" then
-				canvas_locked = board.locked
-				fact.canvas_locked = canvas_locked
-			end
-			if type(board.appearance) == "string" and VALID_APPEARANCE[board.appearance] then
-				board_appearance_override = board.appearance :: AppearanceMode
-			end
-			if type(board.show_grid) == "boolean" then
-				board_grid_override = board.show_grid
-			end
-			if type(board.camera) == "table" then
-				local px = tonumber(board.camera.pan_x)
-				local py = tonumber(board.camera.pan_y)
-				local z = tonumber(board.camera.zoom)
-				if px and py and z and z > 0 then
-					camera.pan_x = px
-					camera.pan_y = py
-					camera.zoom = clamp(z, MIN_ZOOM, MAX_ZOOM)
-				end
-			end
-			local loaded: { BoardItem } = {}
-			if type(board.items) == "table" then
-				for _, raw in board.items do
-					if #loaded >= MAX_ITEMS then
-						break
-					end
-					if
-						type(raw) == "table"
-						and type(raw.id) == "string"
-						and type(raw.file) == "string"
-						and type(raw.abs) == "string"
-					then
-						local w = tonumber(raw.w) or 0
-						local h = tonumber(raw.h) or 0
-						if w > 0 and h > 0 then
-							table.insert(loaded, {
-								id = raw.id,
-								file = raw.file,
-								abs = raw.abs,
-								name = if type(raw.name) == "string" and raw.name ~= "" then raw.name else raw.id,
-								x = tonumber(raw.x) or 0,
-								y = tonumber(raw.y) or 0,
-								w = w,
-								h = h,
-							})
-						end
-					end
-				end
-			end
-			items = loaded
+		apply_board_state(data.board)
+		if type(data.open_error) == "string" and data.open_error ~= "" then
+			log("pinboard: failed to open .pin on startup:", data.open_error)
+			show_hud("Could not open board")
 		end
-		publish_appearance()
-		publish_camera()
-		publish_items()
 	end)
+end
+
+local function open_pin_file(path: string)
+	if trim(path) == "" then
+		return
+	end
+	run("python3", { HELPER, "unpack", path }, function(out, code)
+		if code ~= 0 or not out or out == "" then
+			show_hud("Could not open board")
+			return
+		end
+		local ok, res = pcall(json.decode, out)
+		if not ok or type(res) ~= "table" or res.ok ~= true or type(res.dir) ~= "string" then
+			log("pinboard: unpack failed:", if ok and type(res) == "table" then res.error else out)
+			show_hud("Invalid .pin file")
+			return
+		end
+		work_dir = res.dir
+		is_autosave = false
+		current_file = if type(res.current_file) == "string" then res.current_file else path
+		dirty = false
+		apply_board_state(res.board)
+		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
+		show_hud("Opened " .. name)
+	end)
+end
+
+local save_in_flight = false
+local function save_to_pin(dest_path: string)
+	if trim(dest_path) == "" or save_in_flight then
+		return
+	end
+	save_in_flight = true
+	local was_autosave = is_autosave
+	local encoded = serialize_board()
+	run("python3", helper_args("pack", dest_path), function(out, code)
+		save_in_flight = false
+		if code ~= 0 or not out or out == "" then
+			show_hud("Could not save board")
+			return
+		end
+		local ok, res = pcall(json.decode, out)
+		if not ok or type(res) ~= "table" or res.ok ~= true or type(res.path) ~= "string" then
+			log("pinboard: pack failed:", if ok and type(res) == "table" then res.error else out)
+			show_hud("Could not save board")
+			return
+		end
+		current_file = res.path
+		dirty = false
+		update_doc_title()
+		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
+		show_hud("Saved " .. name)
+
+		-- Detach from autosave/ once saved to an explicit .pin file so future
+		-- edits or deletes in this document never mutate the scratchpad.
+		if was_autosave then
+			is_autosave = false
+			run("python3", helper_args("clone-session"), function(cout, ccode)
+				if ccode == 0 and cout and cout ~= "" then
+					local cok, cres = pcall(json.decode, cout)
+					if cok and type(cres) == "table" and cres.ok == true and type(cres.dir) == "string" then
+						work_dir = cres.dir
+						for _, it in items do
+							it.abs = work_dir .. "/" .. it.file
+						end
+						publish_items()
+					end
+				end
+			end)
+		end
+	end, { input = encoded })
 end
 
 ---------------------------------------------------------------------------
@@ -456,7 +601,7 @@ local function import_paths(paths: { string }, anchor_sx: number, anchor_sy: num
 	for idx, raw_path in paths do
 		local id = next_id()
 		local offset = (idx - 1) * CASCADE_WORLD
-		run("python3", { HELPER, "import-file", raw_path, id }, function(out, code)
+		run("python3", helper_args("import-file", raw_path, id), function(out, code)
 			pending -= 1
 			if code == 0 and out and out ~= "" then
 				local ok, res = pcall(json.decode, out)
@@ -494,10 +639,10 @@ end
 local function paste_fallback_pleamar(sx: number, sy: number)
 	-- Fallback when wl-paste is unavailable (e.g. non-Wayland sessions):
 	-- call clipboard.image.save directly without double-decoding via clipboard.image.
-	if autosave_dir ~= "" then
+	if work_dir ~= "" then
 		local id = next_id()
 		local rel = "images/" .. id .. ".png"
-		local abs_path = autosave_dir .. "/" .. rel
+		local abs_path = work_dir .. "/" .. rel
 		local ok_save = pcall(sys.call, "clipboard.image.save", abs_path)
 		if ok_save then
 			local wx, wy = screen_to_world(sx, sy)
@@ -522,7 +667,7 @@ local function paste_fallback_pleamar(sx: number, sy: number)
 						end
 					end
 				end
-				run("python3", { HELPER, "delete-file", rel }, nil, { output = false })
+				run("python3", helper_args("delete-file", rel), nil, { output = false })
 				show_hud("Could not read pasted image")
 			end)
 			return
@@ -586,7 +731,7 @@ local function paste_from_clipboard(w: number, h: number)
 
 	-- Prefer async lossless Wayland clipboard read via wl-paste (avoids
 	-- synchronous PNG re-encoding and Luau's 2 s handler cutoff on large screenshots).
-	run("python3", { HELPER, "paste-clipboard", base_id }, function(out, code)
+	run("python3", helper_args("paste-clipboard", base_id), function(out, code)
 		if code == 0 and out and out ~= "" then
 			local ok_j, res = pcall(json.decode, out)
 			if ok_j and type(res) == "table" and res.ok == true and type(res.items) == "table" then
@@ -642,7 +787,7 @@ local function delete_selected()
 	publish_items()
 	write_board_now()
 	if removed then
-		run("python3", { HELPER, "delete-file", removed.file }, nil, { output = false })
+		run("python3", helper_args("delete-file", removed.file), nil, { output = false })
 	end
 	show_hud("Deleted")
 end
@@ -827,10 +972,6 @@ end)
 ---------------------------------------------------------------------------
 
 local function handle_drop(data: any, _mime: any)
-	if canvas_locked then
-		show_hud("Canvas is locked")
-		return
-	end
 	if type(data) ~= "string" or data == "" then
 		return
 	end
@@ -842,6 +983,15 @@ local function handle_drop(data: any, _mime: any)
 		end
 	end
 	if #paths == 0 then
+		return
+	end
+	-- Dropping a .pin board file opens it in this window.
+	if #paths == 1 and string.match(string.lower(paths[1]), "%.pin$") then
+		open_pin_file(paths[1])
+		return
+	end
+	if canvas_locked then
+		show_hud("Canvas is locked")
 		return
 	end
 	local sx, sy = placement_screen_point()
@@ -911,6 +1061,44 @@ end)
 on("menu_new", function()
 	run("sh", { NEW_WINDOW_SCRIPT }, nil, { output = false })
 end)
+
+on("menu_open_file", function()
+	local ok, picked = pcall(sys.ask, "files.pick", "open", "*.pin")
+	if not ok then
+		log("pinboard: files.pick open failed:", picked)
+		show_hud("File picker unavailable")
+		return
+	end
+	if type(picked) == "string" and picked ~= "" then
+		open_pin_file(picked)
+	end
+end)
+
+local function prompt_save_as()
+	local default_name = "board.pin"
+	if current_file and current_file ~= "" then
+		default_name = string.match(current_file, "([^/]+)$") or default_name
+	end
+	local ok, picked = pcall(sys.ask, "files.pick", "save", default_name)
+	if not ok then
+		log("pinboard: files.pick save failed:", picked)
+		show_hud("File picker unavailable")
+		return
+	end
+	if type(picked) == "string" and picked ~= "" then
+		save_to_pin(picked)
+	end
+end
+
+on("menu_save", function()
+	if current_file and current_file ~= "" then
+		save_to_pin(current_file)
+	else
+		prompt_save_as()
+	end
+end)
+
+on("menu_save_as", prompt_save_as)
 
 on("menu_toggle_lock", function()
 	canvas_locked = not canvas_locked

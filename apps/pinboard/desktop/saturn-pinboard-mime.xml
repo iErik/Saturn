@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-pinboard">
+    <comment>Pinboard reference board</comment>
+    <sub-class-of type="application/zip"/>
+    <magic priority="60">
+      <match type="string" value="PK\x03\x04" offset="0">
+        <match type="string" value="mimetypeapplication/x-pinboard" offset="30"/>
+      </match>
+    </magic>
+    <glob pattern="*.pin"/>
+  </mime-type>
+</mime-info>
