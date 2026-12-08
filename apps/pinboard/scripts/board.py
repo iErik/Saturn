@@ -39,6 +39,13 @@ import urllib.parse
 import zipfile
 from pathlib import Path
 
+VIDEO_EXTS = {
+    ".mp4",
+    ".webm",
+    ".mkv",
+    ".mov",
+}
+
 SUPPORTED_EXTS = {
     ".png",
     ".jpg",
@@ -50,10 +57,10 @@ SUPPORTED_EXTS = {
     ".tiff",
     ".avif",
     ".svg",
-}
+} | VIDEO_EXTS
 
-# Already-compressed raster formats are stored uncompressed in .pin archives
-# (instant, 100% bit-for-bit lossless); raw/vector formats use lossless deflate.
+# Already-compressed raster and video formats are stored uncompressed in .pin
+# archives (instant, 100% bit-for-bit lossless); raw/vector formats use deflate.
 ALREADY_COMPRESSED_EXTS = {
     ".png",
     ".jpg",
@@ -61,7 +68,7 @@ ALREADY_COMPRESSED_EXTS = {
     ".webp",
     ".gif",
     ".avif",
-}
+} | VIDEO_EXTS
 
 PIN_MIMETYPE = "application/x-pinboard"
 
@@ -123,6 +130,13 @@ def resolve_board_items(root: Path, board: dict | None) -> dict | None:
             if not abs_path.is_file():
                 continue
             it["abs"] = str(abs_path)
+            if abs_path.suffix.lower() in VIDEO_EXTS:
+                it["is_video"] = True
+                if not it.get("duration") or not it.get("fps"):
+                    vmeta = probe_video(abs_path)
+                    if vmeta:
+                        it.setdefault("duration", vmeta["duration"])
+                        it.setdefault("fps", vmeta["fps"])
             valid_items.append(it)
         board["items"] = valid_items
     return board
@@ -284,6 +298,116 @@ def probe_identify(path: Path):
             except Exception:
                 pass
     return None
+
+
+def _parse_fps(raw: str | None) -> float | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s or s in ("0/0", "N/A"):
+        return None
+    try:
+        if "/" in s:
+            num_s, den_s = s.split("/", 1)
+            num, den = float(num_s), float(den_s)
+            if den <= 0 or num <= 0:
+                return None
+            val = num / den
+        else:
+            val = float(s)
+        if 1.0 <= val <= 240.0:
+            return round(val, 4)
+    except ValueError:
+        return None
+    return None
+
+
+def probe_video(path: Path) -> dict | None:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    cmd = [
+        ffprobe,
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height,avg_frame_rate,r_frame_rate,duration,side_data_list:stream_tags=rotate:format=duration",
+        "-of",
+        "json",
+        str(path),
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+    except Exception:
+        return None
+    if res.returncode != 0 or not res.stdout:
+        return None
+    try:
+        info = json.loads(res.stdout)
+    except Exception:
+        return None
+    streams = info.get("streams") or []
+    if not streams or not isinstance(streams[0], dict):
+        return None
+    st = streams[0]
+    try:
+        w = int(st.get("width") or 0)
+        h = int(st.get("height") or 0)
+    except (TypeError, ValueError):
+        return None
+    if w <= 0 or h <= 0:
+        return None
+
+    # Honor 90/270 degree rotation metadata (common in mobile .mov/.mp4 clips).
+    rotation = 0
+    tags = st.get("tags")
+    if isinstance(tags, dict) and "rotate" in tags:
+        try:
+            rotation = int(float(tags["rotate"]))
+        except (TypeError, ValueError):
+            pass
+    if rotation == 0:
+        for sd in st.get("side_data_list") or []:
+            if isinstance(sd, dict) and "rotation" in sd:
+                try:
+                    rotation = int(float(sd["rotation"]))
+                    break
+                except (TypeError, ValueError):
+                    pass
+    if abs(rotation) % 180 == 90:
+        w, h = h, w
+
+    duration = 0.0
+    for candidate in (st.get("duration"), (info.get("format") or {}).get("duration")):
+        if candidate is not None and candidate != "N/A":
+            try:
+                d = float(candidate)
+                if d > 0:
+                    duration = round(d, 4)
+                    break
+            except (TypeError, ValueError):
+                pass
+
+    fps = _parse_fps(st.get("avg_frame_rate")) or _parse_fps(st.get("r_frame_rate")) or 30.0
+    return {
+        "w": w,
+        "h": h,
+        "duration": duration,
+        "fps": fps,
+        "is_video": True,
+    }
+
+
+def probe_media(path: Path) -> dict | None:
+    if path.suffix.lower() in VIDEO_EXTS:
+        return probe_video(path)
+    dims = probe_dimensions(path)
+    if not dims:
+        return None
+    w, h = dims
+    return {"w": w, "h": h, "is_video": False}
 
 
 def probe_dimensions(path: Path):
@@ -496,12 +620,16 @@ def cmd_probe(arg: str):
     if not p.is_file():
         print(json.dumps({"ok": False, "error": "missing"}))
         return
-    dims = probe_dimensions(p)
-    if not dims:
+    meta = probe_media(p)
+    if not meta:
         print(json.dumps({"ok": False, "error": "unreadable"}))
         return
-    w, h = dims
-    print(json.dumps({"ok": True, "w": w, "h": h, "name": p.name}))
+    out = {"ok": True, "w": meta["w"], "h": meta["h"], "name": p.name}
+    if meta.get("is_video"):
+        out["is_video"] = True
+        out["duration"] = meta.get("duration", 0.0)
+        out["fps"] = meta.get("fps", 30.0)
+    print(json.dumps(out))
 
 
 def import_one_file(raw_src: str, item_id: str, work_dir: str | None = None) -> dict | None:
@@ -511,8 +639,8 @@ def import_one_file(raw_src: str, item_id: str, work_dir: str | None = None) -> 
     ext = src.suffix.lower()
     if ext not in SUPPORTED_EXTS:
         return None
-    dims = probe_dimensions(src)
-    if not dims:
+    meta = probe_media(src)
+    if not meta:
         return None
     safe_id = "".join(c for c in item_id if c.isalnum() or c in ("-", "_"))
     if not safe_id:
@@ -522,15 +650,19 @@ def import_one_file(raw_src: str, item_id: str, work_dir: str | None = None) -> 
     rel = f"images/{safe_id}{ext}"
     dst = images / f"{safe_id}{ext}"
     shutil.copy2(src, dst)
-    w, h = dims
-    return {
+    out = {
         "id": safe_id,
         "rel": rel,
         "abs": str(dst),
-        "w": w,
-        "h": h,
+        "w": meta["w"],
+        "h": meta["h"],
         "name": src.name,
     }
+    if meta.get("is_video"):
+        out["is_video"] = True
+        out["duration"] = meta.get("duration", 0.0)
+        out["fps"] = meta.get("fps", 30.0)
+    return out
 
 
 def cmd_import_file(raw_src: str, item_id: str, work_dir: str | None = None):
@@ -542,8 +674,8 @@ def cmd_import_file(raw_src: str, item_id: str, work_dir: str | None = None):
     if ext not in SUPPORTED_EXTS:
         print(json.dumps({"ok": False, "error": "unsupported"}))
         return
-    dims = probe_dimensions(src)
-    if not dims:
+    meta = probe_media(src)
+    if not meta:
         print(json.dumps({"ok": False, "error": "unreadable"}))
         return
     safe_id = "".join(c for c in item_id if c.isalnum() or c in ("-", "_"))
@@ -555,15 +687,19 @@ def cmd_import_file(raw_src: str, item_id: str, work_dir: str | None = None):
     rel = f"images/{safe_id}{ext}"
     dst = images / f"{safe_id}{ext}"
     shutil.copy2(src, dst)
-    w, h = dims
-    print(json.dumps({
+    out = {
         "ok": True,
         "rel": rel,
         "abs": str(dst),
-        "w": w,
-        "h": h,
+        "w": meta["w"],
+        "h": meta["h"],
         "name": src.name,
-    }))
+    }
+    if meta.get("is_video"):
+        out["is_video"] = True
+        out["duration"] = meta.get("duration", 0.0)
+        out["fps"] = meta.get("fps", 30.0)
+    print(json.dumps(out))
 
 
 def cmd_paste_clipboard(base_id: str, work_dir: str | None = None):

@@ -21,8 +21,8 @@ scene Pinboard {
     }
 
     permissions {
-        run: "python3 scripts/board.py", "sh scripts/new-window.sh"
-        services: "clipboard", "files"
+        run: "python3 scripts/board.py", "python3 scripts/video_feed.py", "sh scripts/new-window.sh"
+        services: "clipboard", "files", "stream"
     }
 
     shader grid = file "shaders/grid.wgsl"
@@ -31,6 +31,11 @@ scene Pinboard {
     figure back_icon = file "icons/chevron-left.svg"
     figure more_icon = file "icons/chevron-right.svg"
     figure settings_icon = file "icons/settings-2.svg"
+    figure play_icon = file "icons/play.svg"
+    figure pause_icon = file "icons/pause.svg"
+    figure step_back_icon = file "icons/step-back.svg"
+    figure step_fwd_icon = file "icons/step-forward.svg"
+    figure frames_icon = file "icons/gallery-horizontal-end.svg"
 
     // --- Camera & interaction state (driven by pinboard.luau) --------------
     fact pan_x = 550
@@ -61,7 +66,35 @@ scene Pinboard {
     text hud_text = ""
     text zoom_label = "100%"
 
-    // Images on the board, ordered bottom-to-top in z-order.
+    // Floating playback HUD & frame-by-frame filmstrip for the selected video.
+    fact sel_is_video = false
+    fact sel_playing = false
+    fact sel_speed_custom = false
+    fact sel_x = 0
+    fact sel_y = 0
+    fact sel_w = 0
+    fact sel_h = 0
+    fact sel_progress = 0
+    fact vid_scrubbing = false
+    fact frames_open = false
+    fact film_can_scroll = false
+    fact film_scroll_norm = 0
+    fact film_thumb_frac = 1
+    text sel_time_label = "0:00"
+    text sel_speed_label = "x1"
+
+    // Virtualized thumbnail strip slots (at most 32 visible frames in VRAM).
+    model filmstrip max 32 {
+        key: text
+        frame: number
+        label: text
+        x: number
+        pic: image 0, 0
+        ready: bool = false
+        active: bool = false
+    }
+
+    // Images & videos on the board, ordered bottom-to-top in z-order.
     model items max 128 {
         key: text
         name: text
@@ -71,6 +104,7 @@ scene Pinboard {
         w: number
         h: number
         selected: bool = false
+        is_video: bool = false
     }
 
     // --- Events to logic ---------------------------------------------------
@@ -97,6 +131,16 @@ scene Pinboard {
     event menu_toggle_lock ->
     event set_appearance(mode) ->
     event toggle_grid ->
+    event vid_toggle_play ->
+    event vid_cycle_speed ->
+    event vid_step(dir) ->
+    event vid_scrub_start(ratio) ->
+    event vid_scrub_move(ratio) ->
+    event vid_scrub_end ->
+    event vid_toggle_frames ->
+    event film_pick(frame) ->
+    event film_scroll(wy, wx) ->
+    event film_bar_drag(ratio) ->
 
     let w = screen.width
     let h = screen.height
@@ -117,6 +161,9 @@ scene Pinboard {
 
     prop menu_k = 0 ~quick
     follow menu_k = if(menu_open, 1, 0)
+
+    prop film_lift = 0 ~quick
+    follow film_lift = if(sel_is_video and frames_open and drag_mode == none and not menu_open, 96, 0)
 
     // Keep logic aware of the current window size.
     on change screen.width { emit view_sized(w: screen.width, h: screen.height) }
@@ -141,6 +188,9 @@ scene Pinboard {
     on key Ctrl+Shift+S { emit menu_save_as }
     on key Ctrl+q { quit }
     on key F11 { toggle fullscreen self }
+    on key comma while sel_is_video and not menu_open { emit vid_step(dir: -1) }
+    on key period while sel_is_video and not menu_open { emit vid_step(dir: 1) }
+    on key k while sel_is_video and not menu_open { emit vid_toggle_play }
     on key space { space_held = true }
     on keyup space { space_held = false }
     on blur { space_held = false; menu_open = false; menu_page = ctx; emit window_blur }
@@ -216,7 +266,7 @@ scene Pinboard {
             color: #14171cc8
             show: appearance != matte
         }
-        text "Paste with Ctrl+V or drop images here" {
+        text "Paste with Ctrl+V or drop images or videos here" {
             at: w / 2, h / 2 - 10
             anchor: center center
             size: 15
@@ -269,7 +319,7 @@ scene Pinboard {
             zone box hit {
                 from: sx, sy
                 size: sw, sh
-                cursor: if(canvas_locked, if(drag_mode == pan, grabbing, default), if(drag_mode == item and img.selected, grabbing, grab))
+                cursor: if(canvas_locked, if(drag_mode == pan, grabbing, if(img.is_video, pointer, default)), if(drag_mode == item and img.selected, grabbing, grab))
                 label: img.name
                 role: item
                 selected: img.selected
@@ -280,6 +330,9 @@ scene Pinboard {
             on release hit { emit pointer_release }
         }
     }
+
+    // 4b. Translucent liquid-glass video HUD pill & virtualized filmstrip.
+    include "scene/video_hud.plm"
 
     // 5. Modifier overlays above images so Space+drag, Ctrl+drag, Super+drag,
     //    and dropping onto existing images always work anywhere on the window.
@@ -469,7 +522,7 @@ scene Pinboard {
     let lp_w = 88
     let lp_h = 28
     let lp_x = w - 14 - lp_w
-    let lp_y = h - 14 - lp_h
+    let lp_y = h - 14 - lp_h - film_lift
     group {
         show: lock_k > 0.01
         opacity: lock_k
@@ -601,7 +654,7 @@ scene Pinboard {
     }
 
     row {
-        at: w - 14, h - 14 - (lp_h + 8) * lock_k
+        at: w - 14, h - 14 - film_lift - (lp_h + 8) * lock_k
         anchor: right bottom
         padding: 6
         corner: 999

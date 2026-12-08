@@ -1,0 +1,433 @@
+// Translucent liquid-glass floating video playback HUD pill & virtualized
+// frame-by-frame thumbnail filmstrip.
+//
+// Included inside pinboard.plm's clipped window group (between items and
+// modifier overlays).
+
+part VideoHud {
+    let sel_sx = pan_x + sel_x * zoom
+    let sel_sy = pan_y + sel_y * zoom
+    let sel_sw = sel_w * zoom
+    let sel_sh = sel_h * zoom
+    let sel_on_screen = sel_sx + sel_sw > 0 and sel_sx < w and sel_sy + sel_sh > 0 and sel_sy < h
+
+    // Filmstrip dock dimensions (full width along the bottom when expanded).
+    let film_margin = 10
+    let film_x = film_margin
+    let film_w = max(w - film_margin * 2, 200)
+    let film_h = 86
+    let film_y = h - film_h - 10
+
+    let vhud_show = sel_is_video and sel_on_screen and drag_mode == none and not menu_open
+    let film_show = vhud_show and frames_open
+
+    prop vhud_k = 0 ~quick
+    follow vhud_k = if(vhud_show, 1, 0)
+    prop film_k = 0 ~quick
+    follow film_k = if(film_show, 1, 0)
+
+    // Floating control pill geometry — lifts cleanly above the filmstrip when open.
+    let vhud_w = 344
+    let vhud_h = 38
+    let vhud_bottom_pad = 14 + (film_h + 12) * film_k
+    let vhud_x = clamp(sel_sx + sel_sw / 2 - vhud_w / 2, 12, max(12, w - vhud_w - 12))
+    let vhud_y = clamp(sel_sy + sel_sh + 10, strip_h + 8, max(strip_h + 8, h - vhud_h - vhud_bottom_pad))
+    let vhud_cy = vhud_y + vhud_h / 2
+
+    let scrub_x = vhud_x + 106
+    let scrub_w = 132
+    let scrub_fill = scrub_w * clamp(sel_progress, 0, 1)
+
+    let v_on_glass = if(appearance == liquid, 1, 0)
+
+    prop vspeed_h = 0 ~quick
+    prop vplay_h = 0 ~quick
+    prop vprev_h = 0 ~quick
+    prop vnext_h = 0 ~quick
+    prop vscrub_h = 0 ~quick
+    prop vframes_h = 0 ~quick
+    prop fsb_h = 0 ~quick
+
+    // =======================================================================
+    // 1. Floating translucent liquid-glass video control pill
+    // =======================================================================
+    group {
+        show: vhud_k > 0.01
+        opacity: vhud_k
+        move: 0, (1 - vhud_k) * 5
+
+        body {
+            color: glass_plate
+            glass: glass_amt
+            lens: if(appearance == matte, 1, 0)
+            frost: mix(72%, 88%, v_on_glass)
+            tint: mix(36%, 46%, v_on_glass)
+            smoke: mix(32%, 40%, v_on_glass)
+            refraction: 32%
+            dispersion: 10%
+            highlight: 48%
+            shine: vhud_x - 80, vhud_y - 120
+            border: 1, glass_rim
+            shadow: 0, 6, 16, 26%
+            box {
+                from: vhud_x, vhud_y
+                size: vhud_w, vhud_h
+                corner: 19
+            }
+        }
+
+        // Absorb stray clicks on pill chrome so they don't deselect the video.
+        zone box vid_hud_bg {
+            from: vhud_x, vhud_y
+            size: vhud_w, vhud_h
+            corner: 19
+            active: vhud_show
+            label: "Video controls"
+        }
+
+        // Playback speed cycle button (x0.25 / x0.5 / x1 / x2).
+        let speed_cx = vhud_x + 24
+        box {
+            at: speed_cx, vhud_cy
+            size: 34, 24
+            corner: 12
+            color: if(sel_speed_custom, mix(accent_veil, #9cc4ff38, vspeed_h), mix(#ffffff00, veil, vspeed_h))
+        }
+        text sel_speed_label {
+            at: speed_cx, vhud_cy
+            anchor: center center
+            size: 10
+            weight: 600
+            color: if(sel_speed_custom, accent, mix(ink_dim, ink, vspeed_h))
+            tight: true
+        }
+        zone box vid_speed_btn {
+            at: speed_cx, vhud_cy
+            size: 34, 26
+            corner: 12
+            cursor: pointer
+            active: vhud_show
+            label: "Playback speed"
+            role: button
+        }
+        on enter vid_speed_btn { vspeed_h: 1 }
+        on leave vid_speed_btn { vspeed_h: 0 }
+        on press vid_speed_btn { emit vid_cycle_speed }
+
+        // Play / Pause button.
+        let play_cx = vhud_x + 58
+        box {
+            at: play_cx, vhud_cy
+            size: 28, 28
+            corner: 14
+            color: mix(#ffffff12, #ffffff28, vplay_h)
+        }
+        figure pause_icon {
+            at: play_cx, vhud_cy
+            size: 13, 13
+            color: ink
+            show: sel_playing
+        }
+        figure play_icon {
+            at: play_cx + 1, vhud_cy
+            size: 13, 13
+            color: accent
+            show: not sel_playing
+        }
+        zone box vid_play_btn {
+            at: play_cx, vhud_cy
+            size: 28, 28
+            corner: 14
+            cursor: pointer
+            active: vhud_show
+            label: if(sel_playing, "Pause video", "Play video")
+            role: button
+        }
+        on enter vid_play_btn { vplay_h: 1 }
+        on leave vid_play_btn { vplay_h: 0 }
+        on press vid_play_btn { emit vid_toggle_play }
+
+        // Previous frame button.
+        let prev_cx = vhud_x + 86
+        box {
+            at: prev_cx, vhud_cy
+            size: 24, 26
+            corner: 12
+            color: veil
+            opacity: vprev_h
+        }
+        figure step_back_icon {
+            at: prev_cx, vhud_cy
+            size: 13, 13
+            color: mix(ink_dim, ink, vprev_h)
+        }
+        zone box vid_prev_btn {
+            at: prev_cx, vhud_cy
+            size: 24, 26
+            corner: 12
+            cursor: pointer
+            active: vhud_show
+            label: "Previous frame"
+            role: button
+        }
+        on enter vid_prev_btn { vprev_h: 1 }
+        on leave vid_prev_btn { vprev_h: 0 }
+        on press vid_prev_btn { emit vid_step(dir: -1) }
+
+        // Timeline scrubber rail, progress fill, and thumb.
+        box {
+            from: scrub_x, vhud_cy - 2
+            size: scrub_w, 4
+            corner: 2
+            color: #ffffff28
+        }
+        box {
+            from: scrub_x, vhud_cy - 2
+            size: max(4, scrub_fill), 4
+            corner: 2
+            color: accent
+        }
+        let thumb_d = if(vid_scrubbing or vscrub_h > 0.5, 12, 10)
+        box {
+            at: scrub_x + scrub_fill, vhud_cy
+            size: thumb_d, thumb_d
+            corner: 99
+            color: ink
+        }
+        box {
+            at: scrub_x + scrub_fill, vhud_cy
+            size: thumb_d, thumb_d
+            corner: 99
+            stroke: 1.5
+            color: #14171cc0
+        }
+        zone box vid_scrub {
+            from: scrub_x - 6, vhud_y + 4
+            size: scrub_w + 12, vhud_h - 8
+            cursor: pointer
+            active: vhud_show
+            label: "Scrub video"
+        }
+        on enter vid_scrub { vscrub_h: 1 }
+        on leave vid_scrub { vscrub_h: 0 }
+        on press vid_scrub { emit vid_scrub_start(ratio: clamp((pointer.x - scrub_x) / scrub_w, 0, 1)) }
+        on drag vid_scrub { emit vid_scrub_move(ratio: clamp((pointer.x - scrub_x) / scrub_w, 0, 1)) }
+        on release vid_scrub { emit vid_scrub_end }
+
+        // Next frame button.
+        let next_cx = vhud_x + 258
+        box {
+            at: next_cx, vhud_cy
+            size: 24, 26
+            corner: 12
+            color: veil
+            opacity: vnext_h
+        }
+        figure step_fwd_icon {
+            at: next_cx, vhud_cy
+            size: 13, 13
+            color: mix(ink_dim, ink, vnext_h)
+        }
+        zone box vid_next_btn {
+            at: next_cx, vhud_cy
+            size: 24, 26
+            corner: 12
+            cursor: pointer
+            active: vhud_show
+            label: "Next frame"
+            role: button
+        }
+        on enter vid_next_btn { vnext_h: 1 }
+        on leave vid_next_btn { vnext_h: 0 }
+        on press vid_next_btn { emit vid_step(dir: 1) }
+
+        // Compact elapsed timecode.
+        text sel_time_label {
+            at: vhud_x + 300, vhud_cy
+            anchor: right center
+            size: 10
+            weight: 500
+            color: ink_dim
+            tight: true
+        }
+
+        // Subtle separator before the Show frames toggle.
+        box {
+            from: vhud_x + 307, vhud_cy - 8
+            size: 1, 16
+            color: glass_sep
+        }
+
+        // Show frames toggle button (Lucide gallery-horizontal-end).
+        let frames_cx = vhud_x + 325
+        box {
+            at: frames_cx, vhud_cy
+            size: 28, 28
+            corner: 14
+            color: if(frames_open, mix(accent_veil, #9cc4ff38, vframes_h), mix(#ffffff00, veil, vframes_h))
+        }
+        figure frames_icon {
+            at: frames_cx, vhud_cy
+            size: 14, 14
+            color: if(frames_open, accent, mix(ink_dim, ink, vframes_h))
+        }
+        zone box vid_frames_btn {
+            at: frames_cx, vhud_cy
+            size: 28, 28
+            corner: 14
+            cursor: pointer
+            active: vhud_show
+            label: if(frames_open, "Hide frames", "Show frames")
+            role: button
+        }
+        on enter vid_frames_btn { vframes_h: 1 }
+        on leave vid_frames_btn { vframes_h: 0 }
+        on press vid_frames_btn { emit vid_toggle_frames }
+    }
+
+    // =======================================================================
+    // 2. Virtualized translucent liquid-glass frame-by-frame filmstrip dock
+    // =======================================================================
+    let card_w = 92
+    let card_h = 54
+    let card_y = film_y + 8
+    let sb_x = film_x + 12
+    let sb_w = max(film_w - 24, 40)
+    let sb_y = film_y + film_h - 12
+    let sb_thumb_w = clamp(sb_w * clamp(film_thumb_frac, 0.06, 1), 36, sb_w)
+    let sb_thumb_x = sb_x + (sb_w - sb_thumb_w) * clamp(film_scroll_norm, 0, 1)
+
+    group {
+        show: film_k > 0.01
+        opacity: film_k
+        move: 0, (1 - film_k) * 12
+
+        body {
+            color: glass_plate
+            glass: glass_amt
+            lens: if(appearance == matte, 1, 0)
+            frost: mix(74%, 90%, v_on_glass)
+            tint: mix(34%, 44%, v_on_glass)
+            smoke: mix(30%, 38%, v_on_glass)
+            refraction: 26%
+            dispersion: 8%
+            highlight: 44%
+            shine: film_x - 60, film_y - 100
+            border: 1, glass_rim
+            shadow: 0, 2, 8, 22%
+            box {
+                from: film_x, film_y
+                size: film_w, film_h
+                corner: 14
+            }
+        }
+
+        // Scrollable backdrop inside the filmstrip card.
+        zone box film_bg {
+            from: film_x, film_y
+            size: film_w, film_h
+            corner: 14
+            active: film_show
+            label: "Frame timeline"
+        }
+        on scroll film_bg { emit film_scroll(wy: wheel.y, wx: wheel.x) }
+
+        // Clipped viewport for the virtualized thumbnail cards.
+        group {
+            clip box {
+                from: film_x + 8, film_y + 6
+                size: max(film_w - 16, 20), card_h + 6
+                corner: 8
+            }
+
+            for th in filmstrip {
+                let cx = film_x + 10 + th.x
+                let visible = cx + card_w > film_x and cx < film_x + film_w
+                group {
+                    show: visible
+
+                    // Placeholder & clipped thumbnail image.
+                    box {
+                        from: cx, card_y
+                        size: card_w, card_h
+                        corner: 6
+                        color: #0e1015cc
+                    }
+                    group {
+                        show: th.ready
+                        clip box { from: cx, card_y; size: card_w, card_h; corner: 6 }
+                        image th.pic {
+                            at: cx, card_y
+                            size: card_w, card_h
+                            fit: cover
+                        }
+                    }
+
+                    // Bottom-right frame number badge.
+                    box {
+                        from: cx + card_w - 30, card_y + card_h - 16
+                        size: 27, 13
+                        corner: 4
+                        color: if(th.active, accent, #0c0e13cc)
+                    }
+                    text th.label {
+                        at: cx + card_w - 16.5, card_y + card_h - 9.5
+                        anchor: center center
+                        size: 9
+                        weight: 600
+                        color: if(th.active, #101318, ink)
+                        tight: true
+                    }
+
+                    // Crisp outline (accent blue on the active frame).
+                    box {
+                        from: cx + 0.5, card_y + 0.5
+                        size: card_w - 1, card_h - 1
+                        corner: 6
+                        stroke: if(th.active, 2, 1)
+                        color: if(th.active, accent, #ffffff1c)
+                    }
+
+                    zone box thumb_hit {
+                        from: cx, card_y
+                        size: card_w, card_h
+                        corner: 6
+                        cursor: pointer
+                        active: film_show and visible
+                        label: "Frame"
+                        role: button
+                    }
+                    on press thumb_hit { emit film_pick(frame: th.frame) }
+                }
+            }
+        }
+
+        // Sleek horizontal scrollbar along the bottom of the filmstrip.
+        group {
+            show: film_can_scroll
+            box {
+                from: sb_x, sb_y
+                size: sb_w, 5
+                corner: 2.5
+                color: #ffffff18
+            }
+            box {
+                from: sb_thumb_x, sb_y
+                size: sb_thumb_w, 5
+                corner: 2.5
+                color: mix(#ffffff4a, #ffffff88, fsb_h)
+            }
+            zone box film_sb {
+                from: sb_x, sb_y - 6
+                size: sb_w, 16
+                cursor: pointer
+                active: film_show and film_can_scroll
+                label: "Scroll frames"
+            }
+            on enter film_sb { fsb_h: 1 }
+            on leave film_sb { fsb_h: 0 }
+            on press film_sb { emit film_bar_drag(ratio: clamp((pointer.x - sb_x) / sb_w, 0, 1)) }
+            on drag film_sb { emit film_bar_drag(ratio: clamp((pointer.x - sb_x) / sb_w, 0, 1)) }
+        }
+    }
+}

@@ -4,6 +4,7 @@
 -- ~/.local/share/pinboard/autosave/ (board.json + images/).
 
 local HELPER = "scripts/board.py"
+local VIDEO_FEEDER = "scripts/video_feed.py"
 local NEW_WINDOW_SCRIPT = "scripts/new-window.sh"
 local MAX_ITEMS = 128
 local MIN_ZOOM = 0.05
@@ -14,16 +15,42 @@ local CASCADE_WORLD = 28
 local MENU_W = 196
 local MENU_H = 123
 local MENU_MARGIN = 10
+local VIDEO_MAX_H = 1080
+local SCRUB_THROTTLE_S = 0.07
+local SPEED_STEPS = { 1.0, 0.5, 0.25, 2.0 }
+local FILM_CARD_W = 92
+local FILM_GAP = 6
+local FILM_STEP = FILM_CARD_W + FILM_GAP
+local FILM_MAX_SLOTS = 32
+local THUMB_CHUNK = 32
+local FILM_DRAG_DEBOUNCE_MS = 90
 
 type BoardItem = {
 	id: string,
 	file: string, -- relative path inside board folder: "images/<id>.<ext>"
-	abs: string, -- resolved absolute path for Pleamar's image loader
+	abs: string, -- resolved absolute path for Pleamar's image loader / ffmpeg
 	name: string,
 	x: number,
 	y: number,
 	w: number,
 	h: number,
+	is_video: boolean?,
+	duration: number?,
+	fps: number?,
+	speed: number?,
+	playing: boolean?,
+	pos: number?,
+	started_at: number?,
+	stream_name: string?,
+	pending_stream: string?,
+	stream_seq: number?,
+}
+
+type ScrubState = {
+	item_id: string,
+	was_playing: boolean,
+	moved: boolean,
+	last_seek_at: number,
 }
 
 type DragState = {
@@ -79,8 +106,18 @@ local global_show_grid = true
 local board_appearance_override: AppearanceMode? = nil
 local board_grid_override: boolean? = nil
 local drag: DragState? = nil
+local scrub: ScrubState? = nil
 local id_seq = 0
+local board_gen = 0
 local board_loaded = false
+local vid_ticker: any = nil
+local frames_open = false
+local film_item_id: string? = nil
+local film_scroll_px = 0
+local film_last_active_frame = -1
+local film_drag_token = 0
+local film_thumbs: { [string]: { [number]: string } } = {}
+local film_inflight: { [string]: boolean } = {}
 
 ---------------------------------------------------------------------------
 -- Helpers
@@ -117,6 +154,80 @@ end
 
 local function format_zoom(z: number): string
 	return string.format("%d%%", math.floor(z * 100 + 0.5))
+end
+
+local function format_timecode(sec: number): string
+	local s = math.max(0, math.floor(sec + 0.0001))
+	local mins = math.floor(s / 60)
+	local rem = s % 60
+	return string.format("%d:%02d", mins, rem)
+end
+
+local function format_speed(spd: number): string
+	if math.abs(spd - 1.0) < 0.01 then
+		return "x1"
+	elseif math.abs(spd - 2.0) < 0.01 then
+		return "x2"
+	elseif math.abs(spd - 0.5) < 0.01 then
+		return "x0.5"
+	end
+	return "x0.25"
+end
+
+local function sanitize_speed(spd: number?): number
+	local v = spd or 1.0
+	for _, s in SPEED_STEPS do
+		if math.abs(v - s) < 0.02 then
+			return s
+		end
+	end
+	return 1.0
+end
+
+local function video_total_frames(it: BoardItem): number
+	local dur = it.duration or 0
+	local fps = it.fps or 30
+	if dur <= 0 then
+		return 1
+	end
+	return math.max(1, math.floor(dur * fps + 0.5))
+end
+
+local function pos_to_frame(it: BoardItem, pos: number): number
+	local fps = it.fps or 30
+	local total = video_total_frames(it)
+	return clamp(math.floor(pos * fps + 0.0001), 0, total - 1)
+end
+
+local function make_stream_name(id: string, seq: number): string
+	local safe = string.gsub(id, "[^%w_%-]", "_")
+	return string.format("v%d_%s_%d", board_gen, safe, seq)
+end
+
+local function max_video_pos(it: BoardItem): number
+	local dur = it.duration or 0
+	if dur <= 0 then
+		return 0
+	end
+	local fps = it.fps or 30
+	return math.max(0, dur - 0.5 / fps)
+end
+
+local function current_video_pos(it: BoardItem): number
+	local dur = it.duration or 0
+	local base = it.pos or 0
+	if it.playing and it.started_at then
+		local spd = it.speed or 1.0
+		local elapsed = math.max(0, os.clock() - it.started_at) * spd
+		if dur > 0 then
+			return (base + elapsed) % dur
+		end
+		return base + elapsed
+	end
+	if dur > 0 then
+		return clamp(base, 0, dur)
+	end
+	return math.max(0, base)
 end
 
 local function screen_to_world(sx: number, sy: number): (number, number)
@@ -163,21 +274,382 @@ local function publish_camera()
 	text.zoom_label = format_zoom(camera.zoom)
 end
 
-local function publish_items()
+---------------------------------------------------------------------------
+-- Video playback streams & floating HUD sync
+---------------------------------------------------------------------------
+
+local function stop_vid_ticker()
+	if vid_ticker ~= nil then
+		cancel(vid_ticker)
+		vid_ticker = nil
+	end
+end
+
+-- Forward-declared so video HUD & ticker can refresh the filmstrip cleanly.
+local publish_filmstrip: (fetch_chunks: boolean?) -> ()
+
+local function film_viewport_w(): number
+	return math.max(view_w - 40, 160)
+end
+
+local function film_max_scroll(it: BoardItem): number
+	local total = video_total_frames(it)
+	local total_w = total * FILM_STEP - FILM_GAP
+	return math.max(0, total_w - film_viewport_w())
+end
+
+local function center_filmstrip_on(it: BoardItem, frame_idx: number)
+	local vp_w = film_viewport_w()
+	local target = frame_idx * FILM_STEP + FILM_CARD_W / 2 - vp_w / 2
+	film_scroll_px = clamp(target, 0, film_max_scroll(it))
+end
+
+local function keep_frame_in_view(it: BoardItem, frame_idx: number)
+	local vp_w = film_viewport_w()
+	local left = frame_idx * FILM_STEP
+	local right = left + FILM_CARD_W
+	if left < film_scroll_px then
+		film_scroll_px = clamp(left, 0, film_max_scroll(it))
+	elseif right > film_scroll_px + vp_w then
+		film_scroll_px = clamp(right - vp_w, 0, film_max_scroll(it))
+	end
+end
+
+local function request_thumb_chunk(it: BoardItem, chunk_start: number)
+	local total = video_total_frames(it)
+	if chunk_start >= total then
+		return
+	end
+	local abs_path = it.abs
+	local cache = film_thumbs[abs_path]
+	if not cache then
+		cache = {}
+		film_thumbs[abs_path] = cache
+	end
+	local chunk_end = math.min(total - 1, chunk_start + THUMB_CHUNK - 1)
+	local any_missing = false
+	for f = chunk_start, chunk_end do
+		if cache[f] == nil then
+			any_missing = true
+			break
+		end
+	end
+	if not any_missing then
+		return
+	end
+	local inflight_key = abs_path .. ":" .. tostring(chunk_start)
+	if film_inflight[inflight_key] then
+		return
+	end
+	film_inflight[inflight_key] = true
+
+	local fps = it.fps or 30
+	run(
+		"python3",
+		{
+			VIDEO_FEEDER,
+			"thumbs",
+			abs_path,
+			tostring(chunk_start),
+			tostring(THUMB_CHUNK),
+			string.format("%.4f", fps),
+			tostring(total),
+		},
+		function(out, code)
+			film_inflight[inflight_key] = nil
+			if code ~= 0 or not out or out == "" then
+				return
+			end
+			local ok, res = pcall(json.decode, out)
+			if not ok or type(res) ~= "table" or res.ok ~= true or type(res.files) ~= "table" then
+				return
+			end
+			local c = film_thumbs[abs_path]
+			if not c then
+				c = {}
+				film_thumbs[abs_path] = c
+			end
+			local added = false
+			for k, path in res.files do
+				local fn = tonumber(k)
+				if fn ~= nil and type(path) == "string" and path ~= "" then
+					c[fn] = path
+					added = true
+				end
+			end
+			if added and frames_open then
+				local idx = find_item_index(selected_id)
+				local cur = if idx then items[idx] else nil
+				if cur and cur.abs == abs_path then
+					publish_filmstrip(false)
+				end
+			end
+		end
+	)
+end
+
+publish_filmstrip = function(fetch_chunks: boolean?)
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not frames_open or not it or not it.is_video then
+		fact.frames_open = false
+		fact.film_can_scroll = false
+		fact.film_scroll_norm = 0
+		fact.film_thumb_frac = 1
+		film_item_id = nil
+		film_last_active_frame = -1
+		model.filmstrip = {}
+		return
+	end
+
+	local pos = current_video_pos(it)
+	local cur_frame = pos_to_frame(it, pos)
+	if film_item_id ~= it.id then
+		film_item_id = it.id
+		center_filmstrip_on(it, cur_frame)
+	end
+
+	local total = video_total_frames(it)
+	local vp_w = film_viewport_w()
+	local total_w = total * FILM_STEP - FILM_GAP
+	local max_s = math.max(0, total_w - vp_w)
+	film_scroll_px = clamp(film_scroll_px, 0, max_s)
+
+	fact.frames_open = true
+	fact.film_can_scroll = (max_s > 0.5)
+	fact.film_thumb_frac = if total_w > 0 then clamp(vp_w / total_w, 0.06, 1) else 1
+	fact.film_scroll_norm = if max_s > 0 then clamp(film_scroll_px / max_s, 0, 1) else 0
+
+	local first_frame = math.max(0, math.floor(film_scroll_px / FILM_STEP))
+	local vis_count = math.min(FILM_MAX_SLOTS, math.ceil(vp_w / FILM_STEP) + 2)
+	local last_frame = math.min(total - 1, first_frame + vis_count - 1)
+	local cache = film_thumbs[it.abs] or {}
+
+	local rows = {}
+	for f = first_frame, last_frame do
+		local thumb_path = cache[f]
+		table.insert(rows, {
+			key = string.format("%s_%d", it.id, f),
+			frame = f,
+			label = tostring(f + 1),
+			x = f * FILM_STEP - film_scroll_px,
+			pic = thumb_path or "",
+			ready = (thumb_path ~= nil),
+			active = (f == cur_frame),
+		})
+	end
+	film_last_active_frame = cur_frame
+	model.filmstrip = rows
+
+	if fetch_chunks ~= false then
+		local c0 = math.floor(first_frame / THUMB_CHUNK) * THUMB_CHUNK
+		local c1 = math.floor(last_frame / THUMB_CHUNK) * THUMB_CHUNK
+		local c = c0
+		while c <= c1 do
+			request_thumb_chunk(it, c)
+			c += THUMB_CHUNK
+		end
+	end
+end
+
+local function sync_video_hud()
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		fact.sel_is_video = false
+		fact.sel_playing = false
+		fact.sel_speed_custom = false
+		fact.vid_scrubbing = false
+		if frames_open then
+			frames_open = false
+			publish_filmstrip(false)
+		end
+		stop_vid_ticker()
+		return
+	end
+
+	local pos = current_video_pos(it)
+	local dur = it.duration or 0
+	local spd = it.speed or 1.0
+	fact.sel_is_video = true
+	fact.sel_playing = (it.playing == true)
+	fact.sel_speed_custom = (math.abs(spd - 1.0) > 0.01)
+	fact.sel_x = it.x
+	fact.sel_y = it.y
+	fact.sel_w = it.w
+	fact.sel_h = it.h
+	fact.sel_progress = if dur > 0 then clamp(pos / dur, 0, 1) else 0
+	text.sel_time_label = format_timecode(pos)
+	text.sel_speed_label = format_speed(spd)
+
+	if frames_open then
+		publish_filmstrip(true)
+	end
+
+	if it.playing and scrub == nil then
+		if vid_ticker == nil then
+			vid_ticker = every(50, function()
+				local cur_idx = find_item_index(selected_id)
+				local cur_it = if cur_idx then items[cur_idx] else nil
+				if not cur_it or not cur_it.is_video or not cur_it.playing or scrub ~= nil then
+					stop_vid_ticker()
+					return
+				end
+				local p = current_video_pos(cur_it)
+				local d = cur_it.duration or 0
+				fact.sel_progress = if d > 0 then clamp(p / d, 0, 1) else 0
+				text.sel_time_label = format_timecode(p)
+				if frames_open then
+					local cf = pos_to_frame(cur_it, p)
+					if cf ~= film_last_active_frame then
+						publish_filmstrip(false)
+					end
+				end
+			end)
+		end
+	else
+		stop_vid_ticker()
+	end
+end
+
+local function close_video_stream(it: BoardItem)
+	if it.pending_stream then
+		pcall(stream.close, it.pending_stream)
+		it.pending_stream = nil
+	end
+	if it.stream_name then
+		pcall(stream.close, it.stream_name)
+		it.stream_name = nil
+	end
+end
+
+local function close_all_video_streams()
+	for _, it in items do
+		if it.is_video then
+			close_video_stream(it)
+		end
+	end
+end
+
+-- Forward-declared so stream swap callbacks can republish without flicker.
+local publish_items: () -> ()
+
+local function open_video_stream(it: BoardItem, spawn_args: { string })
+	if not it.is_video then
+		return
+	end
+	local seq = (it.stream_seq or 0) + 1
+	it.stream_seq = seq
+	local next_name = make_stream_name(it.id, seq)
+
+	-- First load: bind immediately so the scene paints frames as soon as they arrive.
+	if not it.stream_name then
+		it.stream_name = next_name
+		it.pending_stream = nil
+		stream.open(next_name, { spawn = spawn_args })
+		return
+	end
+
+	-- Subsequent transitions (pause, play, scrub, step): double-buffer in a fresh
+	-- stream slot and swap only once the new frame has arrived -> zero black flash.
+	if it.pending_stream then
+		pcall(stream.close, it.pending_stream)
+		it.pending_stream = nil
+	end
+	it.pending_stream = next_name
+	local target_id = it.id
+
+	on("stream:" .. next_name, function(e)
+		local idx = find_item_index(target_id)
+		local cur = if idx then items[idx] else nil
+		if not cur or cur.pending_stream ~= next_name then
+			return
+		end
+		local state = if type(e) == "table" then e.state else nil
+		local frames = if type(e) == "table" then (tonumber(e.frames) or 0) else 0
+		if state == "live" or (state == "ended" and frames > 0) then
+			local old_name = cur.stream_name
+			cur.stream_name = next_name
+			cur.pending_stream = nil
+			publish_items()
+			if old_name and old_name ~= next_name then
+				pcall(stream.close, old_name)
+			end
+		elseif state == "error" or (state == "ended" and frames == 0) then
+			cur.pending_stream = nil
+			pcall(stream.close, next_name)
+		end
+	end)
+
+	stream.open(next_name, { spawn = spawn_args })
+end
+
+local function start_video_play(it: BoardItem, from_pos: number)
+	if not it.is_video then
+		return
+	end
+	local dur = it.duration or 0
+	local start_pos = if dur > 0 then (from_pos % dur) else math.max(0, from_pos)
+	local spd = it.speed or 1.0
+	it.playing = true
+	it.pos = start_pos
+	it.started_at = os.clock()
+	open_video_stream(it, {
+		"python3",
+		VIDEO_FEEDER,
+		"play",
+		it.abs,
+		string.format("%.6f", start_pos),
+		tostring(VIDEO_MAX_H),
+		string.format("%g", spd),
+	})
+end
+
+local function show_video_still(it: BoardItem, at_pos: number)
+	if not it.is_video then
+		return
+	end
+	local dur = it.duration or 0
+	local pos = if dur > 0 then clamp(at_pos, 0, max_video_pos(it)) else math.max(0, at_pos)
+	it.playing = false
+	it.pos = pos
+	it.started_at = nil
+	open_video_stream(it, {
+		"python3",
+		VIDEO_FEEDER,
+		"still",
+		it.abs,
+		string.format("%.6f", pos),
+		tostring(VIDEO_MAX_H),
+	})
+end
+
+publish_items = function()
 	local rows = {}
 	for _, it in items do
+		local pic_src = it.abs
+		if it.is_video then
+			if not it.stream_name then
+				local seq = (it.stream_seq or 0) + 1
+				it.stream_seq = seq
+				it.stream_name = make_stream_name(it.id, seq)
+			end
+			pic_src = "stream:" .. (it.stream_name :: string)
+		end
 		table.insert(rows, {
 			key = it.id,
 			name = it.name,
-			pic = it.abs,
+			pic = pic_src,
 			x = it.x,
 			y = it.y,
 			w = it.w,
 			h = it.h,
 			selected = (selected_id == it.id),
+			is_video = (it.is_video == true),
 		})
 	end
 	model.items = rows
+	sync_video_hud()
 end
 
 local function set_drag_mode(mode: "none" | "pan" | "item" | "zooming")
@@ -233,7 +705,7 @@ local save_token = 0
 local function serialize_board(): string
 	local serialized_items = {}
 	for _, it in items do
-		table.insert(serialized_items, {
+		local entry: { [string]: any } = {
 			id = it.id,
 			file = it.file,
 			name = it.name,
@@ -241,7 +713,18 @@ local function serialize_board(): string
 			y = it.y,
 			w = it.w,
 			h = it.h,
-		})
+		}
+		if it.is_video then
+			entry.is_video = true
+			entry.duration = it.duration or 0
+			entry.fps = it.fps or 30
+			entry.playing = (it.playing == true)
+			entry.pos = current_video_pos(it)
+			if it.speed and math.abs(it.speed - 1.0) > 0.01 then
+				entry.speed = it.speed
+			end
+		end
+		table.insert(serialized_items, entry)
 	end
 	local payload: { [string]: any } = {
 		version = 1,
@@ -308,8 +791,18 @@ local function schedule_save(content_changed: boolean?)
 end
 
 local function apply_board_state(board: any)
+	close_all_video_streams()
+	board_gen += 1
 	selected_id = nil
 	drag = nil
+	scrub = nil
+	frames_open = false
+	film_item_id = nil
+	film_scroll_px = 0
+	fact.frames_open = false
+	fact.vid_scrubbing = false
+	model.filmstrip = {}
+	stop_vid_ticker()
 	set_drag_mode("none")
 	canvas_locked = false
 	board_appearance_override = nil
@@ -354,7 +847,8 @@ local function apply_board_state(board: any)
 					local w = tonumber(raw.w) or 0
 					local h = tonumber(raw.h) or 0
 					if w > 0 and h > 0 then
-						table.insert(loaded, {
+						local is_vid = (raw.is_video == true)
+						local item: BoardItem = {
 							id = raw.id,
 							file = raw.file,
 							abs = raw.abs,
@@ -363,7 +857,16 @@ local function apply_board_state(board: any)
 							y = tonumber(raw.y) or 0,
 							w = w,
 							h = h,
-						})
+						}
+						if is_vid then
+							item.is_video = true
+							item.duration = tonumber(raw.duration) or 0
+							item.fps = tonumber(raw.fps) or 30
+							item.speed = sanitize_speed(tonumber(raw.speed))
+							item.playing = if type(raw.playing) == "boolean" then raw.playing else true
+							item.pos = tonumber(raw.pos) or 0
+						end
+						table.insert(loaded, item)
 					end
 				end
 			end
@@ -374,6 +877,15 @@ local function apply_board_state(board: any)
 	fact.canvas_locked = canvas_locked
 	publish_appearance()
 	publish_camera()
+	for _, it in items do
+		if it.is_video then
+			if it.playing then
+				start_video_play(it, 0)
+			else
+				show_video_still(it, it.pos or 0)
+			end
+		end
+	end
 	publish_items()
 	update_doc_title()
 end
@@ -578,8 +1090,13 @@ end
 
 local function add_item(item: BoardItem, announce: string?)
 	if #items >= MAX_ITEMS then
-		show_hud("Board is full (" .. MAX_ITEMS .. " images)")
+		show_hud("Board is full (" .. MAX_ITEMS .. " items)")
 		return
+	end
+	if item.is_video then
+		item.playing = true
+		item.pos = 0
+		start_video_play(item, 0)
 	end
 	table.insert(items, item)
 	selected_id = item.id
@@ -597,6 +1114,7 @@ local function import_paths(paths: { string }, anchor_sx: number, anchor_sy: num
 	local base_wx, base_wy = screen_to_world(anchor_sx, anchor_sy)
 	local pending = #paths
 	local added = 0
+	local added_videos = 0
 
 	for idx, raw_path in paths do
 		local id = next_id()
@@ -610,7 +1128,11 @@ local function import_paths(paths: { string }, anchor_sx: number, anchor_sy: num
 					local h = tonumber(res.h) or 0
 					if w > 0 and h > 0 then
 						added += 1
-						add_item({
+						local is_vid = (res.is_video == true)
+						if is_vid then
+							added_videos += 1
+						end
+						local new_item: BoardItem = {
 							id = id,
 							file = res.rel,
 							abs = res.abs,
@@ -619,17 +1141,29 @@ local function import_paths(paths: { string }, anchor_sx: number, anchor_sy: num
 							y = base_wy - h / 2 + offset,
 							w = w,
 							h = h,
-						}, nil)
+						}
+						if is_vid then
+							new_item.is_video = true
+							new_item.duration = tonumber(res.duration) or 0
+							new_item.fps = tonumber(res.fps) or 30
+						end
+						add_item(new_item, nil)
 					end
 				end
 			end
 			if pending == 0 then
 				if added == 1 then
-					show_hud("Added image")
+					show_hud(if added_videos == 1 then "Added video" else "Added image")
 				elseif added > 1 then
-					show_hud("Added " .. added .. " images")
+					if added_videos == added then
+						show_hud("Added " .. added .. " videos")
+					elseif added_videos == 0 then
+						show_hud("Added " .. added .. " images")
+					else
+						show_hud("Added " .. added .. " items")
+					end
 				else
-					show_hud("No supported image found")
+					show_hud("No supported media found")
 				end
 			end
 		end)
@@ -736,13 +1270,18 @@ local function paste_from_clipboard(w: number, h: number)
 			local ok_j, res = pcall(json.decode, out)
 			if ok_j and type(res) == "table" and res.ok == true and type(res.items) == "table" then
 				local added = 0
+				local added_videos = 0
 				for idx, raw in res.items do
 					local iw = tonumber(raw.w) or 0
 					local ih = tonumber(raw.h) or 0
 					if iw > 0 and ih > 0 and type(raw.rel) == "string" and type(raw.abs) == "string" then
 						local offset = (idx - 1) * CASCADE_WORLD
 						added += 1
-						add_item({
+						local is_vid = (raw.is_video == true)
+						if is_vid then
+							added_videos += 1
+						end
+						local pasted: BoardItem = {
 							id = if type(raw.id) == "string" then raw.id else next_id(),
 							file = raw.rel,
 							abs = raw.abs,
@@ -751,14 +1290,26 @@ local function paste_from_clipboard(w: number, h: number)
 							y = base_wy - ih / 2 + offset,
 							w = iw,
 							h = ih,
-						}, nil)
+						}
+						if is_vid then
+							pasted.is_video = true
+							pasted.duration = tonumber(raw.duration) or 0
+							pasted.fps = tonumber(raw.fps) or 30
+						end
+						add_item(pasted, nil)
 					end
 				end
 				if added == 1 then
-					show_hud("Pasted image")
+					show_hud(if added_videos == 1 then "Pasted video" else "Pasted image")
 					return
 				elseif added > 1 then
-					show_hud("Pasted " .. added .. " images")
+					if added_videos == added then
+						show_hud("Pasted " .. added .. " videos")
+					elseif added_videos == 0 then
+						show_hud("Pasted " .. added .. " images")
+					else
+						show_hud("Pasted " .. added .. " items")
+					end
 					return
 				end
 			elseif ok_j and type(res) == "table" and res.reason and res.reason ~= "no_wl_paste" then
@@ -780,6 +1331,13 @@ local function delete_selected()
 	end
 	local removed = table.remove(items, idx)
 	selected_id = nil
+	if removed and removed.is_video then
+		close_video_stream(removed)
+		if scrub and scrub.item_id == removed.id then
+			scrub = nil
+			fact.vid_scrubbing = false
+		end
+	end
 	if drag and drag.mode == "item" and removed and drag.item_id == removed.id then
 		drag = nil
 		set_drag_mode("none")
@@ -860,16 +1418,33 @@ on("item_press", function(p)
 		start_zoom_drag(px, py)
 		return
 	end
-	if canvas_locked then
-		start_pan(px, py)
-		return
-	end
 	if not idx0 then
+		if canvas_locked then
+			start_pan(px, py)
+		end
 		return
 	end
 	local idx = idx0 + 1
 	local it = items[idx]
 	if not it then
+		return
+	end
+
+	if canvas_locked then
+		-- While locked, clicking a video still selects it so its playback HUD
+		-- appears, without moving, reordering, or allowing edits.
+		if it.is_video then
+			if selected_id ~= it.id then
+				selected_id = it.id
+				publish_items()
+			end
+		else
+			if selected_id ~= nil then
+				selected_id = nil
+				publish_items()
+			end
+			start_pan(px, py)
+		end
 		return
 	end
 
@@ -935,7 +1510,28 @@ on("pointer_drag", function(p)
 	end
 end)
 
+local function finish_scrub()
+	local sc = scrub
+	if not sc then
+		return
+	end
+	scrub = nil
+	fact.vid_scrubbing = false
+	local idx = find_item_index(sc.item_id)
+	local it = if idx then items[idx] else nil
+	if it and it.is_video then
+		if sc.was_playing then
+			start_video_play(it, it.pos or 0)
+		elseif sc.moved then
+			show_video_still(it, it.pos or 0)
+		end
+		sync_video_hud()
+		schedule_save()
+	end
+end
+
 local function end_drag()
+	finish_scrub()
 	local d = drag
 	drag = nil
 	set_drag_mode("none")
@@ -947,11 +1543,227 @@ end
 on("pointer_release", end_drag)
 on("window_blur", end_drag)
 
+---------------------------------------------------------------------------
+-- Video HUD controls (play/pause, frame stepping, timeline scrubbing)
+---------------------------------------------------------------------------
+
+on("vid_toggle_play", function()
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	if it.playing then
+		local pos = current_video_pos(it)
+		show_video_still(it, pos)
+	else
+		start_video_play(it, it.pos or 0)
+	end
+	sync_video_hud()
+	write_board_now()
+end)
+
+on("vid_cycle_speed", function()
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	local cur_pos = current_video_pos(it)
+	local cur_spd = it.speed or 1.0
+	local next_spd = SPEED_STEPS[1]
+	for i, s in SPEED_STEPS do
+		if math.abs(cur_spd - s) < 0.02 then
+			next_spd = SPEED_STEPS[(i % #SPEED_STEPS) + 1]
+			break
+		end
+	end
+	it.speed = next_spd
+	if it.playing then
+		start_video_play(it, cur_pos)
+	end
+	sync_video_hud()
+	schedule_save()
+end)
+
+on("vid_step", function(p)
+	local dir = tonumber(arg(p, "dir", 1)) or 0
+	if dir == 0 then
+		return
+	end
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	local fps = it.fps or 30
+	local dur = it.duration or 0
+	local step = 1.0 / fps
+	local cur = current_video_pos(it)
+	local target = cur + dir * step
+	if dur > 0 then
+		if target < 0 then
+			target = math.max(0, dur - step)
+		elseif target >= dur - 0.25 * step then
+			target = 0
+		end
+	else
+		target = math.max(0, target)
+	end
+	show_video_still(it, target)
+	if frames_open then
+		keep_frame_in_view(it, pos_to_frame(it, target))
+	end
+	sync_video_hud()
+	schedule_save()
+end)
+
+on("vid_toggle_frames", function()
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		frames_open = false
+		publish_filmstrip(false)
+		return
+	end
+	frames_open = not frames_open
+	if frames_open then
+		film_item_id = it.id
+		center_filmstrip_on(it, pos_to_frame(it, current_video_pos(it)))
+		publish_filmstrip(true)
+	else
+		publish_filmstrip(false)
+	end
+end)
+
+on("film_pick", function(p)
+	local frame_idx = tonumber(arg(p, "frame", 1))
+	if frame_idx == nil then
+		return
+	end
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	local fps = it.fps or 30
+	local total = video_total_frames(it)
+	local f = clamp(math.floor(frame_idx + 0.5), 0, total - 1)
+	local target = clamp(f / fps, 0, max_video_pos(it))
+	show_video_still(it, target)
+	sync_video_hud()
+	schedule_save()
+end)
+
+on("film_scroll", function(p)
+	if not frames_open then
+		return
+	end
+	local wy = tonumber(arg(p, "wy", 1)) or 0
+	local wx = tonumber(arg(p, "wx", 2)) or 0
+	local delta = if math.abs(wx) > 0.001 then -wx else -wy
+	if math.abs(delta) < 0.001 then
+		return
+	end
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	film_scroll_px = clamp(film_scroll_px + delta * FILM_STEP * 1.4, 0, film_max_scroll(it))
+	publish_filmstrip(true)
+end)
+
+on("film_bar_drag", function(p)
+	if not frames_open then
+		return
+	end
+	local ratio = clamp(tonumber(arg(p, "ratio", 1)) or 0, 0, 1)
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	film_scroll_px = ratio * film_max_scroll(it)
+	publish_filmstrip(false)
+	-- Debounce thumbnail extraction during rapid scrollbar drags so we only
+	-- decode chunks where the user slows down or lands.
+	film_drag_token += 1
+	local token = film_drag_token
+	after(FILM_DRAG_DEBOUNCE_MS, function()
+		if token == film_drag_token and frames_open then
+			publish_filmstrip(true)
+		end
+	end)
+end)
+
+on("vid_scrub_start", function(p)
+	local ratio = clamp(tonumber(arg(p, "ratio", 1)) or 0, 0, 1)
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	local was_playing = (it.playing == true)
+	local dur = it.duration or 0
+	local target = if dur > 0 then clamp(ratio * dur, 0, max_video_pos(it)) else 0
+	scrub = {
+		item_id = it.id,
+		was_playing = was_playing,
+		moved = false,
+		last_seek_at = os.clock(),
+	}
+	fact.vid_scrubbing = true
+	stop_vid_ticker()
+	show_video_still(it, target)
+	fact.sel_playing = false
+	fact.sel_progress = ratio
+	text.sel_time_label = format_timecode(target)
+	if frames_open then
+		center_filmstrip_on(it, pos_to_frame(it, target))
+		publish_filmstrip(true)
+	end
+end)
+
+on("vid_scrub_move", function(p)
+	local sc = scrub
+	if not sc then
+		return
+	end
+	local ratio = clamp(tonumber(arg(p, "ratio", 1)) or 0, 0, 1)
+	local idx = find_item_index(sc.item_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	local dur = it.duration or 0
+	local target = if dur > 0 then clamp(ratio * dur, 0, max_video_pos(it)) else 0
+	sc.moved = true
+	it.pos = target
+	fact.sel_progress = ratio
+	text.sel_time_label = format_timecode(target)
+	if frames_open then
+		center_filmstrip_on(it, pos_to_frame(it, target))
+		publish_filmstrip(false)
+	end
+	local now = os.clock()
+	if now - sc.last_seek_at >= SCRUB_THROTTLE_S then
+		sc.last_seek_at = now
+		show_video_still(it, target)
+	end
+end)
+
+on("vid_scrub_end", finish_scrub)
+
 on("canvas_scroll", function(p)
 	local wy = tonumber(arg(p, "wy", 1)) or 0
 	local px = tonumber(arg(p, "px", 3)) or (view_w / 2)
 	local py = tonumber(arg(p, "py", 4)) or (view_h / 2)
 	if wy == 0 then
+		return
+	end
+	-- Don't zoom the canvas when scrolling inside the open frame timeline.
+	if frames_open and px >= 10 and px <= view_w - 10 and py >= view_h - 96 and py <= view_h - 10 then
 		return
 	end
 	zoom_at(camera.zoom * math.pow(1.12, wy), px, py)
@@ -1041,6 +1853,9 @@ on("view_sized", function(p)
 	if h and h > 0 then
 		view_h = h
 	end
+	if frames_open then
+		publish_filmstrip(true)
+	end
 end)
 
 ---------------------------------------------------------------------------
@@ -1104,7 +1919,9 @@ on("menu_toggle_lock", function()
 	canvas_locked = not canvas_locked
 	fact.canvas_locked = canvas_locked
 	if canvas_locked then
-		if selected_id ~= nil then
+		local idx = find_item_index(selected_id)
+		local sel = if idx then items[idx] else nil
+		if selected_id ~= nil and (not sel or not sel.is_video) then
 			selected_id = nil
 			publish_items()
 		end

@@ -14,9 +14,14 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 
 | Action | Input |
 |---|---|
-| Paste image / copied image files | `Ctrl+V` |
-| Drop image files (or a `.pin` board) | Drag & drop onto the window |
-| Select & bring to front | Left-click image |
+| Paste image / copied media files | `Ctrl+V` |
+| Drop images, videos (`.mp4`/`.webm`/`.mkv`/`.mov`), or `.pin` boards | Drag & drop onto the window |
+| Select & bring to front | Left-click item (videos remain clickable to control playback while locked) |
+| Play / pause selected video | Video HUD button or `K` |
+| Cycle playback speed (`x1`, `x0.5`, `x0.25`, `x2`) | Video HUD speed button |
+| Step selected video frame-by-frame | Video HUD Prev/Next buttons or `,` / `.` |
+| Scrub selected video timeline | Click or drag the video HUD scrubber bar |
+| Show frame-by-frame thumbnail strip | Video HUD `gallery-horizontal-end` toggle button (scroll with wheel or scrollbar, click any frame to jump) |
 | Move image | Left-drag image |
 | Deselect | Left-click empty canvas or `Escape` |
 | Delete selected image | `Delete` or `Backspace` |
@@ -35,7 +40,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Context menu (File, Lock canvas, Settings) | Right-click anywhere on the canvas |
 | Quit | `Ctrl+Q` or close button on top strip |
 
-Pasted and dropped images are always kept at their natural pixel dimensions and proportions.
+Pasted and dropped images and videos are always kept at their natural pixel dimensions and proportions. Videos loop automatically without audio (live decode capped at 1080p height while keeping the original file untouched); paused videos hold their exact frame at zero CPU and restore it on reopen.
 
 ## Storage & `.pin` format
 
@@ -76,9 +81,11 @@ apps/pinboard/scripts/open.sh path/to/board.pin
 | `style.plm` | visual tokens (kept separate so a future Saturn liquid-glass frame Skin can plug in) |
 | `shaders/grid.wgsl` | adaptive infinite dot-grid shader |
 | `scene/menu.plm` | morphing translucent liquid-glass context menu, Settings, and Appearance widget |
-| `scripts/board.py` | autosave, global settings, lossless image copying, probing, and `.pin` pack/unpack |
+| `scene/video_hud.plm` | translucent liquid-glass floating video playback HUD & virtualized frame-by-frame filmstrip |
+| `scripts/board.py` | autosave, global settings, lossless media copying, probing (`ffprobe` for videos), and `.pin` pack/unpack |
+| `scripts/video_feed.py` | silent `ffmpeg` frame feeder (with playback speed), zero-CPU paused still frames (`PLMS`), and lazy chunked thumbnail extraction |
 | `scripts/new-window.sh` | launches an independent empty Pinboard Window (`PINBOARD_BOARD_DIR`) |
 | `scripts/open.sh` | launches Pinboard, optionally opening a `.pin` file in a new Window (`PINBOARD_OPEN_FILE`) |
 | `scripts/install-desktop.sh` | installs `saturn.pinboard.desktop` and registers `*.pin` (`application/x-pinboard`) |
 | `desktop/saturn-pinboard-mime.xml` | Freedesktop MIME type definition for `.pin` archives |
-| `icons/` | Lucide icons (`book-image` as `saturn.pinboard.svg`, `lock`, `chevron-left`, `chevron-right`, `settings-2`), ISC (`icons/LICENSE`) |
+| `icons/` | Lucide icons (`book-image` as `saturn.pinboard.svg`, `lock`, `chevron-left`, `chevron-right`, `settings-2`, `play`, `pause`, `step-back`, `step-forward`, `gallery-horizontal-end`), ISC (`icons/LICENSE`) |
