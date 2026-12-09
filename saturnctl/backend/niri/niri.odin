@@ -4,6 +4,8 @@
 package niri
 
 import "core:encoding/json"
+import "core:fmt"
+import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -171,6 +173,313 @@ activate_workspace :: proc(n: ^Niri, id: string) -> Maybe(protocol.Error) {
 	return action(n, "FocusWorkspace", `"reference":{"Id":`, id, "}")
 }
 
+// set_appearance writes Saturn's compositor appearance overrides to
+// $XDG_CONFIG_HOME/niri/saturn-appearance.kdl (or ~/.config/niri/...). Niri
+// hot-reloads included files automatically once config.kdl includes it.
+set_appearance :: proc(n: ^Niri, app: model.Compositor_Appearance, allocator := context.allocator) -> (model.Compositor_Appearance_Result, Maybe(protocol.Error)) {
+	_ = n
+	dir := config_dir(context.temp_allocator)
+	if dir == "" {
+		return {}, protocol.make_error(.Internal_Error, "cannot locate niri config directory")
+	}
+	if !os.is_dir(dir) {
+		if err := os.make_directory_all(dir); err != nil {
+			return {}, protocol.make_error(.Internal_Error, "cannot create niri config directory")
+		}
+	}
+
+	target := strings.concatenate({dir, "/saturn-appearance.kdl"}, allocator)
+	tmp := strings.concatenate({dir, "/.saturn-appearance.kdl.tmp"}, context.temp_allocator)
+	body := format_appearance_kdl(app, context.temp_allocator)
+
+	if err := os.write_entire_file(tmp, transmute([]u8)body); err != nil {
+		return {}, protocol.make_error(.Internal_Error, "cannot write saturn-appearance.kdl")
+	}
+	if err := os.rename(tmp, target); err != nil {
+		os.remove(tmp)
+		return {}, protocol.make_error(.Internal_Error, "cannot replace saturn-appearance.kdl")
+	}
+
+	included := false
+	main_cfg := strings.concatenate({dir, "/config.kdl"}, context.temp_allocator)
+	if data, err := os.read_entire_file(main_cfg, context.temp_allocator); err == nil {
+		included = strings.contains(string(data), "saturn-appearance.kdl")
+	}
+	return model.Compositor_Appearance_Result{config_file = target, included = included}, nil
+}
+
+// format_output_mode_ipc builds the exact niri Output Mode IPC JSON.
+format_output_mode_ipc :: proc(name: string, width, height: i64, refresh_rate: f64, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, `{"Output":{"output":`)
+	jsonx.write_string_literal(&b, name)
+	if refresh_rate > 0 {
+		fmt.sbprintf(&b, `,"action":{{"Mode":{{"mode":{{"Specific":{{"width":%d,"height":%d,"refresh":%.3f}}}}}}}}`, width, height, refresh_rate)
+	} else {
+		fmt.sbprintf(&b, `,"action":{{"Mode":{{"mode":{{"Specific":{{"width":%d,"height":%d,"refresh":null}}}}}}}}`, width, height)
+	}
+	strings.write_string(&b, "}}")
+	return strings.to_string(b)
+}
+
+format_output_scale_ipc :: proc(name: string, scale: f64, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, `{"Output":{"output":`)
+	jsonx.write_string_literal(&b, name)
+	fmt.sbprintf(&b, `,"action":{{"Scale":{{"scale":{{"Specific":%.4f}}}}}}}}}}`, scale)
+	return strings.to_string(b)
+}
+
+format_output_transform_ipc :: proc(name, niri_transform: string, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, `{"Output":{"output":`)
+	jsonx.write_string_literal(&b, name)
+	strings.write_string(&b, `,"action":{"Transform":{"transform":"`)
+	strings.write_string(&b, niri_transform)
+	strings.write_string(&b, `"}}}}`)
+	return strings.to_string(b)
+}
+
+format_output_position_ipc :: proc(name: string, x, y: i64, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, `{"Output":{"output":`)
+	jsonx.write_string_literal(&b, name)
+	fmt.sbprintf(&b, `,"action":{{"Position":{{"position":{{"Specific":{{"x":%d,"y":%d}}}}}}}}}}}}`, x, y)
+	return strings.to_string(b)
+}
+
+// configure_outputs applies live Output changes via niri's Output IPC and
+// persists them to $XDG_CONFIG_HOME/niri/saturn-outputs.kdl.
+configure_outputs :: proc(n: ^Niri, configs: []model.Output_Config, allocator := context.allocator) -> (model.Outputs_Configure_Result, Maybe(protocol.Error)) {
+	for cfg in configs {
+		if !is_safe_ident(cfg.name) {
+			return {}, protocol.make_error(.Invalid_Params, "invalid output name")
+		}
+		if cfg.has_mode && cfg.width > 0 && cfg.height > 0 {
+			body := format_output_mode_ipc(cfg.name, cfg.width, cfg.height, cfg.refresh_rate, context.temp_allocator)
+			_, err := request(n, body, context.temp_allocator)
+			if err != nil {
+				return {}, err
+			}
+		}
+		if cfg.scale > 0 {
+			body := format_output_scale_ipc(cfg.name, cfg.scale, context.temp_allocator)
+			_, err := request(n, body, context.temp_allocator)
+			if err != nil {
+				return {}, err
+			}
+		}
+		if cfg.transform != "" {
+			nt, valid := niri_ipc_transform(cfg.transform)
+			if !valid {
+				return {}, protocol.make_error(.Invalid_Params, "unknown transform value")
+			}
+			body := format_output_transform_ipc(cfg.name, nt, context.temp_allocator)
+			_, err := request(n, body, context.temp_allocator)
+			if err != nil {
+				return {}, err
+			}
+		}
+		if cfg.has_pos {
+			body := format_output_position_ipc(cfg.name, cfg.x, cfg.y, context.temp_allocator)
+			_, err := request(n, body, context.temp_allocator)
+			if err != nil {
+				return {}, err
+			}
+		}
+	}
+
+	dir := config_dir(context.temp_allocator)
+	if dir == "" {
+		return model.Outputs_Configure_Result{}, nil
+	}
+	if !os.is_dir(dir) {
+		if err := os.make_directory_all(dir); err != nil {
+			return model.Outputs_Configure_Result{}, nil
+		}
+	}
+
+	target := strings.concatenate({dir, "/saturn-outputs.kdl"}, allocator)
+	tmp := strings.concatenate({dir, "/.saturn-outputs.kdl.tmp"}, context.temp_allocator)
+	body := format_outputs_kdl(configs, context.temp_allocator)
+	if err := os.write_entire_file(tmp, transmute([]u8)body); err == nil {
+		if rerr := os.rename(tmp, target); rerr != nil {
+			os.remove(tmp)
+		}
+	}
+
+	included := false
+	main_cfg := strings.concatenate({dir, "/config.kdl"}, context.temp_allocator)
+	if data, err := os.read_entire_file(main_cfg, context.temp_allocator); err == nil {
+		included = strings.contains(string(data), "saturn-outputs.kdl")
+	}
+	return model.Outputs_Configure_Result{config_file = target, included = included}, nil
+}
+
+format_outputs_kdl :: proc(configs: []model.Output_Config, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, "// Managed by saturnctl (Saturn Settings).\n")
+	strings.write_string(&b, "// Add `include \"saturn-outputs.kdl\"` to ~/.config/niri/config.kdl.\n\n")
+	for cfg in configs {
+		if !is_safe_ident(cfg.name) {
+			continue
+		}
+		fmt.sbprintf(&b, "output \"%s\" {{\n", cfg.name)
+		if cfg.has_mode && cfg.width > 0 && cfg.height > 0 {
+			if cfg.refresh_rate > 0 {
+				fmt.sbprintf(&b, "    mode \"%dx%d@%.3f\"\n", cfg.width, cfg.height, cfg.refresh_rate)
+			} else {
+				fmt.sbprintf(&b, "    mode \"%dx%d\"\n", cfg.width, cfg.height)
+			}
+		}
+		if cfg.scale > 0 {
+			fmt.sbprintf(&b, "    scale %g\n", cfg.scale)
+		}
+		if cfg.transform != "" {
+			fmt.sbprintf(&b, "    transform \"%s\"\n", cfg.transform)
+		}
+		if cfg.has_pos {
+			fmt.sbprintf(&b, "    position x=%d y=%d\n", cfg.x, cfg.y)
+		}
+		if cfg.is_primary {
+			strings.write_string(&b, "    focus-at-startup\n")
+		}
+		strings.write_string(&b, "}\n\n")
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+normalize_transform :: proc(raw: string) -> string {
+	switch raw {
+	case "Normal", "normal":           return "normal"
+	case "90", "_90":                  return "90"
+	case "180", "_180":                return "180"
+	case "270", "_270":                return "270"
+	case "Flipped", "flipped":         return "flipped"
+	case "Flipped90", "flipped-90":    return "flipped-90"
+	case "Flipped180", "flipped-180":  return "flipped-180"
+	case "Flipped270", "flipped-270":  return "flipped-270"
+	}
+	return "normal"
+}
+
+@(private)
+niri_ipc_transform :: proc(norm: string) -> (string, bool) {
+	switch norm {
+	case "normal", "Normal":           return "Normal", true
+	case "90", "_90":                  return "90", true
+	case "180", "_180":                return "180", true
+	case "270", "_270":                return "270", true
+	case "flipped", "Flipped":         return "Flipped", true
+	case "flipped-90", "Flipped90":    return "Flipped90", true
+	case "flipped-180", "Flipped180":  return "Flipped180", true
+	case "flipped-270", "Flipped270":  return "Flipped270", true
+	}
+	return "", false
+}
+
+// format_appearance_kdl renders a KDL include file for niri from the given
+// Compositor_Appearance overrides.
+format_appearance_kdl :: proc(app: model.Compositor_Appearance, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, "// Managed by saturnctl (Saturn Settings).\n")
+	strings.write_string(&b, "// Add `include \"saturn-appearance.kdl\"` to ~/.config/niri/config.kdl.\n\n")
+
+	if app.gaps >= 0 || app.border_size >= 0 || is_hex_color(app.border_color) {
+		strings.write_string(&b, "layout {\n")
+		if app.gaps >= 0 {
+			fmt.sbprintf(&b, "    gaps %d\n", app.gaps)
+		}
+		if app.border_size >= 0 || is_hex_color(app.border_color) {
+			strings.write_string(&b, "    focus-ring {\n        off\n    }\n")
+			strings.write_string(&b, "    border {\n")
+			if app.border_size == 0 {
+				strings.write_string(&b, "        off\n")
+			} else {
+				strings.write_string(&b, "        on\n")
+				if app.border_size > 0 {
+					fmt.sbprintf(&b, "        width %d\n", app.border_size)
+				}
+				if is_hex_color(app.border_color) {
+					fmt.sbprintf(&b, "        active-color \"%s\"\n", app.border_color)
+				}
+			}
+			strings.write_string(&b, "    }\n")
+		}
+		strings.write_string(&b, "}\n\n")
+	}
+
+	if app.corner_radius >= 0 {
+		strings.write_string(&b, "window-rule {\n")
+		fmt.sbprintf(&b, "    geometry-corner-radius %d\n", app.corner_radius)
+		strings.write_string(&b, "    clip-to-geometry true\n")
+		strings.write_string(&b, "}\n\n")
+	}
+
+	// Keep Saturn's translucent Liquid Glass windows floating without Niri's
+	// opaque backing rectangle behind them.
+	strings.write_string(&b, "window-rule {\n")
+	strings.write_string(&b, "    match app-id=\"^saturn\\\\.settings$\"\n")
+	strings.write_string(&b, "    open-floating true\n")
+	strings.write_string(&b, "    draw-border-with-background false\n")
+	strings.write_string(&b, "}\n\n")
+
+	if is_safe_ident(app.cursor_theme) || app.cursor_size > 0 {
+		strings.write_string(&b, "cursor {\n")
+		if is_safe_ident(app.cursor_theme) {
+			fmt.sbprintf(&b, "    xcursor-theme \"%s\"\n", app.cursor_theme)
+		}
+		if app.cursor_size > 0 {
+			fmt.sbprintf(&b, "    xcursor-size %d\n", app.cursor_size)
+		}
+		strings.write_string(&b, "}\n")
+	}
+
+	return strings.to_string(b)
+}
+
+@(private)
+config_dir :: proc(allocator := context.allocator) -> string {
+	xdg := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
+	if xdg != "" {
+		return strings.concatenate({xdg, "/niri"}, allocator)
+	}
+	home := os.get_env("HOME", context.temp_allocator)
+	if home == "" {
+		return ""
+	}
+	return strings.concatenate({home, "/.config/niri"}, allocator)
+}
+
+@(private)
+is_hex_color :: proc(s: string) -> bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for c in s[1:] {
+		switch c {
+		case '0' ..= '9', 'a' ..= 'f', 'A' ..= 'F':
+		case:
+			return false
+		}
+	}
+	return true
+}
+
+@(private)
+is_safe_ident :: proc(s: string) -> bool {
+	if len(s) == 0 {
+		return false
+	}
+	for c in s {
+		if c < 0x20 || c == '"' || c == '\\' || c == '\n' || c == '\r' {
+			return false
+		}
+	}
+	return true
+}
+
 // action sends {"Action":{"<name>":{<prefix><numeric id><suffix>}}}.
 @(private)
 action :: proc(n: ^Niri, name, prefix, id: string, suffix := "") -> Maybe(protocol.Error) {
@@ -226,6 +535,7 @@ parse_outputs :: proc(v: json.Value, focused_name: string, allocator := context.
 			width      = jsonx.get_int(logical, "width"),
 			height     = jsonx.get_int(logical, "height"),
 			scale      = jsonx.get_f64(logical, "scale", 1),
+			transform  = normalize_transform(jsonx.get_string(logical, "transform", "Normal")),
 			is_focused = name == focused_name,
 		}
 		make_name := jsonx.get_string(o, "make")
@@ -233,10 +543,25 @@ parse_outputs :: proc(v: json.Value, focused_name: string, allocator := context.
 		out.description = strings.trim_space(strings.concatenate({make_name, " ", model_name}, allocator))
 		if modes, has_modes := jsonx.get_array(o, "modes"); has_modes {
 			current := jsonx.get_int(o, "current_mode", -1)
-			if current >= 0 && int(current) < len(modes) {
+			parsed_modes := make([dynamic]model.Output_Mode, 0, len(modes), allocator)
+			for m, idx in modes {
+				mw := jsonx.get_int(m, "width")
+				mh := jsonx.get_int(m, "height")
 				// niri reports refresh rates in millihertz.
-				out.refresh_rate = f64(jsonx.get_int(modes[current], "refresh_rate")) / 1000
+				mr := f64(jsonx.get_int(m, "refresh_rate")) / 1000
+				is_cur := current >= 0 && idx == int(current)
+				if is_cur {
+					out.refresh_rate = mr
+				}
+				append(&parsed_modes, model.Output_Mode{
+					width        = mw,
+					height       = mh,
+					refresh_rate = mr,
+					is_preferred = jsonx.get_bool(m, "is_preferred"),
+					is_current   = is_cur,
+				})
 			}
+			out.modes = parsed_modes[:]
 		}
 		append(&outputs, out)
 	}
@@ -245,6 +570,17 @@ parse_outputs :: proc(v: json.Value, focused_name: string, allocator := context.
 		if a.y != b.y { return a.y < b.y }
 		return a.name < b.name
 	})
+	has_origin := false
+	for &o in outputs {
+		if o.x == 0 && o.y == 0 {
+			o.is_primary = true
+			has_origin = true
+			break
+		}
+	}
+	if !has_origin && len(outputs) > 0 {
+		outputs[0].is_primary = true
+	}
 	return outputs[:]
 }
 

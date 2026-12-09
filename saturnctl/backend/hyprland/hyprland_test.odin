@@ -1,8 +1,10 @@
 package hyprland
 
+import "core:strings"
 import "core:testing"
 
 import "../../jsonx"
+import "../../model"
 
 @(test)
 test_parse_monitors :: proc(t: ^testing.T) {
@@ -22,7 +24,10 @@ test_parse_monitors :: proc(t: ^testing.T) {
 	testing.expect_value(t, hdmi.name, "HDMI-A-1")
 	testing.expect_value(t, hdmi.width, 1080)
 	testing.expect_value(t, hdmi.height, 1920)
+	testing.expect_value(t, hdmi.transform, "90")
 	testing.expect_value(t, hdmi.is_focused, false)
+	testing.expect_value(t, hdmi.is_primary, true)
+	testing.expect_value(t, len(hdmi.modes), 1)
 	// 2560x1440 at scale 1.25 is 2048x1152 logical.
 	testing.expect_value(t, dp.name, "DP-1")
 	testing.expect_value(t, dp.width, 2048)
@@ -105,4 +110,47 @@ test_events_and_ids :: proc(t: ^testing.T) {
 	testing.expect(t, !is_address("0x"))
 	testing.expect(t, !is_address("5600000a"))
 	testing.expect(t, !is_address("0x56 ; exec rm"))
+}
+
+@(test)
+test_format_appearance_conf :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	out := format_appearance_conf(model.Compositor_Appearance{
+		gaps          = 12,
+		corner_radius = 16,
+		border_size   = 2,
+		border_color  = "#9cc4ff",
+		cursor_theme  = "Bibata-Modern-Ice",
+		cursor_size   = 24,
+	})
+	testing.expect(t, strings.contains(out, "gaps_out = 12"))
+	testing.expect(t, strings.contains(out, "gaps_in = 6"))
+	testing.expect(t, strings.contains(out, "border_size = 2"))
+	testing.expect(t, strings.contains(out, "col.active_border = rgb(9cc4ff)"))
+	testing.expect(t, strings.contains(out, "rounding = 16"))
+	testing.expect(t, strings.contains(out, "env = XCURSOR_THEME,Bibata-Modern-Ice"))
+}
+
+@(test)
+test_format_outputs_conf :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	out := format_outputs_conf([]model.Output_Config{
+		{
+			name         = "DP-1",
+			has_mode     = true,
+			width        = 2560,
+			height       = 1440,
+			refresh_rate = 144.0,
+			scale        = 1.25,
+			transform    = "90",
+			has_pos      = true,
+			x            = 1920,
+			y            = 0,
+		},
+	})
+	testing.expect(t, strings.contains(out, "monitor = DP-1,2560x1440@144.00,1920x0,1.25,transform,1"))
 }

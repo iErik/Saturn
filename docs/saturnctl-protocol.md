@@ -80,7 +80,10 @@ All ids are **opaque strings**. A niri id looks like `"17"` and a Hyprland windo
 | `x`, `y`, `width`, `height` | integer | logical (scaled) coordinates; rotation already applied |
 | `scale` | number | |
 | `refresh_rate` | number | Hz; `0` when unknown |
+| `transform` | string | `"normal"`, `"90"`, `"180"`, `"270"`, `"flipped"`, `"flipped-90"`, `"flipped-180"`, `"flipped-270"` |
 | `is_focused` | bool | |
+| `is_primary` | bool | primary Output (origin `(0, 0)` or first Output) |
+| `modes` | `[Output_Mode]` | available modes: `{"width", "height", "refresh_rate", "is_preferred", "is_current"}` |
 
 Disabled Outputs are not listed.
 
@@ -121,12 +124,14 @@ Sorted by `output`, then `index`.
 | `daemon.info` | none | `{"name", "version", "protocol_version", "pid"}` |
 | `session.info` | none | Session object, below |
 | `outputs.list` | none | `[Output]` |
+| `outputs.configure` | `{"outputs": [{"name", "x"?, "y"?, "width"?, "height"?, "refresh_rate"?, "scale"?, "transform"?, "is_primary"?}]}` | `{"config_file", "included"}` |
 | `workspaces.list` | none | `[Workspace]` |
 | `windows.list` | none | `[Window]` |
 | `windows.focused` | none | `Window` or `null` |
 | `windows.focus` | `{"id": string\|number}` | `null` |
 | `windows.close` | `{"id": string\|number}` | `null` |
 | `workspaces.activate` | `{"id": string\|number}` | `null` |
+| `compositor.set_appearance` | `{"gaps"?, "corner_radius"?, "border_size"?, "border_color"?, "cursor_theme"?, "cursor_size"?}` | `{"config_file", "included"}` |
 | `system.host` | none | Host object, below |
 | `system.stats` | none | Stats object, below |
 | `subscribe` | `{"topics": ["compositor", "system"]}` (optional; default: all) | `{"topics": [...]}` |

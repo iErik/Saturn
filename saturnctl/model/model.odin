@@ -27,6 +27,15 @@ kind_from_name :: proc(name: string) -> (Compositor_Kind, bool) {
 	return .None, false
 }
 
+// Output_Mode is one physical resolution + refresh rate offered by an Output.
+Output_Mode :: struct {
+	width:        i64,
+	height:       i64,
+	refresh_rate: f64, // Hz
+	is_preferred: bool,
+	is_current:   bool,
+}
+
 // Output is a physical or virtual display. Position and size are in the
 // compositor's logical (scaled) coordinate space.
 Output :: struct {
@@ -37,8 +46,11 @@ Output :: struct {
 	width:        i64,
 	height:       i64,
 	scale:        f64,
-	refresh_rate: f64, // Hz; 0 when unknown
+	refresh_rate: f64,           // Hz; 0 when unknown
+	transform:    string,        // "normal", "90", "180", "270", "flipped", ...
 	is_focused:   bool,
+	is_primary:   bool,
+	modes:        []Output_Mode,
 }
 
 // Workspace is a group of Windows the user switches between. Ids are opaque
@@ -77,6 +89,45 @@ Compositor_State :: struct {
 	workspaces:        []Workspace,
 	windows:           []Window,
 	focused_window_id: string, // "" when no Window is focused
+}
+
+// Compositor_Appearance holds compositor-level visual overrides requested by
+// a Shell's Settings. Negative integers and empty strings leave a setting
+// untouched.
+Compositor_Appearance :: struct {
+	gaps:          i64,    // -1 when unset
+	corner_radius: i64,    // -1 when unset
+	border_size:   i64,    // -1 when unset
+	border_color:  string, // "#rrggbb" or ""
+	cursor_theme:  string, // "" when unset
+	cursor_size:   i64,    // -1 when unset
+}
+
+// Compositor_Appearance_Result reports where compositor appearance overrides
+// were persisted and whether the user's main compositor config includes them.
+Compositor_Appearance_Result :: struct {
+	config_file: string,
+	included:    bool,
+}
+
+// Output_Config describes desired settings for one Output in `outputs.configure`.
+Output_Config :: struct {
+	name:         string,
+	has_pos:      bool,
+	x:            i64,
+	y:            i64,
+	has_mode:     bool,
+	width:        i64,
+	height:       i64,
+	refresh_rate: f64,
+	scale:        f64,    // <= 0 when unset
+	transform:    string, // "" when unset; "normal" | "90" | "180" | "270" | "flipped" | ...
+	is_primary:   bool,
+}
+
+Outputs_Configure_Result :: struct {
+	config_file: string,
+	included:    bool,
 }
 
 // focused_window returns the Focused Window, if there is one.

@@ -113,6 +113,22 @@ activate_workspace :: proc(b: Backend, id: string) -> Maybe(protocol.Error) {
 	return no_compositor()
 }
 
+set_appearance :: proc(b: Backend, app: model.Compositor_Appearance, allocator := context.allocator) -> (model.Compositor_Appearance_Result, Maybe(protocol.Error)) {
+	switch v in b {
+	case ^niri.Niri:         return niri.set_appearance(v, app, allocator)
+	case ^hyprland.Hyprland: return hyprland.set_appearance(v, app, allocator)
+	}
+	return {}, no_compositor()
+}
+
+configure_outputs :: proc(b: Backend, configs: []model.Output_Config, allocator := context.allocator) -> (model.Outputs_Configure_Result, Maybe(protocol.Error)) {
+	switch v in b {
+	case ^niri.Niri:         return niri.configure_outputs(v, configs, allocator)
+	case ^hyprland.Hyprland: return hyprland.configure_outputs(v, configs, allocator)
+	}
+	return {}, no_compositor()
+}
+
 @(private)
 no_compositor :: proc() -> protocol.Error {
 	return protocol.make_error(.No_Compositor, "no compositor detected")

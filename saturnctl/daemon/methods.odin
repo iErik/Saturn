@@ -96,6 +96,17 @@ call :: proc(d: ^Daemon, c: ^Client, req: protocol.Request) -> (result: string, 
 		id := param_id(req.params) or_return
 		backend.activate_workspace(d.backend, id) or_return
 		return "null", nil
+	case "compositor.set_appearance":
+		_ = require_compositor(d) or_return
+		app := param_appearance(req.params) or_return
+		res := backend.set_appearance(d.backend, app, ta) or_return
+		return to_json(res, ta), nil
+	case "outputs.configure":
+		_ = require_compositor(d) or_return
+		cfgs := param_outputs_configure(req.params, ta) or_return
+		res := backend.configure_outputs(d.backend, cfgs, ta) or_return
+		refresh_cache(d, true)
+		return to_json(res, ta), nil
 
 	case "system.host":
 		return d.host_json, nil
@@ -133,6 +144,123 @@ param_id :: proc(params: json.Object) -> (string, Maybe(protocol.Error)) {
 		}
 	}
 	return "", protocol.make_error(.Invalid_Params, "params.id (string or number) is required")
+}
+
+@(private)
+param_appearance :: proc(params: json.Object) -> (model.Compositor_Appearance, Maybe(protocol.Error)) {
+	app := model.Compositor_Appearance{
+		gaps          = -1,
+		corner_radius = -1,
+		border_size   = -1,
+		cursor_size   = -1,
+	}
+	if v, ok := params["gaps"]; ok {
+		if n, valid := json_nonneg_int(v, 0, 128); valid {
+			app.gaps = n
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.gaps must be an integer between 0 and 128")
+		}
+	}
+	if v, ok := params["corner_radius"]; ok {
+		if n, valid := json_nonneg_int(v, 0, 64); valid {
+			app.corner_radius = n
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.corner_radius must be an integer between 0 and 64")
+		}
+	}
+	if v, ok := params["border_size"]; ok {
+		if n, valid := json_nonneg_int(v, 0, 32); valid {
+			app.border_size = n
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.border_size must be an integer between 0 and 32")
+		}
+	}
+	if v, ok := params["border_color"]; ok {
+		if s, is_str := v.(json.String); is_str {
+			app.border_color = s
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.border_color must be a string")
+		}
+	}
+	if v, ok := params["cursor_theme"]; ok {
+		if s, is_str := v.(json.String); is_str {
+			app.cursor_theme = s
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.cursor_theme must be a string")
+		}
+	}
+	if v, ok := params["cursor_size"]; ok {
+		if n, valid := json_nonneg_int(v, 8, 128); valid {
+			app.cursor_size = n
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.cursor_size must be an integer between 8 and 128")
+		}
+	}
+	return app, nil
+}
+
+@(private)
+param_outputs_configure :: proc(params: json.Object, allocator := context.allocator) -> ([]model.Output_Config, Maybe(protocol.Error)) {
+	v, found := params["outputs"]
+	if !found {
+		return nil, protocol.make_error(.Invalid_Params, "params.outputs array is required")
+	}
+	arr, is_arr := v.(json.Array)
+	if !is_arr || len(arr) == 0 {
+		return nil, protocol.make_error(.Invalid_Params, "params.outputs must be a non-empty array")
+	}
+	cfgs := make([dynamic]model.Output_Config, 0, len(arr), allocator)
+	for item in arr {
+		obj, is_obj := item.(json.Object)
+		if !is_obj {
+			return nil, protocol.make_error(.Invalid_Params, "each output entry must be an object")
+		}
+		name := jsonx.get_string(item, "name")
+		if name == "" {
+			return nil, protocol.make_error(.Invalid_Params, "each output entry requires a name")
+		}
+		cfg := model.Output_Config{
+			name       = strings.clone(name, allocator),
+			transform  = strings.clone(jsonx.get_string(item, "transform"), allocator),
+			scale      = jsonx.get_f64(item, "scale", 0),
+			is_primary = jsonx.get_bool(item, "is_primary"),
+		}
+		_, has_x := obj["x"]
+		_, has_y := obj["y"]
+		if has_x && has_y {
+			cfg.has_pos = true
+			cfg.x = jsonx.get_int(item, "x")
+			cfg.y = jsonx.get_int(item, "y")
+		}
+		_, has_w := obj["width"]
+		_, has_h := obj["height"]
+		if has_w && has_h {
+			cfg.has_mode = true
+			cfg.width = jsonx.get_int(item, "width")
+			cfg.height = jsonx.get_int(item, "height")
+			cfg.refresh_rate = jsonx.get_f64(item, "refresh_rate", 0)
+		}
+		append(&cfgs, cfg)
+	}
+	return cfgs[:], nil
+}
+
+@(private)
+json_nonneg_int :: proc(v: json.Value, lo, hi: i64) -> (i64, bool) {
+	#partial switch n in v {
+	case json.Integer:
+		if n < lo || n > hi {
+			return 0, false
+		}
+		return n, true
+	case json.Float:
+		iv := i64(n)
+		if f64(iv) != n || iv < lo || iv > hi {
+			return 0, false
+		}
+		return iv, true
+	}
+	return 0, false
 }
 
 // param_topics reads params.topics; without it, every topic is subscribed.

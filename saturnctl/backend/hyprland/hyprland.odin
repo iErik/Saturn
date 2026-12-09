@@ -4,7 +4,9 @@
 package hyprland
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:math"
+import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -166,6 +168,283 @@ activate_workspace :: proc(h: ^Hyprland, id: string) -> Maybe(protocol.Error) {
 	return dispatch(h, "workspace ", id)
 }
 
+// set_appearance applies overrides live via Hyprland's keyword IPC and persists
+// them to $XDG_CONFIG_HOME/hypr/saturn-appearance.conf.
+set_appearance :: proc(h: ^Hyprland, app: model.Compositor_Appearance, allocator := context.allocator) -> (model.Compositor_Appearance_Result, Maybe(protocol.Error)) {
+	if app.gaps >= 0 {
+		_ = send_keyword(h, "general:gaps_out", fmt.tprintf("%d", app.gaps))
+		_ = send_keyword(h, "general:gaps_in", fmt.tprintf("%d", app.gaps / 2))
+	}
+	if app.corner_radius >= 0 {
+		_ = send_keyword(h, "decoration:rounding", fmt.tprintf("%d", app.corner_radius))
+	}
+	if app.border_size >= 0 {
+		_ = send_keyword(h, "general:border_size", fmt.tprintf("%d", app.border_size))
+	}
+	if is_hex_color(app.border_color) {
+		_ = send_keyword(h, "general:col.active_border", fmt.tprintf("rgb(%s)", app.border_color[1:]))
+	}
+	if is_safe_ident(app.cursor_theme) {
+		size := app.cursor_size if app.cursor_size > 0 else 24
+		cmd := fmt.tprintf("setcursor %s %d", app.cursor_theme, size)
+		_, _ = request(h, cmd, context.temp_allocator)
+	}
+
+	dir := config_dir(context.temp_allocator)
+	if dir == "" {
+		return model.Compositor_Appearance_Result{}, nil
+	}
+	if !os.is_dir(dir) {
+		if err := os.make_directory_all(dir); err != nil {
+			return model.Compositor_Appearance_Result{}, nil
+		}
+	}
+	target := strings.concatenate({dir, "/saturn-appearance.conf"}, allocator)
+	tmp := strings.concatenate({dir, "/.saturn-appearance.conf.tmp"}, context.temp_allocator)
+	body := format_appearance_conf(app, context.temp_allocator)
+	if err := os.write_entire_file(tmp, transmute([]u8)body); err == nil {
+		if rerr := os.rename(tmp, target); rerr != nil {
+			os.remove(tmp)
+		}
+	}
+
+	included := false
+	main_cfg := strings.concatenate({dir, "/hyprland.conf"}, context.temp_allocator)
+	if data, err := os.read_entire_file(main_cfg, context.temp_allocator); err == nil {
+		included = strings.contains(string(data), "saturn-appearance.conf")
+	}
+	return model.Compositor_Appearance_Result{config_file = target, included = included}, nil
+}
+
+// configure_outputs applies live monitor changes via `keyword monitor` and
+// persists them to $XDG_CONFIG_HOME/hypr/saturn-outputs.conf.
+configure_outputs :: proc(h: ^Hyprland, configs: []model.Output_Config, allocator := context.allocator) -> (model.Outputs_Configure_Result, Maybe(protocol.Error)) {
+	for cfg in configs {
+		if !is_safe_ident(cfg.name) {
+			return {}, protocol.make_error(.Invalid_Params, "invalid output name")
+		}
+		spec := format_monitor_rule(cfg, context.temp_allocator)
+		_ = send_keyword(h, "monitor", spec)
+	}
+
+	dir := config_dir(context.temp_allocator)
+	if dir == "" {
+		return model.Outputs_Configure_Result{}, nil
+	}
+	if !os.is_dir(dir) {
+		if err := os.make_directory_all(dir); err != nil {
+			return model.Outputs_Configure_Result{}, nil
+		}
+	}
+	target := strings.concatenate({dir, "/saturn-outputs.conf"}, allocator)
+	tmp := strings.concatenate({dir, "/.saturn-outputs.conf.tmp"}, context.temp_allocator)
+	body := format_outputs_conf(configs, context.temp_allocator)
+	if err := os.write_entire_file(tmp, transmute([]u8)body); err == nil {
+		if rerr := os.rename(tmp, target); rerr != nil {
+			os.remove(tmp)
+		}
+	}
+
+	included := false
+	main_cfg := strings.concatenate({dir, "/hyprland.conf"}, context.temp_allocator)
+	if data, err := os.read_entire_file(main_cfg, context.temp_allocator); err == nil {
+		included = strings.contains(string(data), "saturn-outputs.conf")
+	}
+	return model.Outputs_Configure_Result{config_file = target, included = included}, nil
+}
+
+format_outputs_conf :: proc(configs: []model.Output_Config, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, "# Managed by saturnctl (Saturn Settings).\n")
+	strings.write_string(&b, "# Add `source = ~/.config/hypr/saturn-outputs.conf` to hyprland.conf.\n\n")
+	for cfg in configs {
+		if !is_safe_ident(cfg.name) {
+			continue
+		}
+		fmt.sbprintf(&b, "monitor = %s\n", format_monitor_rule(cfg, context.temp_allocator))
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+format_monitor_rule :: proc(cfg: model.Output_Config, allocator := context.allocator) -> string {
+	mode := "preferred"
+	if cfg.has_mode && cfg.width > 0 && cfg.height > 0 {
+		if cfg.refresh_rate > 0 {
+			mode = fmt.tprintf("%dx%d@%.2f", cfg.width, cfg.height, cfg.refresh_rate)
+		} else {
+			mode = fmt.tprintf("%dx%d", cfg.width, cfg.height)
+		}
+	}
+	pos := "auto"
+	if cfg.has_pos {
+		pos = fmt.tprintf("%dx%d", cfg.x, cfg.y)
+	}
+	scale_str := "auto"
+	if cfg.scale > 0 {
+		scale_str = fmt.tprintf("%g", cfg.scale)
+	}
+	if t_num, ok := hypr_transform_num(cfg.transform); ok {
+		return fmt.aprintf("%s,%s,%s,%s,transform,%d", cfg.name, mode, pos, scale_str, t_num, allocator = allocator)
+	}
+	return fmt.aprintf("%s,%s,%s,%s", cfg.name, mode, pos, scale_str, allocator = allocator)
+}
+
+@(private)
+hypr_transform_name :: proc(n: i64) -> string {
+	switch n {
+	case 0: return "normal"
+	case 1: return "90"
+	case 2: return "180"
+	case 3: return "270"
+	case 4: return "flipped"
+	case 5: return "flipped-90"
+	case 6: return "flipped-180"
+	case 7: return "flipped-270"
+	}
+	return "normal"
+}
+
+@(private)
+hypr_transform_num :: proc(name: string) -> (i64, bool) {
+	switch name {
+	case "normal":      return 0, true
+	case "90":          return 1, true
+	case "180":         return 2, true
+	case "270":         return 3, true
+	case "flipped":     return 4, true
+	case "flipped-90":  return 5, true
+	case "flipped-180": return 6, true
+	case "flipped-270": return 7, true
+	}
+	return 0, false
+}
+
+@(private)
+parse_hypr_modes :: proc(m: json.Value, cur_w, cur_h: i64, cur_hz: f64, allocator := context.allocator) -> []model.Output_Mode {
+	modes := make([dynamic]model.Output_Mode, 0, 8, allocator)
+	if arr, has_arr := jsonx.get_array(m, "availableModes"); has_arr {
+		for item in arr {
+			s, is_s := item.(json.String)
+			if !is_s {
+				continue
+			}
+			// Format: "2560x1440@144.00Hz"
+			x_idx := strings.index_byte(s, 'x')
+			at_idx := strings.index_byte(s, '@')
+			if x_idx <= 0 || at_idx <= x_idx + 1 {
+				continue
+			}
+			w, w_ok := strconv.parse_i64(s[:x_idx])
+			h, h_ok := strconv.parse_i64(s[x_idx + 1:at_idx])
+			hz_str := strings.trim_suffix(s[at_idx + 1:], "Hz")
+			hz, hz_ok := strconv.parse_f64(hz_str)
+			if !w_ok || !h_ok || !hz_ok {
+				continue
+			}
+			is_cur := (w == cur_w && h == cur_h && math.abs(hz - cur_hz) < 0.6)
+			append(&modes, model.Output_Mode{
+				width        = w,
+				height       = h,
+				refresh_rate = hz,
+				is_current   = is_cur,
+			})
+		}
+	}
+	if len(modes) == 0 && cur_w > 0 && cur_h > 0 {
+		append(&modes, model.Output_Mode{
+			width        = cur_w,
+			height       = cur_h,
+			refresh_rate = cur_hz,
+			is_preferred = true,
+			is_current   = true,
+		})
+	}
+	return modes[:]
+}
+
+format_appearance_conf :: proc(app: model.Compositor_Appearance, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, "# Managed by saturnctl (Saturn Settings).\n")
+	strings.write_string(&b, "# Add `source = ~/.config/hypr/saturn-appearance.conf` to hyprland.conf.\n\n")
+
+	if app.gaps >= 0 || app.border_size >= 0 || is_hex_color(app.border_color) {
+		strings.write_string(&b, "general {\n")
+		if app.gaps >= 0 {
+			fmt.sbprintf(&b, "    gaps_out = %d\n", app.gaps)
+			fmt.sbprintf(&b, "    gaps_in = %d\n", app.gaps / 2)
+		}
+		if app.border_size >= 0 {
+			fmt.sbprintf(&b, "    border_size = %d\n", app.border_size)
+		}
+		if is_hex_color(app.border_color) {
+			fmt.sbprintf(&b, "    col.active_border = rgb(%s)\n", app.border_color[1:])
+		}
+		strings.write_string(&b, "}\n\n")
+	}
+
+	if app.corner_radius >= 0 {
+		strings.write_string(&b, "decoration {\n")
+		fmt.sbprintf(&b, "    rounding = %d\n", app.corner_radius)
+		strings.write_string(&b, "}\n\n")
+	}
+
+	if is_safe_ident(app.cursor_theme) {
+		size := app.cursor_size if app.cursor_size > 0 else 24
+		fmt.sbprintf(&b, "env = XCURSOR_THEME,%s\n", app.cursor_theme)
+		fmt.sbprintf(&b, "env = XCURSOR_SIZE,%d\n", size)
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+send_keyword :: proc(h: ^Hyprland, key, val: string) -> Maybe(protocol.Error) {
+	cmd := strings.concatenate({"keyword ", key, " ", val}, context.temp_allocator)
+	_, err := request(h, cmd, context.temp_allocator)
+	return err
+}
+
+@(private)
+config_dir :: proc(allocator := context.allocator) -> string {
+	xdg := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
+	if xdg != "" {
+		return strings.concatenate({xdg, "/hypr"}, allocator)
+	}
+	home := os.get_env("HOME", context.temp_allocator)
+	if home == "" {
+		return ""
+	}
+	return strings.concatenate({home, "/.config/hypr"}, allocator)
+}
+
+@(private)
+is_hex_color :: proc(s: string) -> bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for c in s[1:] {
+		switch c {
+		case '0' ..= '9', 'a' ..= 'f', 'A' ..= 'F':
+		case:
+			return false
+		}
+	}
+	return true
+}
+
+@(private)
+is_safe_ident :: proc(s: string) -> bool {
+	if len(s) == 0 {
+		return false
+	}
+	for c in s {
+		if c < 0x20 || c == ' ' || c == ';' || c == '"' || c == '\\' || c == '\n' || c == '\r' {
+			return false
+		}
+	}
+	return true
+}
+
 @(private)
 dispatch :: proc(h: ^Hyprland, command, arg: string) -> Maybe(protocol.Error) {
 	cmd := strings.concatenate({"dispatch ", command, arg}, context.temp_allocator)
@@ -241,11 +520,15 @@ parse_monitors :: proc(v: json.Value, allocator := context.allocator) -> []model
 		if scale <= 0 {
 			scale = 1
 		}
-		width := i64(math.round(f64(jsonx.get_int(m, "width")) / scale))
-		height := i64(math.round(f64(jsonx.get_int(m, "height")) / scale))
-		if jsonx.get_int(m, "transform") % 2 == 1 {
+		phys_w := jsonx.get_int(m, "width")
+		phys_h := jsonx.get_int(m, "height")
+		width := i64(math.round(f64(phys_w) / scale))
+		height := i64(math.round(f64(phys_h) / scale))
+		t_num := jsonx.get_int(m, "transform")
+		if t_num % 2 == 1 {
 			width, height = height, width
 		}
+		hz := jsonx.get_f64(m, "refreshRate")
 		append(&outputs, model.Output{
 			name         = strings.clone(jsonx.get_string(m, "name"), allocator),
 			description  = strings.clone(jsonx.get_string(m, "description"), allocator),
@@ -254,8 +537,10 @@ parse_monitors :: proc(v: json.Value, allocator := context.allocator) -> []model
 			width        = width,
 			height       = height,
 			scale        = scale,
-			refresh_rate = jsonx.get_f64(m, "refreshRate"),
+			refresh_rate = hz,
+			transform    = hypr_transform_name(t_num),
 			is_focused   = jsonx.get_bool(m, "focused"),
+			modes        = parse_hypr_modes(m, phys_w, phys_h, hz, allocator),
 		})
 	}
 	slice.sort_by(outputs[:], proc(a, b: model.Output) -> bool {
@@ -263,6 +548,17 @@ parse_monitors :: proc(v: json.Value, allocator := context.allocator) -> []model
 		if a.y != b.y { return a.y < b.y }
 		return a.name < b.name
 	})
+	has_origin := false
+	for &o in outputs {
+		if o.x == 0 && o.y == 0 {
+			o.is_primary = true
+			has_origin = true
+			break
+		}
+	}
+	if !has_origin && len(outputs) > 0 {
+		outputs[0].is_primary = true
+	}
 	return outputs[:]
 }
 
