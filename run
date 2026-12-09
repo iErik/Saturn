@@ -1,0 +1,132 @@
+#!/bin/sh
+# Run any application in the Saturn repository from one entry point.
+# Run `./run --help` to see all available targets.
+set -eu
+
+self=$0
+if command -v readlink >/dev/null 2>&1; then
+	resolved=$(readlink -f -- "$self" 2>/dev/null || true)
+	if [ -n "$resolved" ]; then
+		self=$resolved
+	fi
+fi
+root=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
+
+saturnctl_bin="$root/saturnctl/build/saturnctl"
+
+usage() {
+	cat <<EOF
+Usage: $(basename -- "$0") <target> [args...]
+
+Targets:
+  shell, pleamar     Run the Pleamar Shell (shells/pleamar/saturn.plm)
+  quickshell, qs     Run the Quickshell Shell (shells/quickshell)
+  pinboard [file]    Run Pinboard, optionally opening a .pin board
+  settings           Run Saturn Settings (shells/pleamar/settings.plm)
+  picker             Run the Pleamar colour picker overlay
+  daemon             Build and run the saturnctl Daemon
+  saturnctl, ctl     Build and run the saturnctl CLI
+
+Any extra arguments are passed through to the underlying command.
+
+Examples:
+  $(basename -- "$0") daemon --debug
+  $(basename -- "$0") shell --no-hud
+  $(basename -- "$0") quickshell ipc call saturn status
+  $(basename -- "$0") pinboard path/to/board.pin
+  $(basename -- "$0") saturnctl workspaces
+EOF
+}
+
+require_cmd() {
+	if ! command -v "$1" >/dev/null 2>&1; then
+		echo "run: '$1' not found on PATH" >&2
+		exit 127
+	fi
+}
+
+build_saturnctl() {
+	if command -v make >/dev/null 2>&1 && command -v odin >/dev/null 2>&1; then
+		make -s -C "$root/saturnctl" build
+	elif [ ! -x "$saturnctl_bin" ]; then
+		echo "run: saturnctl is not built and 'make'/'odin' are not available on PATH" >&2
+		exit 127
+	fi
+}
+
+# Make a repo-built saturnctl discoverable by Pleamar scenes if not already on PATH.
+ensure_saturnctl_in_path() {
+	if [ -x "$saturnctl_bin" ]; then
+		PATH="$PATH:$root/saturnctl/build"
+		export PATH
+	fi
+}
+
+if [ "$#" -eq 0 ]; then
+	usage
+	exit 0
+fi
+
+target=$1
+shift
+
+case "$target" in
+-h|--help|help)
+	usage
+	;;
+shell|pleamar)
+	require_cmd pleamar
+	ensure_saturnctl_in_path
+	exec pleamar --scene "$root/shells/pleamar/saturn.plm" "$@" --no-hud
+	;;
+quickshell|qs)
+	require_cmd qs
+	exec qs -p "$root/shells/quickshell" "$@"
+	;;
+pinboard)
+	require_cmd pleamar
+	case "${1:-}" in
+	""|-*)
+		exec pleamar --scene "$root/apps/pinboard/pinboard.plm" --no-hud "$@"
+		;;
+	*)
+		if [ "$#" -eq 1 ]; then
+			exec "$root/apps/pinboard/scripts/open.sh" "$1"
+		fi
+		board_file=$1
+		shift
+		case "$board_file" in
+		file://*)
+			board_file=$(python3 -c 'import sys, urllib.parse; p = urllib.parse.urlparse(sys.argv[1]); print(urllib.parse.unquote(p.path))' "$board_file")
+			;;
+		esac
+		PINBOARD_OPEN_FILE=$(python3 -c 'import os, sys; print(os.path.abspath(os.path.expanduser(sys.argv[1])))' "$board_file")
+		export PINBOARD_OPEN_FILE
+		exec pleamar --scene "$root/apps/pinboard/pinboard.plm" --no-hud "$@"
+		;;
+	esac
+	;;
+settings)
+	require_cmd pleamar
+	exec pleamar --scene "$root/shells/pleamar/settings.plm" --answer-as saturn-settings --no-hud "$@"
+	;;
+picker)
+	require_cmd pleamar
+	ensure_saturnctl_in_path
+	exec pleamar --scene "$root/shells/pleamar/picker.plm" --no-hud --answer-as saturn-picker "$@"
+	;;
+daemon)
+	build_saturnctl
+	exec "$saturnctl_bin" daemon "$@"
+	;;
+saturnctl|ctl)
+	build_saturnctl
+	exec "$saturnctl_bin" "$@"
+	;;
+*)
+	echo "run: unknown target '$target'" >&2
+	echo >&2
+	usage >&2
+	exit 2
+	;;
+esac
