@@ -29,10 +29,71 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 DEFAULT_MAX_H = 1080
 THUMB_WIDTH = 160
+
+
+def is_nonseekable_anim(path: str) -> bool:
+    """Return True for animated image containers whose FFmpeg demuxer does not
+    support input-side seeking (-ss before -i), -sseof, or -stream_loop -1."""
+    return Path(path).suffix.lower() == ".webp"
+
+
+def webp_last_frame_sec(path: str) -> float | None:
+    """Return the start timestamp (in seconds) of the final ANMF frame in an
+    animated WebP file, or None if unavailable."""
+    p = Path(path)
+    try:
+        file_size = p.stat().st_size
+        with p.open("rb") as fp:
+            header = fp.read(20)
+            if len(header) < 20 or header[:4] != b"RIFF" or header[8:12] != b"WEBP":
+                return None
+            if header[12:16] != b"VP8X":
+                return None
+            vp8x_size = struct.unpack_from("<I", header, 16)[0]
+            if vp8x_size < 10:
+                return None
+            vp8x = fp.read(10)
+            if len(vp8x) < 10 or not (vp8x[0] & 0x02):
+                return None
+            extra = (vp8x_size - 10) + (vp8x_size & 1)
+            if extra > 0:
+                fp.seek(extra, os.SEEK_CUR)
+
+            frames = 0
+            total_ms = 0
+            last_dur_ms = 0
+            while fp.tell() + 8 <= file_size:
+                ch = fp.read(8)
+                if len(ch) < 8:
+                    break
+                fourcc = ch[:4]
+                chunk_size = struct.unpack_from("<I", ch, 4)[0]
+                padded = chunk_size + (chunk_size & 1)
+                if fourcc == b"ANMF" and chunk_size >= 16:
+                    anmf = fp.read(16)
+                    if len(anmf) < 16:
+                        break
+                    last_dur_ms = int.from_bytes(anmf[12:15], "little")
+                    frames += 1
+                    total_ms += last_dur_ms
+                    skip = padded - 16
+                else:
+                    skip = padded
+                if skip > 0:
+                    next_pos = fp.tell() + skip
+                    if next_pos > file_size:
+                        break
+                    fp.seek(next_pos)
+    except OSError:
+        return None
+    if frames <= 0:
+        return None
+    return max(0.0, (total_ms - last_dur_ms) / 1000.0)
 
 
 def build_vf(max_h: int) -> str:
@@ -43,7 +104,92 @@ def build_vf(max_h: int) -> str:
     return "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuvj420p"
 
 
+def run_play_nonseekable(path: str, start_sec: float, max_h: int, speed: float) -> None:
+    """Loop playback for animated WebP using filter-graph trim + realtime pacing
+    and clean per-loop ffmpeg restarts (since webp_anim rejects input seek and
+    -stream_loop -1)."""
+    base_vf = build_vf(max_h)
+    rate = max(0.25, min(4.0, speed))
+    rate_str = f"{rate:g}"
+    realtime = f"realtime=speed={rate_str}:limit=10"
+
+    active: list[subprocess.Popen | None] = [None]
+    stopping = False
+
+    def _forward_stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+        p = active[0]
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+            except OSError:
+                pass
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _forward_stop)
+    signal.signal(signal.SIGINT, _forward_stop)
+    signal.signal(signal.SIGPIPE, _forward_stop)
+
+    def _run_pass(vf_expr: str) -> tuple[int, float]:
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            path,
+            "-an",
+            "-sn",
+            "-dn",
+            "-vf",
+            vf_expr,
+            "-f",
+            "mjpeg",
+            "-q:v",
+            "4",
+            "-",
+        ]
+        t0 = time.monotonic()
+        proc = subprocess.Popen(cmd, stdout=sys.stdout.buffer)
+        active[0] = proc
+        try:
+            rc = proc.wait()
+        finally:
+            active[0] = None
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        return rc, time.monotonic() - t0
+
+    if start_sec > 0.02:
+        first_vf = f"trim=start={start_sec:.6f},setpts=PTS-STARTPTS,{base_vf},{realtime}"
+        rc, _ = _run_pass(first_vf)
+        if stopping or rc != 0 or sys.stdout.closed:
+            return
+
+    loop_vf = f"{base_vf},{realtime}"
+    fast_passes = 0
+    while not stopping:
+        rc, elapsed = _run_pass(loop_vf)
+        if stopping or rc != 0 or sys.stdout.closed:
+            return
+        if elapsed < 0.02:
+            fast_passes += 1
+            if fast_passes >= 3:
+                return
+        else:
+            fast_passes = 0
+
+
 def run_play(path: str, start_sec: float, max_h: int, speed: float) -> None:
+    if is_nonseekable_anim(path):
+        run_play_nonseekable(path, start_sec, max_h, speed)
+        return
+
     vf = build_vf(max_h)
     rate = max(0.25, min(4.0, speed))
     rate_str = f"{rate:g}"
@@ -126,7 +272,12 @@ def run_play(path: str, start_sec: float, max_h: int, speed: float) -> None:
     os.execvp("ffmpeg", loop_cmd)
 
 
-def extract_frame(path: str, seek_args: list[str], vf: str) -> bytes:
+def extract_frame(
+    path: str,
+    seek_args: list[str],
+    vf: str,
+    output_seek_args: list[str] | None = None,
+) -> bytes:
     cmd = [
         "ffmpeg",
         "-hide_banner",
@@ -135,6 +286,7 @@ def extract_frame(path: str, seek_args: list[str], vf: str) -> bytes:
         *seek_args,
         "-i",
         path,
+        *(output_seek_args or []),
         "-frames:v",
         "1",
         "-an",
@@ -158,12 +310,22 @@ def run_still(path: str, pos_sec: float, max_h: int) -> None:
     vf = build_vf(max_h)
     pos = max(0.0, pos_sec)
 
-    jpeg = extract_frame(path, ["-ss", f"{pos:.6f}"], vf)
-    if not jpeg and pos > 0.0:
-        # Near or at EOF: grab the final decodable frame instead of emitting nothing.
-        jpeg = extract_frame(path, ["-sseof", "-0.1"], vf)
-    if not jpeg:
-        jpeg = extract_frame(path, ["-ss", "0"], vf)
+    if is_nonseekable_anim(path):
+        out_seek = ["-ss", f"{pos:.6f}"] if pos > 0.0 else []
+        jpeg = extract_frame(path, [], vf, out_seek)
+        if not jpeg and pos > 0.0:
+            last_sec = webp_last_frame_sec(path)
+            if last_sec is not None:
+                jpeg = extract_frame(path, [], vf, ["-ss", f"{last_sec:.6f}"])
+        if not jpeg:
+            jpeg = extract_frame(path, [], vf)
+    else:
+        jpeg = extract_frame(path, ["-ss", f"{pos:.6f}"], vf)
+        if not jpeg and pos > 0.0:
+            # Near or at EOF: grab the final decodable frame instead of emitting nothing.
+            jpeg = extract_frame(path, ["-sseof", "-0.1"], vf)
+        if not jpeg:
+            jpeg = extract_frame(path, ["-ss", "0"], vf)
     if not jpeg:
         sys.exit(1)
 
@@ -214,15 +376,17 @@ def run_thumbs(path: str, start_frame: int, count: int, fps: float, total_frames
         start_sec = req_start / fps
         tmp_dir = Path(tempfile.mkdtemp(prefix=".chunk-", dir=str(cache)))
         try:
+            seek_pair = ["-ss", f"{start_sec:.6f}"]
+            nonseek = is_nonseekable_anim(path)
             cmd = [
                 "ffmpeg",
                 "-hide_banner",
                 "-loglevel",
                 "error",
-                "-ss",
-                f"{start_sec:.6f}",
+                *([] if nonseek else seek_pair),
                 "-i",
                 path,
+                *(seek_pair if nonseek and start_sec > 0.0 else []),
                 "-frames:v",
                 str(req_count),
                 "-an",

@@ -15,7 +15,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Action | Input |
 |---|---|
 | Paste image / copied media files | `Ctrl+V` |
-| Drop images, videos (`.mp4`/`.webm`/`.mkv`/`.mov`), or `.pin` boards | Drag & drop onto the window |
+| Drop images, videos (`.mp4`/`.webm`/`.mkv`/`.mov`, animated `.webp`), or `.pin` boards | Drag & drop onto the window |
 | Select & bring to front | Left-click item (videos remain clickable to control playback while locked) |
 | Play / pause selected video | Video HUD button or `K` |
 | Cycle playback speed (`x1`, `x0.5`, `x0.25`, `x2`) | Video HUD speed button |

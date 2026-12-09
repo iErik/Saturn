@@ -130,13 +130,24 @@ def resolve_board_items(root: Path, board: dict | None) -> dict | None:
             if not abs_path.is_file():
                 continue
             it["abs"] = str(abs_path)
-            if abs_path.suffix.lower() in VIDEO_EXTS:
+            ext = abs_path.suffix.lower()
+            if ext in VIDEO_EXTS:
                 it["is_video"] = True
                 if not it.get("duration") or not it.get("fps"):
                     vmeta = probe_video(abs_path)
                     if vmeta:
-                        it.setdefault("duration", vmeta["duration"])
-                        it.setdefault("fps", vmeta["fps"])
+                        if not it.get("duration"):
+                            it["duration"] = vmeta["duration"]
+                        if not it.get("fps"):
+                            it["fps"] = vmeta["fps"]
+            elif ext == ".webp":
+                ameta = probe_animated_webp(abs_path)
+                if ameta:
+                    it["is_video"] = True
+                    if not it.get("duration"):
+                        it["duration"] = ameta["duration"]
+                    if not it.get("fps"):
+                        it["fps"] = ameta["fps"]
             valid_items.append(it)
         board["items"] = valid_items
     return board
@@ -400,9 +411,96 @@ def probe_video(path: Path) -> dict | None:
     }
 
 
+def probe_animated_webp(path: Path) -> dict | None:
+    """Detect animated WebP files by scanning RIFF VP8X/ANMF chunks.
+
+    Returns video metadata {w, h, duration, fps, is_video: True} when the file
+    has the VP8X animation flag set, at least 2 ANMF frames, and `ffmpeg` is
+    available for decoding; otherwise returns None (static image).
+    """
+    if not shutil.which("ffmpeg"):
+        return None
+    try:
+        file_size = path.stat().st_size
+        with path.open("rb") as fp:
+            header = fp.read(20)
+            if len(header) < 20 or header[:4] != b"RIFF" or header[8:12] != b"WEBP":
+                return None
+            if header[12:16] != b"VP8X":
+                return None
+            vp8x_size = struct.unpack_from("<I", header, 16)[0]
+            if vp8x_size < 10:
+                return None
+            vp8x = fp.read(10)
+            if len(vp8x) < 10:
+                return None
+            flags = vp8x[0]
+            if not (flags & 0x02):
+                return None
+            w = 1 + int.from_bytes(vp8x[4:7], "little")
+            h = 1 + int.from_bytes(vp8x[7:10], "little")
+            if w <= 0 or h <= 0:
+                return None
+
+            extra_vp8x = (vp8x_size - 10) + (vp8x_size & 1)
+            if extra_vp8x > 0:
+                fp.seek(extra_vp8x, os.SEEK_CUR)
+
+            frames = 0
+            total_ms = 0
+            while fp.tell() + 8 <= file_size:
+                ch = fp.read(8)
+                if len(ch) < 8:
+                    break
+                fourcc = ch[:4]
+                chunk_size = struct.unpack_from("<I", ch, 4)[0]
+                padded = chunk_size + (chunk_size & 1)
+                if fourcc == b"ANMF" and chunk_size >= 16:
+                    anmf = fp.read(16)
+                    if len(anmf) < 16:
+                        break
+                    dur_ms = int.from_bytes(anmf[12:15], "little")
+                    frames += 1
+                    total_ms += dur_ms
+                    skip = padded - 16
+                else:
+                    skip = padded
+                if skip > 0:
+                    next_pos = fp.tell() + skip
+                    if next_pos > file_size:
+                        break
+                    fp.seek(next_pos)
+    except OSError:
+        return None
+
+    if frames <= 1:
+        return None
+
+    if total_ms > 0:
+        duration = round(total_ms / 1000.0, 4)
+        raw_fps = frames / (total_ms / 1000.0)
+        fps = round(max(1.0, min(240.0, raw_fps)), 4)
+    else:
+        fps = 10.0
+        duration = round(frames / fps, 4)
+
+    return {
+        "w": w,
+        "h": h,
+        "duration": duration,
+        "fps": fps,
+        "is_video": True,
+    }
+
+
 def probe_media(path: Path) -> dict | None:
-    if path.suffix.lower() in VIDEO_EXTS:
+    ext = path.suffix.lower()
+    if ext in VIDEO_EXTS:
         return probe_video(path)
+    if ext == ".webp":
+        ameta = probe_animated_webp(path)
+        if ameta is not None:
+            return ameta
     dims = probe_dimensions(path)
     if not dims:
         return None
@@ -771,23 +869,27 @@ def cmd_paste_clipboard(base_id: str, work_dir: str | None = None):
             print(json.dumps({"ok": False, "reason": "error", "detail": str(exc), "types": offered}))
             return
 
-        dims = probe_dimensions(dst)
-        if not dims:
+        meta = probe_media(dst)
+        if not meta:
             dst.unlink(missing_ok=True)
             print(json.dumps({"ok": False, "reason": "unreadable", "types": offered}))
             return
-        w, h = dims
+        item = {
+            "id": safe_base,
+            "rel": rel,
+            "abs": str(dst),
+            "w": meta["w"],
+            "h": meta["h"],
+            "name": f"{safe_base}{chosen_ext}",
+        }
+        if meta.get("is_video"):
+            item["is_video"] = True
+            item["duration"] = meta.get("duration", 0.0)
+            item["fps"] = meta.get("fps", 30.0)
         print(json.dumps({
             "ok": True,
-            "kind": "image",
-            "items": [{
-                "id": safe_base,
-                "rel": rel,
-                "abs": str(dst),
-                "w": w,
-                "h": h,
-                "name": f"{safe_base}{chosen_ext}",
-            }],
+            "kind": "video" if meta.get("is_video") else "image",
+            "items": [item],
         }))
         return
 
