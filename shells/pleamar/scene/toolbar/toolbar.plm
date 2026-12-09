@@ -2,10 +2,11 @@
 // (pill/toolbar_button.plm). The glass grows upwards by `toolbar_h` across the
 // pill's whole width (`pill_top`, glass.plm), still one piece, and the toolbar
 // holds five tools, centred: camera, video, colour picker, Pinboard and
-// clipboard. The colour picker opens a third level above the toolbar
-// (picker.plm); Pinboard focuses or launches the standalone Pinboard app;
-// clipboard opens the clipboard history above the toolbar (the Control
-// Center's clipboard page); the others do nothing yet. It closes when the
+// clipboard. Camera opens the Saturn Screenshot tool (snap.plm); the colour
+// picker opens a third level above the toolbar (picker.plm); Pinboard focuses
+// or launches the standalone Pinboard app; clipboard opens the clipboard
+// history above the toolbar (the Control Center's clipboard page); video is
+// not implemented yet. It closes when the
 // button is pressed again, when the Control Center opens, or when clicking
 // outside the widget (except while the colour picker is open).
 
@@ -45,9 +46,10 @@ part Toolbar {
                 prop tb_camera_hover = 0 ~quick
                 box { at: 20, toolbar_h / 2; size: 32, 32; corner: 16; color: veil; opacity: tb_camera_hover }
                 figure tool_camera { at: 20, toolbar_h / 2; size: icon, icon; color: ink }
-                zone box tb_camera_hit { at: 20, toolbar_h / 2; size: 38, 36; corner: 16; cursor: pointer; label: "Camera" }
+                zone box tb_camera_hit { at: 20, toolbar_h / 2; size: 38, 36; corner: 16; cursor: pointer; label: "Screenshot" }
                 on enter tb_camera_hit { tb_camera_hover: 1 }
                 on leave tb_camera_hit { tb_camera_hover: 0 }
+                on press tb_camera_hit { cc_moving = true; emit snap_open(screen.index) }
             }
             group {
                 size: 40, toolbar_h

@@ -1546,6 +1546,23 @@ on("settings_open", function()
 	run("sh", { SETTINGS_SCRIPT }, nil, { output = false })
 end)
 
+-- Screenshot tool: closes the Toolbar / Control Center, then launches Snap on
+-- the clicked monitor after a short delay so the collapsing Toolbar is not
+-- captured in the screenshot.
+local SNAP_SCRIPT = "scripts/snap.sh"
+
+on("snap_open", function(s)
+	moving()
+	picker_close()
+	if fact.cc_open then
+		fact.cc_open = false
+		cc_closed()
+	end
+	fact.toolbar_open = false
+	local out_name = screen_name(arg(s, "s")) or ""
+	run("sh", { SNAP_SCRIPT, out_name, "340" }, nil, { output = false })
+end)
+
 on("fact:cc_page", function(page)
 	moving()
 	want_scan()

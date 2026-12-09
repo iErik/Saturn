@@ -1,0 +1,840 @@
+// Saturn Screenshot Tool (Snap): freezes the active Output before drawing,
+// lets you drag an area (or press F for the full Output), resize/move the
+// selection, annotate with pen, arrows, shapes, text, numbered markers,
+// redaction bars, highlighter and eraser, OCR text or auto-redact private
+// details, drag the finished image into any app, or Save / Copy it.
+//
+// Launched by the Toolbar's camera button via `scripts/snap.sh`:
+//   pleamar --scene shells/pleamar/snap.plm --answer-as saturn-snap --no-hud
+
+import "common/skins.plm"
+
+scene Snap {
+    surface {
+        size: full, full
+        anchor: top_left
+        margin: 0
+        level: overlay
+        reserve: -1
+        keyboard: exclusive while phase > 0
+    }
+
+    permissions {
+        run: "sh", "pleamar", "notify-send", "magick", "saturnctl"
+        services: "files"
+    }
+
+    font file "fonts/Geist-Regular.otf"
+    font file "fonts/Geist-Medium.otf"
+    font file "fonts/Geist-SemiBold.otf"
+    font file "fonts/GeistMono-SemiBold.otf"
+
+    // --- Saturn Active Skin & live Appearance overrides (loaded from settings.json) ---
+    fact skin: liquid | frosted | classic = liquid
+    fact light_mode = false
+    fact use_custom_accent = false
+    fact accent_r = 0.612
+    fact accent_g = 0.769
+    fact accent_b = 1.0
+    fact use_custom_tint = false
+    fact tint_r = 0.078
+    fact tint_g = 0.090
+    fact tint_b = 0.110
+    fact tint_intensity = 24
+    fact corner_override = -1
+    // Computed by snap.luau from the active accent's luminance so icons & labels
+    // on the active tool bead and Copy button always have crisp contrast.
+    fact accent_dark_text = true
+
+    let on_accent = if(accent_dark_text, #10141c, #ffffff)
+    let hud_ink = #f5f7fa
+
+    // --- Capture & selection state ---
+    fact phase = 0         // 0 capturing (draws nothing), 1 picking, 2 selected & annotating
+    fact full = 0          // 1 full-screen preview mode
+    fact fo_x = 0
+    fact fo_y = 0
+    fact fo_w = 1
+    fact fo_h = 1
+    fact vs = 1
+    fact vx = 0
+    fact vy = 0
+
+    text shot_path = ""
+    image shot = from shot_path, 1920, 1080
+    image shotv = from shot_path, 1080, 1920
+    image shotw = from shot_path, 3440, 1440
+
+    event do_copy ->
+    event do_save ->
+    event do_quit ->
+
+    // 0 select, 1 move area, 2 pen, 3 arrow, 4 rectangle, 5 ellipse,
+    // 6 text, 7 marker, 8 redact, 9 highlighter, 10 eraser
+    fact tool = 1
+    fact col = 0           // 0..8: red, orange, yellow, green, blue, indigo, violet, white, black
+    fact sz = 1            // 0 thin, 1 medium, 2 thick
+
+    // Annotations (scene coordinates)
+    model marks max 128 { k: number; x0: number; y0: number; x1: number; y1: number; c: number; w: number; n: number; s: text; bx0: number; by0: number; bx1: number; by1: number }
+    model segs max 1024 { x0: number; y0: number; x1: number; y1: number; c: number; w: number; hl: number; m: number }
+
+    fact dragging = 0
+    fact ax = 0
+    fact ay = 0
+    fact qx = 0
+    fact qy = 0
+    fact px = 0
+    fact py = 0
+    fact typing = 0
+    fact tx = 0
+    fact ty_ = 0
+    text tq = ""
+    fact selm = -1
+    fact mvx = 0
+    fact mvy = 0
+    fact erasing = 0
+    fact can_undo = false
+    fact can_redo = false
+
+    event pen_down ->
+    event pen_pt ->
+    event pen_up ->
+    event shape_add ->
+    event marker_add ->
+    event txt_at ->
+    event txt_commit ->
+    event sel_at ->
+    event sel_move ->
+    event mk_del ->
+    event erase_down ->
+    event erase_pt ->
+    event erase_up ->
+    event do_undo ->
+    event do_redo ->
+
+    // Optional window rects (provided via SNAP_WINDOWS when available)
+    model wins max 32 { x: number; y: number; w: number; h: number }
+
+    // Drag-out pre-rendered image
+    text drag_path = ""
+    fact drag_ready = false
+    event do_dropped ->
+
+    // OCR & auto-redact (tesseract)
+    fact busy = 0
+    fact tip = 0
+    text toast = ""
+    fact toast_on = false
+    event do_ocr_copy ->
+    event do_hide ->
+
+    spring pop = 318, 20
+    prop toast_k = 0 ~pop
+    follow toast_k = if(toast_on, 1, 0)
+    prop ti = 1 ~pop
+    prop ci = 0 ~pop
+    prop pv = 0 ~pop
+
+    let W = screen.width
+    let H = screen.height
+
+    // Selection geometry
+    fact sx = 0
+    fact sy = 0
+    fact sw = 0
+    fact sh = 0
+    fact x0 = 0
+    fact y0 = 0
+    fact picking = 0
+    fact scrw = 0
+    fact bx = 0
+    fact by = 0
+    fact bw = 0
+    fact bh = 0
+
+    // Floating toolbar geometry (11 tools, 9 colors, stroke size, undo/redo,
+    // drag-out, OCR, auto-redact, Save, Copy — 1178 px total).
+    let bw_ = 1178
+    let tbx = clamp(sx + sw / 2 - bw_ / 2, 16, max(16, W - bw_ - 16))
+    let below_ = sy + sh + 22
+    let above_ = sy - 34 - 30 - 52
+    let tby = if(below_ + 52 + 34 <= H, below_, if(above_ >= 8, above_, H - 52 - 50))
+    let tl = tbx + 26
+    let ty = tby + 26
+    let abx = tbx + 754
+
+    let cyc = if(sy > 40, sy - 34, sy + 8)
+    follow pv = if(phase == 2, 1, 0)
+    follow ti = tool
+    follow ci = col
+    let hx = tl + ti * 40
+    let cx_ = tbx + 474 + ci * 26
+
+    // Tooltip chip above (or below) a toolbar button
+    component Tip(n: number, x: number, y: number, w: number, words: text) {
+        group {
+            show: tip == n and pv > 0.9
+            body {
+                color: plate
+                glass: glass_amt
+                frost: max(frost_amt, 70%)
+                tint: max(tint_amt, 20%)
+                smoke: smoke_amt
+                border: 1, rim_line
+                shadow: 0, 4, 14, shadow_a
+                box { at: x, y; size: w, 28; corner: 14 }
+            }
+            text words { at: x, y; anchor: center; size: 13; weight: 600; color: ink; family: "Geist" }
+        }
+    }
+
+    // Arrow, rectangle, or ellipse mark from (x0, y0) to (x1, y1)
+    component Shape(k: number, x0: number, y0: number, x1: number, y1: number, tone: color, w: number) {
+        let aa = atan2(y1 - y0, x1 - x0)
+        let al = 8 + 3.2 * w
+        line { from: x0, y0; to: x1 - cos(aa) * al * 0.7, y1 - sin(aa) * al * 0.7; width: w; color: tone; show: k == 3 }
+        path {
+            at: x1, y1
+            color: tone
+            show: k == 3
+            move 0, 0
+            line -cos(aa) * al + sin(aa) * al * 0.55, -sin(aa) * al - cos(aa) * al * 0.55
+            line -cos(aa) * al - sin(aa) * al * 0.55, -sin(aa) * al + cos(aa) * al * 0.55
+            close
+        }
+        box { from: min(x0, x1), min(y0, y1); size: max(1, abs(x1 - x0)), max(1, abs(y1 - y0)); corner: 3; stroke: w; color: tone; show: k == 4 }
+        let erx = max(1, abs(x1 - x0) / 2)
+        let ery = max(1, abs(y1 - y0) / 2)
+        path {
+            at: (x0 + x1) / 2, (y0 + y1) / 2
+            stroke: w
+            color: tone
+            show: k == 5
+            move erx, 0
+            curve 0.70711 * erx, 0.70711 * ery via erx, 0.41421 * ery
+            curve 0, ery via 0.41421 * erx, ery
+            curve -0.70711 * erx, 0.70711 * ery via -0.41421 * erx, ery
+            curve -erx, 0 via -erx, 0.41421 * ery
+            curve -0.70711 * erx, -0.70711 * ery via -erx, -0.41421 * ery
+            curve 0, -ery via -0.41421 * erx, -ery
+            curve 0.70711 * erx, -0.70711 * ery via 0.41421 * erx, -ery
+            curve erx, 0 via erx, -0.41421 * ery
+        }
+    }
+
+    // --- Frozen screen ---
+    image shot { at: 0, 0; size: W, H; show: phase > 0 and full == 0 and W >= H and W <= 2 * H }
+    image shotw { at: 0, 0; size: W, H; show: phase > 0 and full == 0 and W > 2 * H }
+    image shotv { at: 0, 0; size: W, H; show: phase > 0 and full == 0 and H > W }
+
+    // Full-screen preview mode: blurred backdrop + scaled-down capture above the toolbar
+    group {
+        show: phase > 0 and full == 1
+        blur: 14
+        image shot { at: 0, 0; size: W, H; show: W >= H and W <= 2 * H }
+        image shotw { at: 0, 0; size: W, H; show: W > 2 * H }
+        image shotv { at: 0, 0; size: W, H; show: H > W }
+    }
+    image shot { at: vx, vy; size: W * vs, H * vs; show: phase > 0 and full == 1 and W >= H and W <= 2 * H }
+    image shotw { at: vx, vy; size: W * vs, H * vs; show: phase > 0 and full == 1 and W > 2 * H }
+    image shotv { at: vx, vy; size: W * vs, H * vs; show: phase > 0 and full == 1 and H > W }
+
+    // --- Annotations (clipped inside the selection, in export z-order) ---
+    group {
+        show: phase > 0 and sw > 1
+        clip inset 0 box { from: sx, sy; size: max(1, sw), max(1, sh) }
+
+        // Redactions (solid black bars)
+        for r in marks {
+            group {
+                show: r.k == 8
+                clip inset 0 box { from: r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0); size: max(1, r.x1 - r.x0), max(1, r.y1 - r.y0) }
+                box { from: r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0); size: max(1, r.x1 - r.x0), max(1, r.y1 - r.y0); color: #000000 }
+            }
+        }
+        // Highlighter strokes
+        group {
+            opacity: 42%
+            for sg in segs {
+                line { from: sg.x0 + if(sg.m == selm, mvx, 0), sg.y0 + if(sg.m == selm, mvy, 0); to: sg.x1 + if(sg.m == selm, mvx, 0), sg.y1 + if(sg.m == selm, mvy, 0); width: sg.w; color: pick(sg.c, #ff5c5c, #ff9f45, #ffd93d, #5fd068, #3fa9ff, #5b5bf0, #b66cff, #ffffff, #000000); show: sg.hl == 1 }
+            }
+        }
+        // Arrows, rectangles, ellipses
+        for r in marks {
+            Shape(r.k, r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0), r.x1 + if(r.index == selm, mvx, 0), r.y1 + if(r.index == selm, mvy, 0), pick(r.c, #ff5c5c, #ff9f45, #ffd93d, #5fd068, #3fa9ff, #5b5bf0, #b66cff, #ffffff, #000000), r.w)
+        }
+        // Pen strokes
+        for sg in segs {
+            line { from: sg.x0 + if(sg.m == selm, mvx, 0), sg.y0 + if(sg.m == selm, mvy, 0); to: sg.x1 + if(sg.m == selm, mvx, 0), sg.y1 + if(sg.m == selm, mvy, 0); width: sg.w; color: pick(sg.c, #ff5c5c, #ff9f45, #ffd93d, #5fd068, #3fa9ff, #5b5bf0, #b66cff, #ffffff, #000000); show: sg.hl == 0 }
+        }
+        // Numbered markers & text labels
+        for r in marks {
+            ellipse { at: r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0); radius: r.w; color: pick(r.c, #ff5c5c, #ff9f45, #ffd93d, #5fd068, #3fa9ff, #5b5bf0, #b66cff, #ffffff, #000000); show: r.k == 7 }
+            group {
+                show: r.k == 7
+                pivot: r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0)
+                scale: r.w / 16
+                text number(r.n, 0) { at: r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0); anchor: center; size: 18; weight: 700; color: if(r.c == 8, #ffffff, #10161a); family: "Geist" }
+            }
+            group {
+                show: r.k == 6
+                pivot: r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0)
+                scale: r.w / 26
+                text r.s { at: r.x0 + if(r.index == selm, mvx, 0), r.y0 + if(r.index == selm, mvy, 0); anchor: left center; size: 26; weight: 600; color: pick(r.c, #ff5c5c, #ff9f45, #ffd93d, #5fd068, #3fa9ff, #5b5bf0, #b66cff, #ffffff, #000000); family: "Geist" }
+            }
+            // Selected mark outline (Select tool)
+            box { from: r.bx0 - 6 + if(r.index == selm, mvx, 0), r.by0 - 6 + if(r.index == selm, mvy, 0); size: r.bx1 - r.bx0 + 12, r.by1 - r.by0 + 12; corner: 6; stroke: 1.4; color: hud_ink; opacity: 85%; show: r.index == selm and tool == 0 }
+        }
+
+        // Live preview while dragging a shape or redaction box
+        group {
+            show: dragging == 1 and tool >= 3 and tool <= 5
+            Shape(tool, ax, ay, qx, qy, pick(col, #ff5c5c, #ff9f45, #ffd93d, #5fd068, #3fa9ff, #5b5bf0, #b66cff, #ffffff, #000000), pick(sz, 3, 5, 9))
+        }
+        box { from: min(ax, qx), min(ay, qy); size: max(1, abs(qx - ax)), max(1, abs(qy - ay)); corner: 0; color: #000000; opacity: 85%; show: dragging == 1 and tool == 8 }
+        box { from: min(ax, qx), min(ay, qy); size: max(1, abs(qx - ax)), max(1, abs(qy - ay)); corner: 3; stroke: 1.5; color: hud_ink; opacity: 80%; show: dragging == 1 and tool == 8 }
+    }
+
+    // Eraser cursor ring while held
+    ellipse { at: px, py; radius: 10; stroke: 1.5; color: hud_ink; opacity: 85%; show: erasing == 1 }
+
+    // Live text input field
+    group {
+        show: typing == 1
+        pivot: tx, ty_
+        scale: pick(sz, 18, 26, 38) / 26
+        input tq { at: tx, ty_; width: 640; size: 26; weight: 600; color: pick(col, #ff5c5c, #ff9f45, #ffd93d, #5fd068, #3fa9ff, #5b5bf0, #b66cff, #ffffff, #000000); family: "Geist"; placeholder: "Type, then Enter"; label: "Text on the picture" }
+    }
+
+    // --- Dimmed surround outside the selection ---
+    box { from: 0, 0; size: W, sy; color: #000000; opacity: 58%; show: phase > 0 }
+    box { from: 0, sy + sh; size: W, H - sy - sh; color: #000000; opacity: 58%; show: phase > 0 }
+    box { from: 0, sy; size: sx, sh; color: #000000; opacity: 58%; show: phase > 0 }
+    box { from: sx + sw, sy; size: W - sx - sw, sh; color: #000000; opacity: 58%; show: phase > 0 }
+
+    // --- Selection border and 8 circular resize handles ---
+    box { from: sx, sy; size: sw, sh; corner: 2; stroke: 1.5; color: hud_ink; show: phase > 0 and sw > 1 }
+    repeat k in 0..8 {
+        let hdx = sx + pick(k, 0, 0.5, 1, 1, 1, 0.5, 0, 0) * sw
+        let hdy = sy + pick(k, 0, 0, 0, 0.5, 1, 1, 1, 0.5) * sh
+        ellipse { at: hdx, hdy; radius: 6; color: #101417; opacity: 70%; show: phase == 2 }
+        ellipse { at: hdx, hdy; radius: 4; color: hud_ink; show: phase == 2 }
+    }
+
+    // Phase 1 prompt
+    group {
+        show: phase == 1 and sw <= 8
+        text "Drag an area to capture" { at: W / 2, 46; anchor: center; size: 17; weight: 600; color: hud_ink; family: "Geist" }
+        text "F  full screen      Esc  close" { at: W / 2, 70; anchor: center; size: 12; color: hud_ink; opacity: 64%; family: "Geist" }
+    }
+
+    // --- Dragging out a new selection ---
+    zone box zpick { from: 0, 0; size: W, H; cursor: crosshair; active: phase > 0 and full == 0 }
+    on press zpick { picking = 1; x0 = pointer.x; y0 = pointer.y; phase = 1; sw = 0; sh = 0 }
+    on drag zpick while picking == 1 {
+        sx = min(x0, clamp(x0 + drag.dx, 0, W))
+        sy = min(y0, clamp(y0 + drag.dy, 0, H))
+        sw = abs(clamp(x0 + drag.dx, 0, W) - x0)
+        sh = abs(clamp(y0 + drag.dy, 0, H) - y0)
+    }
+    on release zpick { picking = 0; phase = if(sw > 8 and sh > 8, 2, 1) }
+    on change phase { scrw = W }
+
+    let ix0 = vx + fo_x * W * vs
+    let iy0 = vy + fo_y * H * vs
+    let ix1 = ix0 + fo_w * W * vs
+    let iy1 = iy0 + fo_h * H * vs
+    on change full while full == 1 {
+        vs = (H - 166) / H
+        vx = (W - W * (H - 166) / H) / 2
+        vy = 36
+        sx = vx + fo_x * W * vs
+        sy = 36 + fo_y * H * vs
+        sw = fo_w * W * vs
+        sh = fo_h * H * vs
+        scrw = W
+        phase = 2
+    }
+
+    // Optional window hover/click zones
+    repeat i in 0..32 {
+        let wa = clamp(wins.$i.x, 0, W)
+        let wb = clamp(wins.$i.y, 0, H)
+        let wc = clamp(wins.$i.x + wins.$i.w, 0, W)
+        let wd = clamp(wins.$i.y + wins.$i.h, 0, H)
+        group {
+            show: phase == 1 and sw <= 8 and wz.$i.hover > 0.5
+            clip inset 0 box { from: wa, wb; size: max(1, wc - wa), max(1, wd - wb) }
+            image shot { at: 0, 0; size: W, H; show: W >= H and W <= 2 * H }
+            image shotw { at: 0, 0; size: W, H; show: W > 2 * H }
+            image shotv { at: 0, 0; size: W, H; show: H > W }
+        }
+        box { from: wa, wb; size: max(1, wc - wa), max(1, wd - wb); corner: 6; stroke: 2; color: accent; show: phase == 1 and sw <= 8 and wz.$i.hover > 0.5 }
+        zone box wz.$i { from: wa, wb; size: max(1, wc - wa), max(1, wd - wb); cursor: crosshair; active: phase > 0 and full == 0 and wc - wa > 4 and wd - wb > 4; label: "Window" }
+        on press wz.$i { picking = 1; x0 = pointer.x; y0 = pointer.y; phase = 1; sw = 0; sh = 0 }
+        on release wz.$i while sw > 8 and sh > 8 { picking = 0; phase = 2 }
+        on release wz.$i while not (sw > 8 and sh > 8) { picking = 0; sx = wa; sy = wb; sw = wc - wa; sh = wd - wb; phase = 2 }
+    }
+
+    // --- Moving the selection area (tool 1) ---
+    zone box zsel { from: sx + 6, sy + 6; size: max(1, sw - 12), max(1, sh - 12); cursor: if(zsel.pressed > 0.5, grabbing, grab); active: phase == 2 and tool == 1 }
+    on press zsel { bx = sx; by = sy }
+    on drag zsel { sx = clamp(bx + drag.dx, ix0, ix1 - sw); sy = clamp(by + drag.dy, iy0, iy1 - sh) }
+
+    // --- Selecting & moving marks (tool 0) ---
+    zone box zmove { from: sx + 6, sy + 6; size: max(1, sw - 12), max(1, sh - 12); cursor: if(zmove.pressed > 0.5, grabbing, grab); active: phase == 2 and tool == 0; label: "Pick a mark" }
+    on press zmove { px = pointer.x; py = pointer.y; mvx = 0; mvy = 0; emit sel_at }
+    on drag zmove while selm >= 0 { mvx = drag.dx; mvy = drag.dy }
+    on release zmove while selm >= 0 { emit sel_move }
+
+    // --- Drawing & erasing inside the selection (tools 2..10) ---
+    zone box zdraw { from: sx + 6, sy + 6; size: max(1, sw - 12), max(1, sh - 12); cursor: crosshair; active: phase == 2 and tool >= 2 and tool <= 10; label: "Draw" }
+    on press zdraw while tool == 2 or tool == 9 { px = pointer.x; py = pointer.y; emit pen_down }
+    on drag zdraw while tool == 2 or tool == 9 { px = pointer.x; py = pointer.y; emit pen_pt }
+    on release zdraw while tool == 2 or tool == 9 { emit pen_up }
+    on press zdraw while (tool >= 3 and tool <= 5) or tool == 8 { ax = pointer.x; ay = pointer.y; qx = pointer.x; qy = pointer.y; dragging = 1 }
+    on drag zdraw while dragging == 1 { qx = clamp(pointer.x, sx, sx + sw); qy = clamp(pointer.y, sy, sy + sh) }
+    on release zdraw while dragging == 1 { emit shape_add }
+    on press zdraw while tool == 10 { px = pointer.x; py = pointer.y; erasing = 1; emit erase_down }
+    on drag zdraw while tool == 10 { px = pointer.x; py = pointer.y; emit erase_pt }
+    on release zdraw while tool == 10 { erasing = 0; emit erase_up }
+    on press zdraw while tool == 7 { px = pointer.x; py = pointer.y; emit marker_add }
+    on press zdraw while tool == 6 { px = pointer.x; py = pointer.y; emit txt_at; focus tq }
+    on submit tq { emit txt_commit }
+
+    // --- 8 resize handle hit zones ---
+    zone box zh0 { at: sx + 0 * sw, sy + 0 * sh; size: 26, 26; corner: 13; cursor: nwse_resize; active: phase == 2 }
+    on press zh0 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh0 {
+        sx = clamp(bx + drag.dx, ix0, bx + bw - 24)
+        sw = bw + bx - clamp(bx + drag.dx, ix0, bx + bw - 24)
+        sy = clamp(by + drag.dy, iy0, by + bh - 24)
+        sh = bh + by - clamp(by + drag.dy, iy0, by + bh - 24)
+    }
+    zone box zh1 { at: sx + 0.5 * sw, sy + 0 * sh; size: 26, 26; corner: 13; cursor: ns_resize; active: phase == 2 }
+    on press zh1 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh1 {
+        sx = bx
+        sw = bw
+        sy = clamp(by + drag.dy, iy0, by + bh - 24)
+        sh = bh + by - clamp(by + drag.dy, iy0, by + bh - 24)
+    }
+    zone box zh2 { at: sx + 1 * sw, sy + 0 * sh; size: 26, 26; corner: 13; cursor: nesw_resize; active: phase == 2 }
+    on press zh2 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh2 {
+        sx = bx
+        sw = clamp(bw + drag.dx, 24, ix1 - bx)
+        sy = clamp(by + drag.dy, iy0, by + bh - 24)
+        sh = bh + by - clamp(by + drag.dy, iy0, by + bh - 24)
+    }
+    zone box zh3 { at: sx + 1 * sw, sy + 0.5 * sh; size: 26, 26; corner: 13; cursor: ew_resize; active: phase == 2 }
+    on press zh3 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh3 {
+        sx = bx
+        sw = clamp(bw + drag.dx, 24, ix1 - bx)
+        sy = by
+        sh = bh
+    }
+    zone box zh4 { at: sx + 1 * sw, sy + 1 * sh; size: 26, 26; corner: 13; cursor: nwse_resize; active: phase == 2 }
+    on press zh4 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh4 {
+        sx = bx
+        sw = clamp(bw + drag.dx, 24, ix1 - bx)
+        sy = by
+        sh = clamp(bh + drag.dy, 24, iy1 - by)
+    }
+    zone box zh5 { at: sx + 0.5 * sw, sy + 1 * sh; size: 26, 26; corner: 13; cursor: ns_resize; active: phase == 2 }
+    on press zh5 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh5 {
+        sx = bx
+        sw = bw
+        sy = by
+        sh = clamp(bh + drag.dy, 24, iy1 - by)
+    }
+    zone box zh6 { at: sx + 0 * sw, sy + 1 * sh; size: 26, 26; corner: 13; cursor: nesw_resize; active: phase == 2 }
+    on press zh6 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh6 {
+        sx = clamp(bx + drag.dx, ix0, bx + bw - 24)
+        sw = bw + bx - clamp(bx + drag.dx, ix0, bx + bw - 24)
+        sy = by
+        sh = clamp(bh + drag.dy, 24, iy1 - by)
+    }
+    zone box zh7 { at: sx + 0 * sw, sy + 0.5 * sh; size: 26, 26; corner: 13; cursor: ew_resize; active: phase == 2 }
+    on press zh7 { bx = sx; by = sy; bw = sw; bh = sh }
+    on drag zh7 {
+        sx = clamp(bx + drag.dx, ix0, bx + bw - 24)
+        sw = bw + bx - clamp(bx + drag.dx, ix0, bx + bw - 24)
+        sy = by
+        sh = bh
+    }
+
+    // --- Dimension badge above top-left corner of selection ---
+    body {
+        color: plate
+        glass: glass_amt
+        frost: max(frost_amt, 70%)
+        tint: max(tint_amt, 18%)
+        smoke: smoke_amt
+        refraction: min(refract, 80%)
+        border: 1, rim_line
+        shadow: 0, 4, 14, shadow_a
+        show: phase > 0 and sw > 2
+        box { from: sx, cyc; size: 108, 26; corner: 13 }
+    }
+    text number(sw, 0) { at: sx + 46, cyc + 13; anchor: right center; size: 13; weight: 600; color: ink; family: "Geist Mono"; show: phase > 0 and sw > 2 }
+    text "×" { at: sx + 54, cyc + 13; anchor: center; size: 13; color: ink; opacity: 60%; family: "Geist"; show: phase > 0 and sw > 2 }
+    text number(sh, 0) { at: sx + 62, cyc + 13; anchor: left center; size: 13; weight: 600; color: ink; family: "Geist Mono"; show: phase > 0 and sw > 2 }
+
+    // --- Floating Liquid Glass Toolbar Pill ---
+    let pty = tby + 14 * (1 - pv)
+    body {
+        color: plate
+        glass: glass_amt
+        opacity: pv
+        show: pv > 0.01
+        lens: true
+        frost: max(frost_amt, 70%)
+        tint: max(tint_amt, 16%)
+        smoke: smoke_amt
+        refraction: refract
+        dispersion: disperse
+        highlight: shine_amt
+        shine: pointer
+        border: 1, rim_line
+        shadow: 0, 8, 24, shadow_a
+        box { from: tbx, pty; size: bw_, 52; corner: 26 }
+    }
+
+    // Sliding accent bead behind the active tool
+    body {
+        color: accent
+        opacity: pv
+        rim: 22%
+        shadow: 0, 0, 10, 38%, accent
+        show: pv > 0.01
+        box { at: hx, ty + 14 * (1 - pv); size: 38, 38; corner: 13 }
+    }
+
+    group {
+        opacity: pv
+        move: 0, 14 * (1 - pv)
+
+        // 0 select
+        path { at: tl + 0 * 40, ty; color: mix(ink, on_accent, tool == 0); move -5, -8; line -5, 8; line -1, 4; line 3, 10; line 5, 9; line 1, 3; line 6, 3; close }
+        // 1 move the area
+        path { at: tl + 1 * 40, ty; stroke: 2.2; color: mix(ink, on_accent, tool == 1); move -9, 0; line 9, 0 }
+        path { at: tl + 1 * 40, ty; stroke: 2.2; color: mix(ink, on_accent, tool == 1); move 0, -9; line 0, 9 }
+        path { at: tl + 1 * 40, ty; stroke: 2.2; color: mix(ink, on_accent, tool == 1); move -6, -3; line -9, 0; line -6, 3 }
+        path { at: tl + 1 * 40, ty; stroke: 2.2; color: mix(ink, on_accent, tool == 1); move 6, -3; line 9, 0; line 6, 3 }
+        path { at: tl + 1 * 40, ty; stroke: 2.2; color: mix(ink, on_accent, tool == 1); move -3, -6; line 0, -9; line 3, -6 }
+        path { at: tl + 1 * 40, ty; stroke: 2.2; color: mix(ink, on_accent, tool == 1); move -3, 6; line 0, 9; line 3, 6 }
+        // 2 pen
+        path { at: tl + 2 * 40, ty; stroke: 2.4; color: mix(ink, on_accent, tool == 2); move -9, 5; curve -2, -3 via -6, -9; curve 4, 3 via 2, 6; curve 9, -5 via 8, 0 }
+        // 3 arrow
+        path { at: tl + 3 * 40, ty; stroke: 2.4; color: mix(ink, on_accent, tool == 3); move -8, 8; line 7, -7 }
+        path { at: tl + 3 * 40, ty; stroke: 2.4; color: mix(ink, on_accent, tool == 3); move -1, -8; line 8, -8; line 8, 1 }
+        // 4 rectangle
+        box { at: tl + 4 * 40, ty; size: 18, 13; corner: 3; stroke: 2.2; color: mix(ink, on_accent, tool == 4) }
+        // 5 ellipse
+        ellipse { at: tl + 5 * 40, ty; radius: 8; stroke: 2.2; color: mix(ink, on_accent, tool == 5) }
+        // 6 text
+        text "T" { at: tl + 6 * 40, ty; anchor: center; size: 20; weight: 600; color: mix(ink, on_accent, tool == 6); family: "Geist" }
+        // 7 marker
+        ellipse { at: tl + 7 * 40, ty; radius: 9; stroke: 2.2; color: mix(ink, on_accent, tool == 7) }
+        text "1" { at: tl + 7 * 40, ty; anchor: center; size: 12; weight: 700; color: mix(ink, on_accent, tool == 7); family: "Geist" }
+        // 8 redact
+        repeat j in 0..9 {
+            box { at: tl + 8 * 40 - 6 + mod(j, 3) * 6, ty - 6 + floor(j / 3) * 6; size: 5, 5; corner: 1; color: mix(ink, on_accent, tool == 8); opacity: pick(mod(j * 4, 5), 100%, 55%, 80%, 35%, 65%) }
+        }
+        // 9 highlighter
+        box { at: tl + 9 * 40, ty + 6; size: 22, 7; corner: 2; color: mix(ink, on_accent, tool == 9); opacity: 45% }
+        path { at: tl + 9 * 40 + 1, ty - 3; color: mix(ink, on_accent, tool == 9); move -7, 6; line 3, -6; line 8, -2; line -2, 10; close }
+        // 10 eraser
+        box { at: tl + 10 * 40, ty; size: 9, 20; corner: 3; rotate: 40deg; color: mix(ink, on_accent, tool == 10) }
+        box { at: tl + 10 * 40 + 5, ty + 8; size: 14, 3; corner: 1; color: mix(ink, on_accent, tool == 10); opacity: 70% }
+
+        zone box tz0 { at: tl + 0 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Select" }
+        zone box tz1 { at: tl + 1 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Move the area" }
+        zone box tz2 { at: tl + 2 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Pen" }
+        zone box tz3 { at: tl + 3 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Arrow" }
+        zone box tz4 { at: tl + 4 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Rectangle" }
+        zone box tz5 { at: tl + 5 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Ellipse" }
+        zone box tz6 { at: tl + 6 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Text" }
+        zone box tz7 { at: tl + 7 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Marker" }
+        zone box tz8 { at: tl + 8 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Redact" }
+        zone box tz9 { at: tl + 9 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Highlighter" }
+        zone box tz10 { at: tl + 10 * 40, ty; size: 38, 38; corner: 13; cursor: pointer; label: "Eraser" }
+        on press tz0 { tool = 0 }
+        on press tz1 { tool = 1 }
+        on press tz2 { tool = 2 }
+        on press tz3 { tool = 3 }
+        on press tz4 { tool = 4 }
+        on press tz5 { tool = 5 }
+        on press tz6 { tool = 6 }
+        on press tz7 { tool = 7 }
+        on press tz8 { tool = 8 }
+        on press tz9 { tool = 9 }
+        on press tz10 { tool = 10 }
+
+        // Hairline between tools and colors
+        box { at: tbx + 450, ty; size: 1, 24; color: ink; opacity: 22% }
+
+        // Nine color swatches with sliding active ring
+        ellipse { at: cx_, ty; radius: 12; stroke: 2; color: ink }
+        ellipse { at: tbx + 474 + 0 * 26, ty; radius: 8; color: #ff5c5c }
+        ellipse { at: tbx + 474 + 1 * 26, ty; radius: 8; color: #ff9f45 }
+        ellipse { at: tbx + 474 + 2 * 26, ty; radius: 8; color: #ffd93d }
+        ellipse { at: tbx + 474 + 3 * 26, ty; radius: 8; color: #5fd068 }
+        ellipse { at: tbx + 474 + 4 * 26, ty; radius: 8; color: #3fa9ff }
+        ellipse { at: tbx + 474 + 5 * 26, ty; radius: 8; color: #5b5bf0 }
+        ellipse { at: tbx + 474 + 6 * 26, ty; radius: 8; color: #b66cff }
+        ellipse { at: tbx + 474 + 7 * 26, ty; radius: 8; color: #ffffff }
+        ellipse { at: tbx + 474 + 8 * 26, ty; radius: 8; color: #000000 }
+        ellipse { at: tbx + 474 + 8 * 26, ty; radius: 8; stroke: 1; color: #ffffff; opacity: 35% }
+
+        zone box cz0 { at: tbx + 474 + 0 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Red" }
+        zone box cz1 { at: tbx + 474 + 1 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Orange" }
+        zone box cz2 { at: tbx + 474 + 2 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Yellow" }
+        zone box cz3 { at: tbx + 474 + 3 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Green" }
+        zone box cz4 { at: tbx + 474 + 4 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Blue" }
+        zone box cz5 { at: tbx + 474 + 5 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Indigo" }
+        zone box cz6 { at: tbx + 474 + 6 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Violet" }
+        zone box cz7 { at: tbx + 474 + 7 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "White" }
+        zone box cz8 { at: tbx + 474 + 8 * 26, ty; size: 24, 24; corner: 12; cursor: pointer; label: "Black" }
+        on press cz0 { col = 0 }
+        on press cz1 { col = 1 }
+        on press cz2 { col = 2 }
+        on press cz3 { col = 3 }
+        on press cz4 { col = 4 }
+        on press cz5 { col = 5 }
+        on press cz6 { col = 6 }
+        on press cz7 { col = 7 }
+        on press cz8 { col = 8 }
+
+        box { at: tbx + 706, ty; size: 1, 24; color: ink; opacity: 22% }
+
+        // Stroke size toggle
+        ellipse { at: tbx + 730, ty; radius: pick(sz, 2.5, 4, 6); color: ink }
+        ellipse { at: tbx + 730, ty; radius: 11; stroke: 1.2; color: ink; opacity: 35% }
+        zone box zsz { at: tbx + 730, ty; size: 30, 30; corner: 15; cursor: pointer; label: "Stroke size" }
+        on press zsz { sz = mod(sz + 1, 3) }
+
+        // --- Actions section ---
+        box { at: abx, ty; size: 1, 24; color: ink; opacity: 22% }
+
+        // Undo & Redo
+        path { at: abx + 24, ty; stroke: 2.4; color: ink; opacity: if(can_undo, 100%, 38%); move 6, 6; curve -4, -2 via 5, -6; line -2, -6 }
+        path { at: abx + 24, ty; stroke: 2.4; color: ink; opacity: if(can_undo, 100%, 38%); move 1, -10; line -5, -5; line 1, 0 }
+        path { at: abx + 64, ty; stroke: 2.4; color: ink; opacity: if(can_redo, 100%, 38%); move -6, 6; curve 4, -2 via -5, -6; line 2, -6 }
+        path { at: abx + 64, ty; stroke: 2.4; color: ink; opacity: if(can_redo, 100%, 38%); move -1, -10; line 5, -5; line -1, 0 }
+        zone box zundo { at: abx + 24, ty; size: 34, 34; corner: 13; cursor: pointer; label: "Undo"; active: can_undo }
+        zone box zredo { at: abx + 64, ty; size: 34, 34; corner: 13; cursor: pointer; label: "Redo"; active: can_redo }
+        on press zundo { emit do_undo }
+        on press zredo { emit do_redo }
+
+        box { at: abx + 88, ty; size: 1, 24; color: ink; opacity: 22% }
+
+        // Drag out picture handle
+        repeat j in 0..6 {
+            ellipse { at: abx + 101 + mod(j, 2) * 5, ty - 6 + floor(j / 2) * 6; radius: 1.6; color: ink; opacity: if(drag_ready, 100%, 38%) }
+        }
+        box { at: abx + 118, ty; size: 14, 12; corner: 2; stroke: 1.8; color: ink; opacity: if(drag_ready, 100%, 38%) }
+        path { at: abx + 118, ty; color: ink; opacity: if(drag_ready, 100%, 38%); move -5, 4; line -1, -1; line 2, 2; line 5, -1; line 5, 4; close }
+        zone box zdrag { at: abx + 112, ty; size: 36, 36; corner: 13; cursor: if(zdrag.pressed > 0.5, grabbing, grab); carries: "{drag_path}"; active: drag_ready; label: "Drag the picture out" }
+        on carry zdrag { emit do_dropped }
+
+        // OCR copy text
+        box { at: abx + 152, ty; size: 18, 22; corner: 3; stroke: 1.8; color: ink; opacity: if(busy == 1, 38%, 100%) }
+        repeat j in 0..3 {
+            box { at: abx + 152 - if(j == 2, 2, 0), ty - 5 + j * 5; size: if(j == 2, 6, 10), 1.8; corner: 0.9; color: ink; opacity: if(busy == 1, 38%, 100%) }
+        }
+        zone box zocr { at: abx + 152, ty; size: 36, 36; corner: 13; cursor: pointer; active: busy == 0; label: "Copy the text" }
+        on press zocr { scrw = W; busy = 1; emit do_ocr_copy }
+
+        // Auto-redact private info
+        path { at: abx + 192, ty; stroke: 1.8; color: ink; opacity: if(busy == 1, 38%, 100%); move -10, 0; curve 10, 0 via 0, -9; curve -10, 0 via 0, 9 }
+        ellipse { at: abx + 192, ty; radius: 3; color: ink; opacity: if(busy == 1, 38%, 100%) }
+        path { at: abx + 192, ty; stroke: 1.8; color: ink; opacity: if(busy == 1, 38%, 100%); move -8, 8; line 8, -8 }
+        zone box zhide { at: abx + 192, ty; size: 36, 36; corner: 13; cursor: pointer; active: busy == 0; label: "Redact private info" }
+        on press zhide { scrw = W; busy = 1; emit do_hide }
+
+        box { at: abx + 216, ty; size: 1, 24; color: ink; opacity: 22% }
+
+        // Save (outlined pill) and Copy (filled primary accent pill)
+        box { at: abx + 272, ty; size: 80, 36; corner: 18; stroke: 1.4; color: ink; opacity: 55% }
+        text "Save" { at: abx + 272, ty; anchor: center; size: 15; weight: 600; color: ink; family: "Geist" }
+
+        body {
+            color: accent
+            opacity: 100%
+            rim: 22%
+            shadow: 0, 0, 12, 36%, accent
+            box { at: abx + 368, ty; size: 96, 36; corner: 18 }
+        }
+        text "Copy" { at: abx + 368, ty; anchor: center; size: 15; weight: 700; color: on_accent; family: "Geist" }
+
+        zone box zsave { at: abx + 272, ty; size: 80, 36; corner: 18; cursor: pointer; label: "Save" }
+        zone box zcopy { at: abx + 368, ty; size: 96, 36; corner: 18; cursor: pointer; label: "Copy" }
+        on press zsave { scrw = W; emit do_save }
+        on press zcopy { scrw = W; emit do_copy }
+
+        // Tooltips (400 ms hover delay)
+        let tipy = if(tby > 60, ty - 46, ty + 74)
+        on hover tz0 for 400ms { tip = 1 }
+        on leave tz0 { tip = 0 }
+        on press tz0 { tip = 0 }
+        on hover tz1 for 400ms { tip = 2 }
+        on leave tz1 { tip = 0 }
+        on press tz1 { tip = 0 }
+        on hover tz2 for 400ms { tip = 3 }
+        on leave tz2 { tip = 0 }
+        on press tz2 { tip = 0 }
+        on hover tz3 for 400ms { tip = 4 }
+        on leave tz3 { tip = 0 }
+        on press tz3 { tip = 0 }
+        on hover tz4 for 400ms { tip = 5 }
+        on leave tz4 { tip = 0 }
+        on press tz4 { tip = 0 }
+        on hover tz5 for 400ms { tip = 6 }
+        on leave tz5 { tip = 0 }
+        on press tz5 { tip = 0 }
+        on hover tz6 for 400ms { tip = 7 }
+        on leave tz6 { tip = 0 }
+        on press tz6 { tip = 0 }
+        on hover tz7 for 400ms { tip = 8 }
+        on leave tz7 { tip = 0 }
+        on press tz7 { tip = 0 }
+        on hover tz8 for 400ms { tip = 9 }
+        on leave tz8 { tip = 0 }
+        on press tz8 { tip = 0 }
+        on hover tz9 for 400ms { tip = 10 }
+        on leave tz9 { tip = 0 }
+        on press tz9 { tip = 0 }
+        on hover tz10 for 400ms { tip = 11 }
+        on leave tz10 { tip = 0 }
+        on press tz10 { tip = 0 }
+        on hover cz0 for 400ms { tip = 12 }
+        on leave cz0 { tip = 0 }
+        on press cz0 { tip = 0 }
+        on hover cz1 for 400ms { tip = 13 }
+        on leave cz1 { tip = 0 }
+        on press cz1 { tip = 0 }
+        on hover cz2 for 400ms { tip = 14 }
+        on leave cz2 { tip = 0 }
+        on press cz2 { tip = 0 }
+        on hover cz3 for 400ms { tip = 15 }
+        on leave cz3 { tip = 0 }
+        on press cz3 { tip = 0 }
+        on hover cz4 for 400ms { tip = 16 }
+        on leave cz4 { tip = 0 }
+        on press cz4 { tip = 0 }
+        on hover cz5 for 400ms { tip = 17 }
+        on leave cz5 { tip = 0 }
+        on press cz5 { tip = 0 }
+        on hover cz6 for 400ms { tip = 18 }
+        on leave cz6 { tip = 0 }
+        on press cz6 { tip = 0 }
+        on hover cz7 for 400ms { tip = 19 }
+        on leave cz7 { tip = 0 }
+        on press cz7 { tip = 0 }
+        on hover cz8 for 400ms { tip = 20 }
+        on leave cz8 { tip = 0 }
+        on press cz8 { tip = 0 }
+        on hover zsz for 400ms { tip = 21 }
+        on leave zsz { tip = 0 }
+        on press zsz { tip = 0 }
+        on hover zundo for 400ms { tip = 22 }
+        on leave zundo { tip = 0 }
+        on press zundo { tip = 0 }
+        on hover zredo for 400ms { tip = 23 }
+        on leave zredo { tip = 0 }
+        on press zredo { tip = 0 }
+        on hover zdrag for 400ms { tip = 24 }
+        on leave zdrag { tip = 0 }
+        on press zdrag { tip = 0 }
+        on hover zocr for 400ms { tip = 25 }
+        on leave zocr { tip = 0 }
+        on press zocr { tip = 0 }
+        on hover zhide for 400ms { tip = 26 }
+        on leave zhide { tip = 0 }
+        on press zhide { tip = 0 }
+        on hover zsave for 400ms { tip = 27 }
+        on leave zsave { tip = 0 }
+        on press zsave { tip = 0 }
+        on hover zcopy for 400ms { tip = 28 }
+        on leave zcopy { tip = 0 }
+        on press zcopy { tip = 0 }
+
+        Tip(1, tl + 0 * 40, tipy, 178, "Select and move marks")
+        Tip(2, tl + 1 * 40, tipy, 120, "Move the area")
+        Tip(3, tl + 2 * 40, tipy, 50, "Pen")
+        Tip(4, tl + 3 * 40, tipy, 64, "Arrow")
+        Tip(5, tl + 4 * 40, tipy, 92, "Rectangle")
+        Tip(6, tl + 5 * 40, tipy, 76, "Ellipse")
+        Tip(7, tl + 6 * 40, tipy, 56, "Text")
+        Tip(8, tl + 7 * 40, tipy, 138, "Numbered marker")
+        Tip(9, tl + 8 * 40, tipy, 120, "Redact an area")
+        Tip(10, tl + 9 * 40, tipy, 106, "Highlighter")
+        Tip(11, tl + 10 * 40, tipy, 70, "Eraser")
+        Tip(12, tbx + 474 + 0 * 26, tipy, 50, "Red")
+        Tip(13, tbx + 474 + 1 * 26, tipy, 76, "Orange")
+        Tip(14, tbx + 474 + 2 * 26, tipy, 74, "Yellow")
+        Tip(15, tbx + 474 + 3 * 26, tipy, 70, "Green")
+        Tip(16, tbx + 474 + 4 * 26, tipy, 60, "Blue")
+        Tip(17, tbx + 474 + 5 * 26, tipy, 72, "Indigo")
+        Tip(18, tbx + 474 + 6 * 26, tipy, 70, "Violet")
+        Tip(19, tbx + 474 + 7 * 26, tipy, 66, "White")
+        Tip(20, tbx + 474 + 8 * 26, tipy, 64, "Black")
+        Tip(21, tbx + 730, tipy, 104, "Stroke size")
+        Tip(22, abx + 24, tipy, 114, "Undo  Ctrl+Z")
+        Tip(23, abx + 64, tipy, 158, "Redo  Ctrl+Shift+Z")
+        Tip(24, abx + 112, tipy, 150, "Drag into any app")
+        Tip(25, abx + 152, tipy, 120, "Copy the text")
+        Tip(26, abx + 192, tipy, 162, "Redact private info")
+        Tip(27, abx + 272, tipy, 114, "Save  Ctrl+S")
+        Tip(28, abx + 368, tipy, 106, "Copy  Enter")
+
+        // Internal toast above the toolbar
+        group {
+            show: toast_k > 0.01 and pv > 0.9
+            opacity: clamp(toast_k, 0, 1)
+            scale: 0.9 + 0.1 * toast_k
+            pivot: tbx + bw_ / 2, tipy
+            measure toast_m
+            body {
+                color: plate
+                glass: glass_amt
+                frost: max(frost_amt, 70%)
+                tint: max(tint_amt, 20%)
+                smoke: smoke_amt
+                border: 1, rim_line
+                shadow: 0, 4, 16, shadow_a
+                box { at: tbx + bw_ / 2, tipy; size: toast_m.width + 36, 34; corner: 17 }
+            }
+            text toast { at: tbx + bw_ / 2, tipy; anchor: center; size: 14; weight: 600; color: ink; family: "Geist"; measure: toast_m }
+        }
+
+        // Shortcut hint line underneath the bar
+        text "Enter  copy      Ctrl+S  save      Ctrl+Z  undo      Esc  close" {
+            at: tbx + bw_ / 2, tby + 52 + 16
+            anchor: center
+            size: 12
+            color: hud_ink
+            opacity: 64%
+            family: "Geist"
+        }
+    }
+
+    // --- Keyboard shortcuts ---
+    on key Escape while typing == 1 { typing = 0; blur }
+    on key Escape while typing == 0 { emit do_quit }
+    on key f while phase == 1 and typing == 0 { full = 1 }
+    on key Return while phase == 2 and typing == 0 { scrw = W; emit do_copy }
+    on key Ctrl+s while phase == 2 { scrw = W; emit do_save }
+    on key Ctrl+z while typing == 0 { emit do_undo }
+    on key Ctrl+Shift+z while typing == 0 { emit do_redo }
+    on key Ctrl+y while typing == 0 { emit do_redo }
+    on key Delete while typing == 0 and tool == 0 and selm >= 0 { emit mk_del }
+    on key BackSpace while typing == 0 and tool == 0 and selm >= 0 { emit mk_del }
+}

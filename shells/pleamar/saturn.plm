@@ -31,7 +31,7 @@ scene Saturn {
     }
 
     permissions {
-        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "python3 scripts/weather.py", "pleamar", "wl-copy"
+        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "sh scripts/snap.sh", "python3 scripts/weather.py", "pleamar", "wl-copy"
         services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
@@ -168,6 +168,7 @@ scene Saturn {
     event clip_clear ->
     event pinboard_open ->
     event settings_open ->
+    event snap_open(s) ->
     fact settings_open_win = false
     fact settings_focused = false
 
