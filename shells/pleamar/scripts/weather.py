@@ -8,6 +8,7 @@ Caches results in `~/.cache/saturn/weather.json` for 20 minutes.
 Usage:
   python3 scripts/weather.py fetch [--force]
   python3 scripts/weather.py toggle-unit
+  python3 scripts/weather.py set-city [CITY]
 """
 
 from __future__ import annotations
@@ -108,6 +109,21 @@ def wmo_info(code: int, is_day: bool = True) -> tuple[str, int]:
     return ("Cloudy", 3)
 
 
+def format_place(city: str, region: str = "", country: str = "") -> str:
+    city = city.strip()
+    region = region.strip()
+    country = country.strip()
+    if not city:
+        return region or country or "Local"
+    # Prefer a short state/region code (e.g. "SP", "CA") or distinct region name;
+    # avoid duplicating when city and region share the same name (e.g. Sao Paulo).
+    if region and region.casefold() != city.casefold():
+        return f"{city}, {region}"
+    if country and country.casefold() != city.casefold():
+        return f"{city}, {country}"
+    return city
+
+
 def resolve_location(explicit_city: str) -> tuple[float, float, str] | None:
     if explicit_city:
         q = urllib.parse.quote(explicit_city)
@@ -119,23 +135,32 @@ def resolve_location(explicit_city: str) -> tuple[float, float, str] | None:
             lat = float(top["latitude"])
             lon = float(top["longitude"])
             name = str(top.get("name") or explicit_city)
-            return (lat, lon, name)
+            admin1 = str(top.get("admin1") or "")
+            cc = str(top.get("country_code") or "")
+            return (lat, lon, format_place(name, admin1, cc))
+        return None
 
-    # Auto-detect location by IP when no city is configured (or geocoding missed).
+    # Auto-detect location by IP when no city is configured.
     ip_data = http_json("https://ipwho.is/")
     if ip_data and ip_data.get("success") is True and "latitude" in ip_data and "longitude" in ip_data:
+        city = str(ip_data.get("city") or "")
+        region = str(ip_data.get("region_code") or ip_data.get("region") or "")
+        cc = str(ip_data.get("country_code") or "")
         return (
             float(ip_data["latitude"]),
             float(ip_data["longitude"]),
-            str(ip_data.get("city") or "Local"),
+            format_place(city, region, cc),
         )
 
-    ip_fb = http_json("http://ip-api.com/json/?fields=status,city,lat,lon")
+    ip_fb = http_json("http://ip-api.com/json/?fields=status,city,region,countryCode,lat,lon")
     if ip_fb and ip_fb.get("status") == "success":
+        city = str(ip_fb.get("city") or "")
+        region = str(ip_fb.get("region") or "")
+        cc = str(ip_fb.get("countryCode") or "")
         return (
             float(ip_fb["lat"]),
             float(ip_fb["lon"]),
-            str(ip_fb.get("city") or "Local"),
+            format_place(city, region, cc),
         )
     return None
 
@@ -182,12 +207,19 @@ def fetch_weather(force: bool = False) -> dict[str, Any]:
 
     loc = resolve_location(city_pref)
     if not loc:
+        if city_pref:
+            return {
+                "ok": False,
+                "unit": unit_sym,
+                "city": city_pref,
+                "error": "city_not_found",
+            }
         if cached and cached.get("ok") is True:
             return cached
         return {
             "ok": False,
             "unit": unit_sym,
-            "city": city_pref or "Offline",
+            "city": "Offline",
             "error": "location_failed",
         }
 
@@ -265,10 +297,32 @@ def toggle_unit() -> dict[str, Any]:
     return fetch_weather(force=True)
 
 
+def set_city(city: str) -> dict[str, Any]:
+    city = city.strip()
+    cfg = load_settings()
+    loc_cfg = cfg.setdefault("location", {})
+    if not isinstance(loc_cfg, dict):
+        loc_cfg = {}
+        cfg["location"] = loc_cfg
+    prev_city = str(loc_cfg.get("weather_city") or "")
+    loc_cfg["weather_city"] = city
+    save_settings(cfg)
+    res = fetch_weather(force=True)
+    # If an explicit city could not be geocoded, restore the previous preference
+    # so future auto-refreshes aren't stuck on a typo.
+    if not res.get("ok") and city:
+        loc_cfg["weather_city"] = prev_city
+        save_settings(cfg)
+    return res
+
+
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) >= 2 else "fetch"
     if cmd == "toggle-unit":
         print(json.dumps(toggle_unit()))
+    elif cmd == "set-city":
+        city = " ".join(sys.argv[2:]).strip()
+        print(json.dumps(set_city(city)))
     else:
         force = "--force" in sys.argv[2:]
         print(json.dumps(fetch_weather(force=force)))

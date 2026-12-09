@@ -29,6 +29,9 @@ scene Snap {
     font file "fonts/Geist-SemiBold.otf"
     font file "fonts/GeistMono-SemiBold.otf"
 
+    shader rim_light = file "shaders/rim_light.wgsl"
+    include "common/glass_frame.plm"
+
     // --- Saturn Active Skin & live Appearance overrides (loaded from settings.json) ---
     fact skin: liquid | frosted | classic = liquid
     fact light_mode = false
@@ -42,11 +45,7 @@ scene Snap {
     fact tint_b = 0.110
     fact tint_intensity = 24
     fact corner_override = -1
-    // Computed by snap.luau from the active accent's luminance so icons & labels
-    // on the active tool bead and Copy button always have crisp contrast.
-    fact accent_dark_text = true
 
-    let on_accent = if(accent_dark_text, #10141c, #ffffff)
     let hud_ink = #f5f7fa
 
     // --- Capture & selection state ---
@@ -175,16 +174,7 @@ scene Snap {
     component Tip(n: number, x: number, y: number, w: number, words: text) {
         group {
             show: tip == n and pv > 0.9
-            body {
-                color: plate
-                glass: glass_amt
-                frost: max(frost_amt, 70%)
-                tint: max(tint_amt, 20%)
-                smoke: smoke_amt
-                border: 1, rim_line
-                shadow: 0, 4, 14, shadow_a
-                box { at: x, y; size: w, 28; corner: 14 }
-            }
+            GlassFrame(w, 28, 14, use_lens: true, fx: x - w / 2, fy: y - 14, panel_mode: 0, shadow_on: true, track_hover: false)
             text words { at: x, y; anchor: center; size: 13; weight: 600; color: ink; family: "Geist" }
         }
     }
@@ -470,41 +460,17 @@ scene Snap {
     }
 
     // --- Dimension badge above top-left corner of selection ---
-    body {
-        color: plate
-        glass: glass_amt
-        frost: max(frost_amt, 70%)
-        tint: max(tint_amt, 18%)
-        smoke: smoke_amt
-        refraction: min(refract, 80%)
-        border: 1, rim_line
-        shadow: 0, 4, 14, shadow_a
+    group {
         show: phase > 0 and sw > 2
-        box { from: sx, cyc; size: 108, 26; corner: 13 }
+        GlassFrame(108, 26, 13, use_lens: true, fx: sx, fy: cyc, panel_mode: 0, shadow_on: true, track_hover: false)
+        text number(sw, 0) { at: sx + 46, cyc + 13; anchor: right center; size: 13; weight: 600; color: ink; family: "Geist Mono" }
+        text "×" { at: sx + 54, cyc + 13; anchor: center; size: 13; color: ink; opacity: 60%; family: "Geist" }
+        text number(sh, 0) { at: sx + 62, cyc + 13; anchor: left center; size: 13; weight: 600; color: ink; family: "Geist Mono" }
     }
-    text number(sw, 0) { at: sx + 46, cyc + 13; anchor: right center; size: 13; weight: 600; color: ink; family: "Geist Mono"; show: phase > 0 and sw > 2 }
-    text "×" { at: sx + 54, cyc + 13; anchor: center; size: 13; color: ink; opacity: 60%; family: "Geist"; show: phase > 0 and sw > 2 }
-    text number(sh, 0) { at: sx + 62, cyc + 13; anchor: left center; size: 13; weight: 600; color: ink; family: "Geist Mono"; show: phase > 0 and sw > 2 }
 
-    // --- Floating Liquid Glass Toolbar Pill ---
+    // --- Floating Liquid Glass Toolbar Pill (shared GlassFrame component) ---
     let pty = tby + 14 * (1 - pv)
-    body {
-        color: plate
-        glass: glass_amt
-        opacity: pv
-        show: pv > 0.01
-        lens: true
-        frost: max(frost_amt, 70%)
-        tint: max(tint_amt, 16%)
-        smoke: smoke_amt
-        refraction: refract
-        dispersion: disperse
-        highlight: shine_amt
-        shine: pointer
-        border: 1, rim_line
-        shadow: 0, 8, 24, shadow_a
-        box { from: tbx, pty; size: bw_, 52; corner: 26 }
-    }
+    GlassFrame(bw_, 52, 26, use_lens: true, fx: tbx, fy: pty, panel_mode: 0, shadow_on: true, track_hover: true, opacity_k: pv)
 
     // Sliding accent bead behind the active tool
     body {
@@ -802,16 +768,7 @@ scene Snap {
             scale: 0.9 + 0.1 * toast_k
             pivot: tbx + bw_ / 2, tipy
             measure toast_m
-            body {
-                color: plate
-                glass: glass_amt
-                frost: max(frost_amt, 70%)
-                tint: max(tint_amt, 20%)
-                smoke: smoke_amt
-                border: 1, rim_line
-                shadow: 0, 4, 16, shadow_a
-                box { at: tbx + bw_ / 2, tipy; size: toast_m.width + 36, 34; corner: 17 }
-            }
+            GlassFrame(toast_m.width + 36, 34, 17, use_lens: true, fx: tbx + bw_ / 2 - (toast_m.width + 36) / 2, fy: tipy - 17, panel_mode: 0, shadow_on: true, track_hover: false)
             text toast { at: tbx + bw_ / 2, tipy; anchor: center; size: 14; weight: 600; color: ink; family: "Geist"; measure: toast_m }
         }
 

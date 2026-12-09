@@ -14,6 +14,13 @@ library Skins {
     // Accents: the active Workspace's glow, sliders and switches; urgent Workspaces.
     let accent_default = if(light_mode, pick(skin, #3b7be5, #3470d8, #2f69cc), pick(skin, #9cc4ff, #b9d4ff, #7aa2f7))
     let accent = if(use_custom_accent, rgb(accent_r, accent_g, accent_b), accent_default)
+    let glass_acc_r = if(use_custom_accent, accent_r, if(light_mode, pick(skin, 0.231, 0.204, 0.184), pick(skin, 0.612, 0.725, 0.478)))
+    let glass_acc_g = if(use_custom_accent, accent_g, if(light_mode, pick(skin, 0.482, 0.439, 0.412), pick(skin, 0.769, 0.831, 0.635)))
+    let glass_acc_b = if(use_custom_accent, accent_b, if(light_mode, pick(skin, 0.898, 0.847, 0.800), pick(skin, 1.0, 1.0, 0.969)))
+    let glass_acc_packed = floor(clamp(glass_acc_r, 0, 1) * 63) + floor(clamp(glass_acc_g, 0, 1) * 63) * 64 + floor(clamp(glass_acc_b, 0, 1) * 63) * 4096
+    // Automatic high-contrast foreground color for icons/text on solid accent fills.
+    let accent_luma = 0.2126 * glass_acc_r + 0.7152 * glass_acc_g + 0.0722 * glass_acc_b
+    let on_accent = if(accent_luma > 0.50, #12151c, #ffffff)
     let warn = if(light_mode, pick(skin, #d47b1e, #cc7318, #c76b14), pick(skin, #ffb86b, #ffc58a, #e0af68))
 
     // The plates: the pill and the cards. With glass, this is the glass's tint.

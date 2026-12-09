@@ -60,63 +60,49 @@ part Glass {
     let panel_corner = min(card_corner, p_h / 2)
     let p_f = min(fillet, p_h / 2)
 
-    // The glass, twice: the same body, lit from two places. Closed, the light
-    // is the pointer (`shine: pointer`), which makes the small pill catch it
-    // as the hand moves. Open, it is a fixed light above the panel, where the
-    // edge light (below) has it too: the pointer's light turns round the rim
-    // in steps of 2 degrees, and over the big panel every small move of the
-    // pointer swung it a long way, so the glass seemed to blink. The two
-    // swap the moment the panel begins to grow.
+    // Smooth hover presence & fluid pointer coordinates in group-local space
+    // so the directional light shifts smoothly across the rim as you glide
+    // over the Control Bar, Toolbar, or Control Center — with zero 2° stepping
+    // and zero GPU cost while the cursor is away.
+    let glass_over = pill_body_hit.hover > 0.5 or panel_body_hit.hover > 0.5
+    prop glass_hover = 0 ~240ms
+    follow glass_hover = if(glass_over, 1, 0)
+    prop glass_px = 0 ~55ms
+    prop glass_py = 0 ~55ms
+    follow glass_px = if(glass_over, cursor.x - g_l, glass_px)
+    follow glass_py = if(glass_over, mod(cursor.y, 10000) - panel_top, glass_py)
+
+    // The glass body: handles real-time background frosting, refraction,
+    // chromatic Abbe dispersion, and subtle cylindrical lensing (`dome:`).
+    // Pleamar's built-in `shine: pointer` (which steps in coarse 2° jumps) and
+    // flat `highlight:` / `border:` are disabled on glass Skins so our custom
+    // physical bevel shader (`rim_light.wgsl`) owns all surface reflections.
+    // Tint stays strictly at `tint_amt` so opening sub-widgets never darkens
+    // or intensifies the frame's tint.
     body {
-        show: grow < 0.005
         color: plate
         glass: glass_amt
-        // More frost while the Control Center or the toolbar is open: a
-        // taller glass full of controls needs a calmer background than the
-        // thin pill.
-        frost: mix(frost_amt, 100%, max(grow, toolbar_k))
-        tint: mix(tint_amt, tint_amt + 12%, max(grow, toolbar_k))
+        frost: mix(frost_amt, max(frost_amt, 50%), max(grow, toolbar_k))
+        tint: tint_amt
         smoke: smoke_amt
-        // The pill keeps the Skin's glass. Open (the Control Center or the
-        // toolbar), it is thinner glass with little rainbow: a thick bevel
-        // shows what is well outside the glass, and on a tall panel that is
-        // past the edge of the held screenshot (saturn.plm, `lens hold`),
-        // whose last pixels it smeared into streaks along the rim. It also
-        // leaves its edge light to `rim_light` below: pleamar's own highlight
-        // and border are an even stroke all round, which on a big panel read
-        // as artificial.
-        refraction: mix(refract, 45%, max(grow, toolbar_k))
-        dispersion: mix(disperse, 20%, max(grow, toolbar_k))
-        highlight: mix(shine_amt, 45%, grow)
-        shine: pointer
-        border: 1, mix(rim_line, #ffffff00, grow)
+        refraction: mix(min(refract, 72%), 22%, max(grow, toolbar_k))
+        dispersion: mix(min(disperse, 50%), 12%, max(grow, toolbar_k))
+        mirror: pick(skin, 30%, 15%, 0%) * (1 - max(grow, toolbar_k))
+        vivid: mix(pick(skin, 114%, 108%, 100%), 104%, max(grow, toolbar_k))
+        dome: 0%
+        highlight: 0
+        shine: cx - 200, cy - 420
+        border: if(glass_amt > 0, 0, 1), rim_line
         shadow: 0, 4, 20, shadow_a
         include "glass_outline.plm"
     }
 
-    body {
-        show: grow >= 0.005
-        color: plate
-        glass: glass_amt
-        frost: mix(frost_amt, 100%, max(grow, toolbar_k))
-        tint: mix(tint_amt, tint_amt + 12%, max(grow, toolbar_k))
-        smoke: smoke_amt
-        refraction: mix(refract, 45%, max(grow, toolbar_k))
-        dispersion: mix(disperse, 20%, max(grow, toolbar_k))
-        highlight: mix(shine_amt, 45%, grow)
-        shine: cx - 260, cy - 520
-        border: 1, mix(rim_line, #ffffff00, grow)
-        shadow: 0, 4, 20, shadow_a
-        include "glass_outline.plm"
-    }
-
-    // The edge light (shaders/rim_light.wgsl), only on the Skins with glass: a
-    // thin rim lit where it faces a light above the panel's left part, a
-    // soft glow inside it and a faint echo on the far side. The
-    // shader reads this plain silhouette and draws the light instead of it.
+    // Physical Liquid Glass rim, bevel, caustic bounce, and continuous
+    // pointer-tracking reflection (shaders/rim_light.wgsl), active on all
+    // glass Skins both when the Control Bar is closed and when expanded.
     group {
-        show: grow > 0.01 and glass_amt > 0
-        shader: rim_light, edge_amt * grow, 0.18, -0.35
+        show: glass_amt > 0
+        shader: rim_light, edge_amt, if(light_mode, 1, 0), grow, glass_hover, glass_px, glass_py, glass_acc_packed, disperse
         include "glass_outline.plm"
     }
 }

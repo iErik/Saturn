@@ -12,10 +12,6 @@ local font_path: string? = nil
 ---------------------------------------------------------------------------
 
 local SKINS = { liquid = true, frosted = true, classic = true }
-local DEFAULT_ACCENT = {
-	dark = { liquid = { 0.612, 0.769, 1.0 }, frosted = { 0.725, 0.831, 1.0 }, classic = { 0.478, 0.635, 0.969 } },
-	light = { liquid = { 0.231, 0.482, 0.898 }, frosted = { 0.204, 0.439, 0.847 }, classic = { 0.184, 0.412, 0.800 } },
-}
 
 do
 	local saved = sys.ask("files.read", "settings.json", "json")
@@ -33,17 +29,6 @@ do
 		if type(saved.tint_intensity) == "number" then fact.tint_intensity = saved.tint_intensity end
 		if type(saved.corner_override) == "number" then fact.corner_override = saved.corner_override end
 	end
-
-	local r, g, b
-	if fact.use_custom_accent then
-		r, g, b = fact.accent_r, fact.accent_g, fact.accent_b
-	else
-		local mode = fact.light_mode and "light" or "dark"
-		local def = DEFAULT_ACCENT[mode][fact.skin] or DEFAULT_ACCENT.dark.liquid
-		r, g, b = def[1], def[2], def[3]
-	end
-	local luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
-	fact.accent_dark_text = luma > 0.54
 end
 
 ---------------------------------------------------------------------------

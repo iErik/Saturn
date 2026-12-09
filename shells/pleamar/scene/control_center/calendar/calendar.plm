@@ -14,111 +14,214 @@ part CalendarPanel {
         box { from: 0, 0; size: cal_w, 84; corner: 18; color: veil }
         box { from: 0.5, 0.5; size: cal_w - 1, 83; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
 
-        // Left: current weather icon + temperature + condition (click toggles °C/°F)
-        prop wx_unit_h = 0 ~quick
-        box { from: 6, 6; size: 176, 72; corner: 13; color: veil; opacity: wx_unit_h }
+        // --- Normal Weather Strip (hidden while editing location) ------------
+        group {
+            show: not wx_editing
 
-        figure sun { at: 36, 42; size: 30, 30; color: wx_sun_col; show: wx_icon == 0 }
-        figure wx_moon { at: 36, 42; size: 28, 28; color: accent; show: wx_icon == 1 }
-        figure wx_cloud_sun { at: 36, 42; size: 30, 30; color: wx_sun_col; show: wx_icon == 2 }
-        figure wx_cloud { at: 36, 42; size: 30, 30; color: ink; show: wx_icon == 3 }
-        figure wx_rain { at: 36, 42; size: 30, 30; color: accent; show: wx_icon == 4 }
-        figure wx_snow { at: 36, 42; size: 30, 30; color: ink; show: wx_icon == 5 }
-        figure wx_storm { at: 36, 42; size: 30, 30; color: warn; show: wx_icon == 6 }
-        figure wx_fog { at: 36, 42; size: 30, 30; color: ink_dim; show: wx_icon == 7 }
+            // Left top: current weather icon + temperature + condition (click toggles °C/°F)
+            prop wx_unit_h = 0 ~quick
+            box { from: 6, 5; size: 154, 46; corner: 12; color: veil; opacity: wx_unit_h }
 
-        text wx_temp {
-            at: 64, 30
-            anchor: left center
-            width: 112
-            lines: 1
-            size: 21
-            weight: 600
-            family: "Geist"
-            color: ink
-        }
-        text wx_cond {
-            at: 64, 53
-            anchor: left center
-            width: 114
-            lines: 1
-            size: 11.5
-            family: "Geist"
-            color: ink_dim
-        }
-        zone box wx_unit_hit {
-            from: 6, 6; size: 176, 72; corner: 13; cursor: pointer
-            active: cc_here and cc_page == calendar
-            label: "Toggle Celsius / Fahrenheit"
-            role: button
-        }
-        on enter wx_unit_hit { wx_unit_h: 1 }
-        on leave wx_unit_hit { wx_unit_h: 0 }
-        on press wx_unit_hit { emit wx_toggle_unit }
+            figure sun { at: 30, 28; size: 28, 28; color: wx_sun_col; show: wx_icon == 0 }
+            figure wx_moon { at: 30, 28; size: 26, 26; color: accent; show: wx_icon == 1 }
+            figure wx_cloud_sun { at: 30, 28; size: 28, 28; color: wx_sun_col; show: wx_icon == 2 }
+            figure wx_cloud { at: 30, 28; size: 28, 28; color: ink; show: wx_icon == 3 }
+            figure wx_rain { at: 30, 28; size: 28, 28; color: accent; show: wx_icon == 4 }
+            figure wx_snow { at: 30, 28; size: 28, 28; color: ink; show: wx_icon == 5 }
+            figure wx_storm { at: 30, 28; size: 28, 28; color: warn; show: wx_icon == 6 }
+            figure wx_fog { at: 30, 28; size: 28, 28; color: ink_dim; show: wx_icon == 7 }
 
-        // Vertical hairline divider
-        box { from: 188, 15; size: 1, 54; color: ink_faint }
+            text wx_temp {
+                at: 54, 20
+                anchor: left center
+                width: 102
+                lines: 1
+                size: 21
+                weight: 600
+                family: "Geist"
+                color: ink
+            }
+            text wx_cond {
+                at: 54, 39
+                anchor: left center
+                width: 102
+                lines: 1
+                size: 11.5
+                family: "Geist"
+                color: ink_dim
+            }
+            zone box wx_unit_hit {
+                from: 6, 5; size: 154, 46; corner: 12; cursor: pointer
+                active: cc_here and cc_page == calendar and not wx_editing
+                label: "Toggle Celsius / Fahrenheit"
+                role: button
+            }
+            on enter wx_unit_hit { wx_unit_h: 1 }
+            on leave wx_unit_hit { wx_unit_h: 0 }
+            on press wx_unit_hit { emit wx_toggle_unit }
 
-        // Right: 7-day forecast columns (click to refresh)
-        prop wx_ref_h = 0 ~quick
-        box { from: 194, 6; size: 360, 72; corner: 13; color: veil; opacity: 50% * wx_ref_h }
+            // Left bottom: Location pill (click to change city)
+            prop wx_loc_h = 0 ~quick
+            box { from: 6, 53; size: 154, 26; corner: 10; color: veil; opacity: wx_loc_h }
+            ellipse { at: 21, 66; radius: 4; stroke: 1.4; color: mix(ink_dim, accent, wx_loc_h) }
+            ellipse { at: 21, 66; radius: 1.4; color: mix(ink_dim, accent, wx_loc_h) }
+            text wx_city {
+                at: 32, 66
+                anchor: left center
+                width: 124
+                lines: 1
+                size: 12.5
+                weight: 500
+                family: "Geist"
+                color: mix(ink, accent, wx_loc_h)
+            }
+            zone box wx_loc_hit {
+                from: 6, 53; size: 154, 26; corner: 10; cursor: pointer
+                active: cc_here and cc_page == calendar and not wx_editing
+                label: "Change weather location"
+                role: button
+            }
+            on enter wx_loc_hit { wx_loc_h: 1 }
+            on leave wx_loc_hit { wx_loc_h: 0 }
+            on press wx_loc_hit { wx_editing = true; focus wx_city_input }
 
-        for d in wx_days key d.key {
-            let fx = 199 + d.index * 50
-            group {
-                text d.dow {
-                    at: fx + 25, 18
-                    anchor: center center
-                    size: 10.5
-                    weight: 500
-                    family: "Geist"
-                    color: ink_dim
-                }
-                figure sun { at: fx + 25, 42; size: 19, 19; color: wx_sun_col; show: d.icon == 0 }
-                figure wx_moon { at: fx + 25, 42; size: 18, 18; color: accent; show: d.icon == 1 }
-                figure wx_cloud_sun { at: fx + 25, 42; size: 19, 19; color: wx_sun_col; show: d.icon == 2 }
-                figure wx_cloud { at: fx + 25, 42; size: 19, 19; color: ink; show: d.icon == 3 }
-                figure wx_rain { at: fx + 25, 42; size: 19, 19; color: accent; show: d.icon == 4 }
-                figure wx_snow { at: fx + 25, 42; size: 19, 19; color: ink; show: d.icon == 5 }
-                figure wx_storm { at: fx + 25, 42; size: 19, 19; color: warn; show: d.icon == 6 }
-                figure wx_fog { at: fx + 25, 42; size: 19, 19; color: ink_dim; show: d.icon == 7 }
+            // Vertical hairline divider
+            box { from: 166, 14; size: 1, 56; color: ink_faint }
 
-                text d.hi {
-                    at: fx + 23, 66
-                    anchor: right center
-                    size: 11
-                    weight: 600
-                    family: "Geist"
-                    color: ink
-                }
-                text d.lo {
-                    at: fx + 27, 66
-                    anchor: left center
-                    size: 10.5
-                    family: "Geist"
-                    color: ink_dim
+            // Right: 7-day forecast columns (click to refresh)
+            prop wx_ref_h = 0 ~quick
+            box { from: 173, 6; size: 381, 72; corner: 13; color: veil; opacity: 50% * wx_ref_h }
+
+            for d in wx_days key d.key {
+                let fx = 178 + d.index * 53
+                group {
+                    text d.dow {
+                        at: fx + 26.5, 18
+                        anchor: center center
+                        size: 10.5
+                        weight: 500
+                        family: "Geist"
+                        color: ink_dim
+                    }
+                    figure sun { at: fx + 26.5, 42; size: 19, 19; color: wx_sun_col; show: d.icon == 0 }
+                    figure wx_moon { at: fx + 26.5, 42; size: 18, 18; color: accent; show: d.icon == 1 }
+                    figure wx_cloud_sun { at: fx + 26.5, 42; size: 19, 19; color: wx_sun_col; show: d.icon == 2 }
+                    figure wx_cloud { at: fx + 26.5, 42; size: 19, 19; color: ink; show: d.icon == 3 }
+                    figure wx_rain { at: fx + 26.5, 42; size: 19, 19; color: accent; show: d.icon == 4 }
+                    figure wx_snow { at: fx + 26.5, 42; size: 19, 19; color: ink; show: d.icon == 5 }
+                    figure wx_storm { at: fx + 26.5, 42; size: 19, 19; color: warn; show: d.icon == 6 }
+                    figure wx_fog { at: fx + 26.5, 42; size: 19, 19; color: ink_dim; show: d.icon == 7 }
+
+                    text d.hi {
+                        at: fx + 24.5, 66
+                        anchor: right center
+                        size: 11
+                        weight: 600
+                        family: "Geist"
+                        color: ink
+                    }
+                    text d.lo {
+                        at: fx + 28.5, 66
+                        anchor: left center
+                        size: 10.5
+                        family: "Geist"
+                        color: ink_dim
+                    }
                 }
             }
+
+            text "Click to retry weather" {
+                at: 363.5, 42
+                anchor: center center
+                size: 12
+                family: "Geist"
+                color: ink_dim
+                show: wx_days_n == 0
+            }
+
+            zone box wx_ref_hit {
+                from: 173, 6; size: 381, 72; corner: 13; cursor: pointer
+                active: cc_here and cc_page == calendar and not wx_editing
+                label: "Refresh weather forecast"
+                role: button
+            }
+            on enter wx_ref_hit { wx_ref_h: 1 }
+            on leave wx_ref_hit { wx_ref_h: 0 }
+            on press wx_ref_hit { emit wx_refresh }
         }
 
-        text "Click to retry weather" {
-            at: 374, 42
-            anchor: center center
-            size: 12
-            family: "Geist"
-            color: ink_dim
-            show: wx_days_n == 0
-        }
+        // --- Inline Location Editor (replaces strip content when editing) ----
+        group {
+            show: wx_editing
 
-        zone box wx_ref_hit {
-            from: 194, 6; size: 360, 72; corner: 13; cursor: pointer
-            active: cc_here and cc_page == calendar
-            label: "Refresh weather forecast"
-            role: button
+            text "WEATHER LOCATION" {
+                at: 18, 20
+                anchor: left center
+                size: 10
+                weight: 600
+                family: "Geist"
+                color: ink_dim
+            }
+
+            box { from: 16, 36; size: 368, 34; corner: 12; color: veil }
+            box { from: 16.5, 36.5; size: 367, 33; corner: 12; stroke: 1; color: rim_line; opacity: 55% }
+
+            input wx_city_input {
+                at: 28, 44
+                width: 344
+                placeholder: "City name (e.g. Curitiba, Tokyo, Austin)…"
+                size: 12.5
+                family: "Geist"
+                color: ink
+                show: cc_here and cc_page == calendar and wx_editing
+                label: "Weather city"
+            }
+            on submit wx_city_input { emit wx_set_city }
+            on key Escape while cc_here and cc_page == calendar and wx_editing { wx_editing = false; blur }
+
+            // Auto-detect button
+            prop wx_auto_h = 0 ~quick
+            box { from: 392, 36; size: 58, 34; corner: 12; color: veil; opacity: 75% + 25% * wx_auto_h }
+            text "Auto" { at: 421, 53; anchor: center center; size: 12; weight: 500; family: "Geist"; color: ink }
+            zone box wx_auto_hit {
+                from: 392, 36; size: 58, 34; corner: 12; cursor: pointer
+                active: cc_here and cc_page == calendar and wx_editing
+                label: "Auto-detect location by IP"
+                role: button
+            }
+            on enter wx_auto_hit { wx_auto_h: 1 }
+            on leave wx_auto_hit { wx_auto_h: 0 }
+            on press wx_auto_hit { emit wx_auto_city }
+
+            // Set primary accent button
+            prop wx_save_h = 0 ~quick
+            box { from: 458, 36; size: 54, 34; corner: 12; color: accent; opacity: 86% + 14% * wx_save_h }
+            text "Set" { at: 485, 53; anchor: center center; size: 12; weight: 600; family: "Geist"; color: on_accent }
+            zone box wx_save_hit {
+                from: 458, 36; size: 54, 34; corner: 12; cursor: pointer
+                active: cc_here and cc_page == calendar and wx_editing
+                label: "Save weather city"
+                role: button
+            }
+            on enter wx_save_hit { wx_save_h: 1 }
+            on leave wx_save_hit { wx_save_h: 0 }
+            on press wx_save_hit { emit wx_set_city }
+
+            // Cancel button
+            prop wx_can_h = 0 ~quick
+            box { from: 518, 36; size: 28, 34; corner: 12; color: veil; opacity: wx_can_h }
+            line { from: 528, 49; to: 536, 57; width: 1.5; color: mix(ink_dim, ink, wx_can_h) }
+            line { from: 536, 49; to: 528, 57; width: 1.5; color: mix(ink_dim, ink, wx_can_h) }
+            zone box wx_can_hit {
+                from: 518, 36; size: 28, 34; corner: 12; cursor: pointer
+                active: cc_here and cc_page == calendar and wx_editing
+                label: "Cancel"
+                role: button
+            }
+            on enter wx_can_hit { wx_can_h: 1 }
+            on leave wx_can_hit { wx_can_h: 0 }
+            on press wx_can_hit { wx_editing = false; blur }
         }
-        on enter wx_ref_hit { wx_ref_h: 1 }
-        on leave wx_ref_hit { wx_ref_h: 0 }
-        on press wx_ref_hit { emit wx_refresh }
     }
 
     // =========================================================================
@@ -131,33 +234,33 @@ part CalendarPanel {
         column {
             gap: 12
 
-            // Clock & Date Card (232 x 94)
+            // Clock & Date Card (232 x 88)
             group {
-                size: 232, 94
-                box { from: 0, 0; size: 232, 94; corner: 18; color: veil }
-                box { from: 0.5, 0.5; size: 231, 93; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
+                size: 232, 88
+                box { from: 0, 0; size: 232, 88; corner: 18; color: veil }
+                box { from: 0.5, 0.5; size: 231, 87; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
 
                 let cal_h12 = if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))
                 row {
-                    at: 18, 36
-                    anchor: left middle
+                    at: 116, 33
+                    anchor: center middle
                     align: center
                     gap: 10
                     text if(clock_24h, "{floor(now.hour / 10)}{mod(now.hour, 10)}:{floor(now.minute / 10)}{mod(now.minute, 10)}", "{cal_h12}:{floor(now.minute / 10)}{mod(now.minute, 10)}") {
-                        size: 38
+                        size: 46
                         weight: 600
                         family: "Geist"
                         color: ink
                         tight: true
                     }
                     group {
-                        size: 34, 21
+                        size: 38, 23
                         show: not clock_24h
-                        box { from: 0, 0; size: 34, 21; corner: 10.5; color: veil }
+                        box { from: 0, 0; size: 38, 23; corner: 11.5; color: veil }
                         text pick(if(now.hour >= 12, 1, 0), "AM", "PM") {
-                            at: 17, 10.5
+                            at: 19, 11.5
                             anchor: center center
-                            size: 10
+                            size: 11
                             weight: 600
                             family: "Geist"
                             color: ink
@@ -165,22 +268,22 @@ part CalendarPanel {
                     }
                 }
 
-                // Bottom-right date stamp: TUESDAY | SEP 29
+                // Centered date stamp: WEDNESDAY | DEC 9
                 row {
-                    at: 214, 76
-                    anchor: right middle
+                    at: 116, 69
+                    anchor: center middle
                     align: center
-                    gap: 7
+                    gap: 8
                     text pick(now.weekday, "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY") {
-                        size: 10
+                        size: 11
                         weight: 600
                         family: "Geist"
                         color: ink_dim
                         tight: true
                     }
-                    box { size: 1, 11; color: ink_faint }
+                    box { size: 1, 12; color: ink_faint }
                     text cal_today_md {
-                        size: 10.5
+                        size: 11.5
                         weight: 600
                         family: "Geist"
                         color: ink
@@ -189,11 +292,11 @@ part CalendarPanel {
                 }
             }
 
-            // Reminders Card for Selected Date (232 x 148)
+            // Reminders Card for Selected Date (232 x 154)
             group {
-                size: 232, 148
-                box { from: 0, 0; size: 232, 148; corner: 18; color: veil }
-                box { from: 0.5, 0.5; size: 231, 147; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
+                size: 232, 154
+                box { from: 0, 0; size: 232, 154; corner: 18; color: veil }
+                box { from: 0.5, 0.5; size: 231, 153; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
 
                 text cal_sel_title {
                     at: 16, 20
@@ -229,7 +332,7 @@ part CalendarPanel {
                     column cal_rem_list {
                         at: 12, 50
                         gap: 6
-                        view: 208, 86
+                        view: 208, 92
                         step: 60
                         for r in cal_rems key r.key {
                             group {
@@ -252,7 +355,7 @@ part CalendarPanel {
                                 }
                                 figure ic_check {
                                     at: 14, 15; size: 9, 9
-                                    color: if(light_mode, #ffffff, #141820)
+                                    color: on_accent
                                     show: r.done
                                 }
 
@@ -306,11 +409,11 @@ part CalendarPanel {
 
                     // Slim scrollbar for reminders list
                     box {
-                        from: 223, 50 + 86 * cal_rem_list.scroll / max(cal_rem_list.content, 1)
-                        size: 3, 86 * 86 / max(cal_rem_list.content, 86)
+                        from: 223, 50 + 92 * cal_rem_list.scroll / max(cal_rem_list.content, 1)
+                        size: 3, 92 * 92 / max(cal_rem_list.content, 92)
                         corner: 1.5
                         color: ink
-                        opacity: if(cal_rem_list.content > 87, 28%, 0%)
+                        opacity: if(cal_rem_list.content > 93, 28%, 0%)
                     }
                 }
             }
@@ -419,13 +522,13 @@ part CalendarPanel {
                         size: 12
                         weight: if(d.selected or d.today, 600, 500)
                         family: "Geist"
-                        color: if(d.selected, if(light_mode, #ffffff, #141820), if(d.in_month, ink, ink_faint))
+                        color: if(d.selected, on_accent, if(d.in_month, ink, ink_faint))
                     }
 
                     // Reminder dot underneath day number
                     ellipse {
                         at: dx, dy + 8.5; radius: 2
-                        color: if(d.selected, if(light_mode, #ffffff, #141820), accent)
+                        color: if(d.selected, on_accent, accent)
                         show: d.has_rem
                     }
 
@@ -477,7 +580,7 @@ part CalendarPanel {
             size: 12
             weight: 600
             family: "Geist"
-            color: if(light_mode, #ffffff, #141820)
+            color: on_accent
         }
         zone box cal_add_hit {
             from: 486, 7; size: 64, 30; corner: 15; cursor: pointer

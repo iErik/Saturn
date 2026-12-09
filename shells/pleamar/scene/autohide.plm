@@ -41,13 +41,20 @@ part Autohide {
         }
         on press outside_close { cc_moving = true; cc_open = false; toolbar_open = false }
         include "glass.plm"
-        // Absorb clicks on the pill's own glass body so clicking an empty gap
-        // on the pill doesn't fall through to `outside_close`.
+        // Covers the pill & toolbar glass body: absorbs clicks on empty gaps
+        // when a popover is open AND feeds `glass_hover` for smooth
+        // pointer-tracking specular reflections in rim_light.wgsl.
         zone box pill_body_hit {
-            from: g_l, cy - pill_h / 2
-            size: g_r - g_l, pill_h
+            from: g_l, pill_top
+            size: g_r - g_l, g_b - pill_top
             corner: pill_r
-            active: (cc_here or toolbar_here) and not picker_open
+            agent: hidden
+        }
+        zone box panel_body_hit {
+            from: p_l, panel_top
+            size: panel_box_w, max(pill_top - panel_top, 1)
+            corner: panel_corner
+            active: grow > 0.02
             agent: hidden
         }
         include "pill/pill.plm"

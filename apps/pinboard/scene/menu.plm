@@ -54,6 +54,21 @@ part ContextMenu {
         pivot: mx + card_w / 2, my + card_h / 2
         scale: 0.94 + 0.06 * menu_k
 
+        let menu_over = menu_glass_hit.hover > 0.5
+        prop menu_glass_hover = 0 ~240ms
+        follow menu_glass_hover = if(menu_over, 1, 0)
+        prop menu_gpx = 0 ~55ms
+        prop menu_gpy = 0 ~55ms
+        follow menu_gpx = if(menu_over, cursor.x - mx, menu_gpx)
+        follow menu_gpy = if(menu_over, mod(cursor.y, 10000) - my, menu_gpy)
+        zone box menu_glass_hit {
+            from: mx, my
+            size: card_w, card_h
+            corner: card_r
+            active: menu_open
+            agent: hidden
+        }
+
         // One continuous liquid-glass body that deforms as the page changes.
         // Uses full lens refraction over Matte's opaque canvas; switches to
         // `lens: false` over transparent modes (Liquid glass / Clear) so it
@@ -62,15 +77,23 @@ part ContextMenu {
             color: glass_plate
             glass: glass_amt
             lens: if(appearance == matte, 1, 0)
-            frost: mix(glass_frost, 92%, on_glass)
-            tint: mix(glass_tint, 40%, on_glass)
-            smoke: mix(glass_smoke, 34%, on_glass)
-            refraction: if(menu_page == ctx, glass_refract, 55%)
-            dispersion: if(menu_page == ctx, glass_disperse, 22%)
-            highlight: if(menu_page == ctx, glass_highlight, 65%)
+            frost: mix(glass_frost, 82%, on_glass)
+            tint: mix(glass_tint, 34%, on_glass)
+            smoke: mix(glass_smoke, 28%, on_glass)
+            refraction: if(menu_page == ctx, 65%, 28%)
+            dispersion: if(menu_page == ctx, 32%, 14%)
+            highlight: 0
             shine: mx - 120, my - 180
-            border: 1, glass_rim
+            border: 0, #00000000
             shadow: 0, 12, 32, glass_shadow_a
+            box {
+                from: mx, my
+                size: card_w, card_h
+                corner: card_r
+            }
+        }
+        group {
+            shader: rim_light, 1.0, 0, if(menu_page == ctx, 0, 1), menu_glass_hover, menu_gpx, menu_gpy, 261159, 0.70
             box {
                 from: mx, my
                 size: card_w, card_h

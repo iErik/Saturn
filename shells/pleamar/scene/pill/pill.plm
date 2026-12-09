@@ -15,6 +15,7 @@ part Pill {
         gap: 0
         space 10
         include "pin.plm"
+        space 4
         include "gear_button.plm"
         space 6
         box { size: 1, 16; color: ink_faint }
@@ -25,10 +26,10 @@ part Pill {
         include "dock.plm"
         group { size: pad_r, pill_h }
         include "battery.plm"
-        // No space: the button's own margin (9 each side of its icon) and
-        // the clock's side bearing leave about 10 between the icon and the hour.
         include "toolbar_button.plm"
+        space 4
         include "settings_button.plm"
+        space 14
         include "clock.plm"
         space 14
     }

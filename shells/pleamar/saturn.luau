@@ -36,7 +36,7 @@ end
 ---------------------------------------------------------------------------
 
 -- How long the Control Center's glass takes to grow, shrink or change page.
-local GROW_MS = 320
+local GROW_MS = 390
 
 -- What closing the Control Center does (defined with its handlers, below).
 local cc_closed: () -> ()
@@ -45,7 +45,9 @@ local picker_close: () -> ()
 
 -- `cc_moving` holds the glass's screenshots while the Control Center grows,
 -- shrinks, changes page or resizes (saturn.plm); each move extends it.
-local PEEK_AT_MS, PEEK_MS = 200, 70
+-- Take the single open-panel capture only after the 300 ms glass animation has
+-- settled so `wlr-screencopy` never sees a 1-frame-lagged moving edge.
+local PEEK_AT_MS, PEEK_MS = 315, 65
 local moving_token = 0
 local function moving()
 	moving_token += 1
@@ -1078,6 +1080,7 @@ function cc_closed()
 		pcall(sys.call, "bluetooth.cancel", bt.pairing_id)
 	end
 	fact.clip_confirm = false
+	fact.wx_editing = false
 	-- Back to the main page once the glass has shrunk away.
 	after(GROW_MS, function()
 		if not fact.cc_open then
@@ -1480,12 +1483,14 @@ on("clip_clear", function()
 		after(CONFIRM_MS, function()
 			if token == confirm_token then
 				fact.clip_confirm = false
+	fact.wx_editing = false
 			end
 		end)
 		return
 	end
 	confirm_token += 1
 	fact.clip_confirm = false
+	fact.wx_editing = false
 	run("sh", { CLIP_SCRIPT, "wipe" }, function()
 		load_clips()
 	end)
@@ -1860,13 +1865,20 @@ end
 
 local function apply_weather_payload(res: any)
 	if type(res) ~= "table" or res.ok ~= true then
-		if text.wx_temp == "—" then
+		if type(res) == "table" and res.error == "city_not_found" then
+			text.wx_cond = "City not found"
+		elseif text.wx_temp == "—" then
 			text.wx_cond = "Weather offline"
 		end
 		return
 	end
 	text.wx_temp = tostring(res.temp or "—")
 	text.wx_cond = tostring(res.condition or "")
+	local city_lbl = tostring(res.city or "")
+	text.wx_city = if city_lbl ~= "" then city_lbl else "Set location"
+	if not fact.wx_editing then
+		text.wx_city_input = tostring(res.city_pref or "")
+	end
 	fact.wx_icon = tonumber(res.icon) or 0
 	local days = {}
 	if type(res.days) == "table" then
@@ -2033,6 +2045,34 @@ end)
 on("wx_refresh", function()
 	text.wx_cond = "Refreshing…"
 	load_weather(true)
+end)
+
+on("wx_set_city", function()
+	local raw = string.match(text.wx_city_input or "", "^%s*(.-)%s*$") or ""
+	fact.wx_editing = false
+	text.wx_cond = if raw == "" then "Detecting…" else "Updating…"
+	run("python3", { WEATHER_SCRIPT, "set-city", raw }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok then
+				apply_weather_payload(res)
+			end
+		end
+	end)
+end)
+
+on("wx_auto_city", function()
+	fact.wx_editing = false
+	text.wx_city_input = ""
+	text.wx_cond = "Detecting…"
+	run("python3", { WEATHER_SCRIPT, "set-city", "" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok then
+				apply_weather_payload(res)
+			end
+		end
+	end)
 end)
 
 publish_calendar()

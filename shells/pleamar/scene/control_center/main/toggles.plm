@@ -17,12 +17,12 @@ part Toggles {
         on press wifi_row { cc_page = wifi }
         box { from: 0, 0; size: inner, toggle_h; corner: 16; color: veil; opacity: 70% + 30% * wifi_hover }
         ellipse { at: 26, toggle_h / 2; radius: 16; color: mix(veil, accent, wifi_lit) }
-        figure wired { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wired }
-        figure wifi_3 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct >= 75 }
-        figure wifi_high { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct >= 50 and wifi_pct < 75 }
-        figure wifi_2 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct >= 25 and wifi_pct < 50 }
-        figure wifi_1 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, wifi_lit); show: network.kind == wifi and wifi_pct < 25 }
-        figure wifi_off { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink_dim, plate, wifi_lit); show: network.kind == none }
+        figure wired { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, on_accent, wifi_lit); show: network.kind == wired }
+        figure wifi_3 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, on_accent, wifi_lit); show: network.kind == wifi and wifi_pct >= 75 }
+        figure wifi_high { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, on_accent, wifi_lit); show: network.kind == wifi and wifi_pct >= 50 and wifi_pct < 75 }
+        figure wifi_2 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, on_accent, wifi_lit); show: network.kind == wifi and wifi_pct >= 25 and wifi_pct < 50 }
+        figure wifi_1 { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, on_accent, wifi_lit); show: network.kind == wifi and wifi_pct < 25 }
+        figure wifi_off { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink_dim, on_accent, wifi_lit); show: network.kind == none }
         text "Wi-Fi" { at: 52, toggle_h / 2 - 8; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
         text network.name { at: 52, toggle_h / 2 + 9; anchor: left center; width: inner - 130; lines: 1; size: 11.5; family: "Geist"; color: ink_dim; show: network.kind == wifi }
         text "Wired" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: network.kind == wired }
@@ -48,8 +48,8 @@ part Toggles {
         on press bt_row { cc_page = bluetooth }
         box { from: 0, 0; size: inner, toggle_h; corner: 16; color: veil; opacity: 70% + 30% * bt_hover }
         ellipse { at: 26, toggle_h / 2; radius: 16; color: mix(veil, accent, bt_lit) }
-        figure bt_conn { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, bt_lit); show: bluetooth.powered and bt_connected }
-        figure bt_on { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, plate, bt_lit); show: bluetooth.powered and not bt_connected }
+        figure bt_conn { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, on_accent, bt_lit); show: bluetooth.powered and bt_connected }
+        figure bt_on { at: 26, toggle_h / 2; size: 16, 16; color: mix(ink, on_accent, bt_lit); show: bluetooth.powered and not bt_connected }
         figure bt_off { at: 26, toggle_h / 2; size: 16, 16; color: ink_dim; show: not bluetooth.powered }
         text "Bluetooth" { at: 52, toggle_h / 2 - 8; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink; opacity: if(bluetooth.present, 100%, 45%) }
         text "{bt_n} connected" { at: 52, toggle_h / 2 + 9; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim; show: bluetooth.present and bluetooth.powered and bt_n > 0 }

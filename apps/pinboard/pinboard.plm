@@ -26,6 +26,7 @@ scene Pinboard {
     }
 
     shader grid = file "shaders/grid.wgsl"
+    shader rim_light = file "../../shells/pleamar/shaders/rim_light.wgsl"
     figure app_icon = file "icons/saturn.pinboard.svg"
     figure lock_icon = file "icons/lock.svg"
     figure back_icon = file "icons/chevron-left.svg"
@@ -217,11 +218,25 @@ scene Pinboard {
         show: appearance == matte and show_grid
     }
 
-    // Liquid glass: translucent glass body matching Saturn's Pleamar Shell.
+    // Liquid glass: translucent glass body matching Saturn's Pleamar Shell
+    // (`rim_light.wgsl` supplies the physical curved bevel & pointer sheen).
     // `lens: false` keeps genuine alpha translucency on `kind: window` under
-    // compositors without Hyprland window-position IPC (like Niri) instead of
-    // filling the uncaptured lens with opaque black, while still requesting
-    // compositor background blur (`ext-background-effect`) where supported.
+    // compositors without Hyprland window-position IPC (like Niri) while
+    // requesting compositor background blur (`ext-background-effect`).
+    let pin_over = pin_glass_hit.hover > 0.5
+    prop win_glass_hover = 0 ~240ms
+    follow win_glass_hover = if(pin_over, 1, 0)
+    prop win_gpx = 0 ~55ms
+    prop win_gpy = 0 ~55ms
+    follow win_gpx = if(pin_over, cursor.x, win_gpx)
+    follow win_gpy = if(pin_over, mod(cursor.y, 10000), win_gpy)
+    zone box pin_glass_hit {
+        from: 0, 0
+        size: w, h
+        corner: win_r
+        active: appearance == liquid
+        agent: hidden
+    }
     body {
         show: appearance == liquid
         color: glass_plate
@@ -230,9 +245,14 @@ scene Pinboard {
         frost: 42%
         tint: 22%
         smoke: 16%
-        highlight: 80%
+        highlight: 0
         shine: w * 0.25, -h * 0.35
-        border: 1, glass_rim
+        border: 0, #00000000
+        box { from: 0, 0; size: w, h; corner: win_r }
+    }
+    group {
+        show: appearance == liquid
+        shader: rim_light, 1.0, 0, 1, win_glass_hover, win_gpx, win_gpy, 261159, 0.70
         box { from: 0, 0; size: w, h; corner: win_r }
     }
 

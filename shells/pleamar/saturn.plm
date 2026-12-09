@@ -240,6 +240,9 @@ scene Saturn {
     // --- Calendar, Weather & Reminders page -------------------------------
     text wx_temp = "—"
     text wx_cond = "Loading weather…"
+    text wx_city = "Set location"
+    text wx_city_input = ""
+    fact wx_editing = false
     fact wx_icon = 0
     fact wx_days_n = 0
     model wx_days max 7 { key: text; dow: text; icon: number; hi: text; lo: text }
@@ -261,6 +264,8 @@ scene Saturn {
     event cal_rem_delete(i) ->
     event wx_toggle_unit ->
     event wx_refresh ->
+    event wx_set_city ->
+    event wx_auto_city ->
 
     // --- Events the logic answers -----------------------------------------
     event activate(i) ->
@@ -307,11 +312,12 @@ scene Saturn {
     follow clock_w = if(clock_hour.width > 0, ceil(clock_text_w), 80)
     let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
     let bat_w = if(battery.present, 72, 0)
-    // The pill's two sides. Left: padding (10), pin (30), Settings gear (34),
-    // divider (15), Workspaces (ws_w) and space after them (14). Right: battery,
-    // toolbar button (34), Control Center button (34), clock and padding (14).
-    let side_l = 103 + ws_w
-    let side_r = 82 + bat_w + clock_w
+    // The pill's two sides. Left: padding (10), pin (30), gap (4), Settings
+    // gear (34), divider (15), Workspaces (ws_w) and space after them (14).
+    // Right: battery, toolbar button (34), gap (4), Control Center button
+    // (34), gap (14), clock and padding (14).
+    let side_l = 107 + ws_w
+    let side_r = 100 + bat_w + clock_w
     // Equal, compact visual gaps (~28 px) on both sides of the dock whenever
     // windows are open, while `cx` shifts each monitor copy's pill slightly so
     // its dock stays dead-centre on the screen (`screen_cx`). Computed as a
