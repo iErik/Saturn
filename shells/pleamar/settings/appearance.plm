@@ -1,7 +1,7 @@
 // Appearance settings page:
 //   * Widget Style (Liquid Glass / Solid) & Color Scheme (Dark / Light)
 //   * Dynamic color (wallpaper via matugen), Accent color, Liquid Glass tint
-//   * Typography (Font Family, Font Size) & Themes (Cursor Theme, Icon Theme)
+//   * Typography (Font Family, Font Size) & Themes (Cursor Theme, Cursor Size, Icon Theme)
 //   * Geometry & Compositor Layout (Corner Size, Gaps, Border Size)
 
 part SettingsAppearance {
@@ -378,12 +378,12 @@ part SettingsAppearance {
             }
 
             // =================================================================
-            // CARD 3: Typography & Themes (Font, Size, Cursor, Icons)
+            // CARD 3: Typography & Themes (Font, Size, Cursor, Cursor Size, Icons)
             // =================================================================
             group {
-                size: card_w, 252
-                box { from: 0, 0; size: card_w, 252; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: card_w - 1, 251; corner: card_corner; stroke: 1; color: card_border }
+                size: card_w, 306
+                box { from: 0, 0; size: card_w, 306; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: card_w - 1, 305; corner: card_corner; stroke: 1; color: card_border }
 
                 text "TYPOGRAPHY & DESKTOP THEMES" {
                     at: 18, 22
@@ -448,19 +448,31 @@ part SettingsAppearance {
 
                 box { from: 18, 198; size: card_in, 1; color: sep }
 
-                // Row 4: Icon Theme
+                // Row 4: Cursor Size slider (16..64 px)
+                text "Cursor Size" { at: 20, 218; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Pointer size in pixels" { at: 20, 236; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                group {
+                    move: card_w - 18 - 54 - 12 - slider_w, 213
+                    Slider(cursor_size_norm, set_cursor_size, w: slider_w, accent: accent)
+                }
+                box { at: card_w - 45, 227; size: 54, 24; corner: 8; color: veil }
+                text "{cursor_size} px" { at: card_w - 45, 227; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                box { from: 18, 252; size: card_in, 1; color: sep }
+
+                // Row 5: Icon Theme
                 prop ico_h = 0 ~quick
-                box { from: 10, 200; size: card_w - 20, 48; corner: 12; color: veil; opacity: ico_h }
-                text "Icon Theme" { at: 20, 216; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Application and desktop icon pack" { at: 20, 234; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: card_w - 108, 224; size: 146, 28; corner: 10; color: veil }
+                box { from: 10, 254; size: card_w - 20, 48; corner: 12; color: veil; opacity: ico_h }
+                text "Icon Theme" { at: 20, 270; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Application and desktop icon pack" { at: 20, 288; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                box { at: card_w - 108, 278; size: 146, 28; corner: 10; color: veil }
                 text icon_theme_label {
-                    at: card_w - 118, 224; anchor: center center; width: 112; lines: 1; align: center
+                    at: card_w - 118, 278; anchor: center center; width: 112; lines: 1; align: center
                     size: 12.5; weight: 500; family: "Geist"; color: ink
                 }
-                figure ic_chev_r { at: card_w - 46, 224; size: 14, 14; color: ink_dim }
+                figure ic_chev_r { at: card_w - 46, 278; size: 14, 14; color: ink_dim }
                 zone box ico_hit {
-                    from: 10, 200; size: card_w - 20, 48; corner: 12; cursor: pointer
+                    from: 10, 254; size: card_w - 20, 48; corner: 12; cursor: pointer
                     active: page == appearance and not picker_open; label: "Choose icon theme"; role: button
                 }
                 on enter ico_hit { ico_h: 1 }

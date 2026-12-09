@@ -390,9 +390,12 @@ format_appearance_conf :: proc(app: model.Compositor_Appearance, allocator := co
 	}
 
 	if is_safe_ident(app.cursor_theme) {
-		size := app.cursor_size if app.cursor_size > 0 else 24
 		fmt.sbprintf(&b, "env = XCURSOR_THEME,%s\n", app.cursor_theme)
-		fmt.sbprintf(&b, "env = XCURSOR_SIZE,%d\n", size)
+	}
+	if app.cursor_size > 0 {
+		fmt.sbprintf(&b, "env = XCURSOR_SIZE,%d\n", app.cursor_size)
+	} else if is_safe_ident(app.cursor_theme) {
+		strings.write_string(&b, "env = XCURSOR_SIZE,24\n")
 	}
 	return strings.to_string(b)
 }

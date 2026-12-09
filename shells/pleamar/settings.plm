@@ -92,6 +92,8 @@ scene SaturnSettings {
     fact corner_override = -1
     fact font_size = 11
     fact font_size_norm = 0.25
+    fact cursor_size = 24
+    fact cursor_size_norm = 0.1667
     fact corner_size = 22
     fact corner_norm = 0.7857
     fact gaps = 10
@@ -280,6 +282,7 @@ scene SaturnSettings {
     event set_tint_intensity(v) ->
     event reset_tint ->
     event set_font_size(v) ->
+    event set_cursor_size(v) ->
     event set_corner_size(v) ->
     event set_gaps(v) ->
     event set_border_size(v) ->

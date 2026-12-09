@@ -151,7 +151,8 @@ local SECTIONS: { SectionDef } = {
 			{ term = "dark", label = "Color Scheme" },
 			{ term = "light", label = "Color Scheme" },
 			{ term = "theme", label = "Color Scheme & Themes" },
-			{ term = "cursor", label = "Cursor Theme" },
+			{ term = "cursor", label = "Cursor Theme & Size" },
+			{ term = "pointer", label = "Cursor Size" },
 			{ term = "icon", label = "Icon Theme" },
 			{ term = "corner", label = "Corner Size" },
 			{ term = "rounded", label = "Corner Size" },
@@ -616,6 +617,9 @@ local function sync_appearance_ui()
 
 	fact.font_size = state.font_size
 	fact.font_size_norm = clamp((state.font_size - 8) / 12, 0, 1)
+
+	fact.cursor_size = state.cursor_size
+	fact.cursor_size_norm = clamp((state.cursor_size - 16) / 48, 0, 1)
 
 	fact.corner_size = state.corner_size
 	fact.corner_override = clamp(state.corner_size - 4, 8, 20)
@@ -2157,6 +2161,15 @@ on("set_font_size", function(p)
 	end
 end)
 
+on("set_cursor_size", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.1667, 0, 1)
+	local next_sz = 16 + round(v * 24) * 2
+	if next_sz ~= state.cursor_size then
+		state.cursor_size = next_sz
+		schedule_apply(false)
+	end
+end)
+
 on("set_corner_size", function(p)
 	local v = clamp(tonumber(arg(p, "v", 1)) or 0.78, 0, 1)
 	local next_c = round(v * 28)
@@ -2377,7 +2390,7 @@ run("python3", { BACKEND, "load" }, function(out, code)
 					state.cursor_theme = a.cursor_theme
 				end
 				if type(a.cursor_size) == "number" then
-					state.cursor_size = clamp(round(a.cursor_size), 8, 128)
+					state.cursor_size = clamp(round(a.cursor_size), 16, 64)
 				end
 				if type(a.icon_theme) == "string" then
 					state.icon_theme = a.icon_theme

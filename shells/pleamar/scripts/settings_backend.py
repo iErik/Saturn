@@ -170,6 +170,10 @@ def load_settings_dict() -> dict[str, Any]:
         cur = gsettings_get("cursor-theme")
         if cur:
             app["cursor_theme"] = cur
+    if "cursor_size" not in saved_app:
+        csize = gsettings_get("cursor-size")
+        if csize.isdigit():
+            app["cursor_size"] = max(16, min(64, int(csize)))
     if not app.get("icon_theme"):
         ico = gsettings_get("icon-theme")
         if ico:
@@ -330,6 +334,9 @@ def apply_gsettings(app: dict[str, Any]) -> None:
     if cursor_theme:
         gsettings_set("cursor-theme", cursor_theme)
 
+    cursor_size = max(16, min(64, int(app.get("cursor_size", 24))))
+    gsettings_set("cursor-size", str(cursor_size))
+
     icon_theme = str(app.get("icon_theme", "")).strip()
     if icon_theme:
         gsettings_set("icon-theme", icon_theme)
@@ -390,6 +397,7 @@ def cmd_apply_appearance() -> None:
     app["tint_color"] = normalize_hex(str(app.get("tint_color", "#14171c")), "#14171c")
     app["tint_intensity"] = max(0, min(90, int(app.get("tint_intensity", 24))))
     app["font_size"] = max(8, min(20, int(app.get("font_size", 11))))
+    app["cursor_size"] = max(16, min(64, int(app.get("cursor_size", 24))))
     app["corner_size"] = max(0, min(28, int(app.get("corner_size", 22))))
     app["gaps"] = max(0, min(48, int(app.get("gaps", 10))))
     app["border_size"] = max(0, min(8, int(app.get("border_size", 2))))

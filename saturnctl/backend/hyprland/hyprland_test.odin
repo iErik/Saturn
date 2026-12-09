@@ -131,6 +131,16 @@ test_format_appearance_conf :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(out, "col.active_border = rgb(9cc4ff)"))
 	testing.expect(t, strings.contains(out, "rounding = 16"))
 	testing.expect(t, strings.contains(out, "env = XCURSOR_THEME,Bibata-Modern-Ice"))
+	testing.expect(t, strings.contains(out, "env = XCURSOR_SIZE,24"))
+
+	size_only := format_appearance_conf(model.Compositor_Appearance{
+		gaps          = -1,
+		corner_radius = -1,
+		border_size   = -1,
+		cursor_size   = 32,
+	})
+	testing.expect(t, !strings.contains(size_only, "XCURSOR_THEME"))
+	testing.expect(t, strings.contains(size_only, "env = XCURSOR_SIZE,32"))
 }
 
 @(test)
