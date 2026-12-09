@@ -1,0 +1,352 @@
+// Wallpaper settings page:
+//   * Active wallpaper hero banner with folder location picker & Random button
+//   * Per-Output target selector (`All Screens` + each connected Output)
+//   * Responsive 16:9 thumbnail gallery powered by `awww`
+
+part SettingsWallpaper {
+    let wp_pad_x = 28
+    let wp_top = header_h + 10
+    let wp_h = max(h - wp_top - 14, 120)
+    let wp_w = min(w - wp_pad_x * 2, 780)
+    let wp_x = (w - wp_w) / 2
+    let wp_card_w = wp_w - 12
+    let wp_card_in = wp_card_w - 36
+    let wp_cols = if(wp_card_in >= 620, 4, 3)
+    let wp_gap = 10
+    let wp_tw = floor((wp_card_in - wp_gap * (wp_cols - 1)) / wp_cols)
+    let wp_th = floor(wp_tw * 9 / 16)
+    let wp_rows = if(wp_item_count > 0, floor((wp_item_count + wp_cols - 1) / wp_cols), 1)
+    let wp_grid_h = if(wp_item_count > 0, wp_rows * wp_th + max(wp_rows - 1, 0) * wp_gap, 110)
+
+    group {
+        show: pg_wall > 0.01
+        opacity: pg_wall
+        move: (1 - pg_wall) * 20, 0
+
+        column wp_scroll {
+            at: wp_x, wp_top
+            gap: 14
+            view: wp_w, wp_h
+
+            // =================================================================
+            // CARD 1: Active Wallpaper Hero & Location Picker
+            // =================================================================
+            group {
+                size: wp_card_w, 140
+                box { from: 0, 0; size: wp_card_w, 140; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: wp_card_w - 1, 139; corner: card_corner; stroke: 1; color: card_border }
+
+                // 16:9 Active Wallpaper preview
+                let pv_w = 184
+                let pv_h = 104
+                group {
+                    clip box { from: 18, 18; size: pv_w, pv_h; corner: 12 }
+                    box { from: 18, 18; size: pv_w, pv_h; corner: 12; color: veil }
+                    image wp_active_pic {
+                        at: 18, 18
+                        size: pv_w, pv_h
+                        fit: cover
+                        show: wp_has_active
+                    }
+                    figure ic_image {
+                        at: 18 + pv_w / 2, 18 + pv_h / 2
+                        size: 26, 26
+                        color: ink_dim
+                        show: not wp_has_active
+                    }
+                }
+                box { from: 18.5, 18.5; size: pv_w - 1, pv_h - 1; corner: 12; stroke: 1; color: card_border }
+
+                // Metadata + actions on the right
+                let info_x = 18 + pv_w + 18
+                let info_w = max(wp_card_w - info_x - 18, 180)
+                text wp_target_eyebrow {
+                    at: info_x, 28
+                    anchor: left center
+                    width: info_w
+                    lines: 1
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+                text wp_active_name {
+                    at: info_x, 50
+                    anchor: left center
+                    width: info_w
+                    lines: 1
+                    size: 16
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text wp_folder_label {
+                    at: info_x, 72
+                    anchor: left center
+                    width: info_w
+                    lines: 1
+                    size: 11.5
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+
+                // Action buttons row: Choose Folder, Random, Refresh
+                prop wp_dir_h = 0 ~quick
+                let b1_w = 136
+                box { from: info_x, 90; size: b1_w, 32; corner: 16; color: mix(veil, veil_hi, wp_dir_h) }
+                box { from: info_x + 0.5, 90.5; size: b1_w - 1, 31; corner: 16; stroke: 1; color: mix(card_border, accent, 0.45 * wp_dir_h) }
+                figure ic_folder { at: info_x + 18, 106; size: 13.5, 13.5; color: accent }
+                text "Choose Folder…" { at: info_x + 32, 106; anchor: left center; size: 12; weight: 500; family: "Geist"; color: ink }
+                zone box wp_dir_hit {
+                    from: info_x, 90; size: b1_w, 32; corner: 16; cursor: pointer
+                    active: page == wallpaper and not picker_open; label: "Choose wallpaper folder"; role: button
+                }
+                on enter wp_dir_hit { wp_dir_h: 1 }
+                on leave wp_dir_hit { wp_dir_h: 0 }
+                on press wp_dir_hit { emit wp_pick_folder }
+
+                prop wp_rnd_h = 0 ~quick
+                let b2_x = info_x + b1_w + 10
+                let b2_w = 96
+                box { from: b2_x, 90; size: b2_w, 32; corner: 16; color: mix(veil, veil_hi, wp_rnd_h) }
+                box { from: b2_x + 0.5, 90.5; size: b2_w - 1, 31; corner: 16; stroke: 1; color: mix(card_border, accent, 0.45 * wp_rnd_h) }
+                figure ic_shuffle { at: b2_x + 18, 106; size: 13.5, 13.5; color: mix(ink_dim, accent, wp_rnd_h) }
+                text "Random" { at: b2_x + 32, 106; anchor: left center; size: 12; weight: 500; family: "Geist"; color: ink }
+                zone box wp_rnd_hit {
+                    from: b2_x, 90; size: b2_w, 32; corner: 16; cursor: pointer
+                    active: page == wallpaper and wp_item_count > 0 and not picker_open; label: "Random wallpaper"; role: button
+                }
+                on enter wp_rnd_hit { wp_rnd_h: 1 }
+                on leave wp_rnd_hit { wp_rnd_h: 0 }
+                on press wp_rnd_hit { emit wp_random }
+
+                prop wp_ref_h = 0 ~quick
+                let b3_x = b2_x + b2_w + 10
+                box { from: b3_x, 90; size: 32, 32; corner: 16; color: mix(veil, veil_hi, wp_ref_h) }
+                box { from: b3_x + 0.5, 90.5; size: 31, 31; corner: 16; stroke: 1; color: card_border }
+                figure ic_refresh { at: b3_x + 16, 106; size: 13.5, 13.5; color: mix(ink_dim, ink, wp_ref_h) }
+                zone box wp_ref_hit {
+                    from: b3_x, 90; size: 32, 32; corner: 16; cursor: pointer
+                    active: page == wallpaper and not picker_open; label: "Reload wallpapers"; role: button
+                }
+                on enter wp_ref_hit { wp_ref_h: 1 }
+                on leave wp_ref_hit { wp_ref_h: 0 }
+                on press wp_ref_hit { emit wp_reload }
+            }
+
+            // =================================================================
+            // CARD 2: Target Screen / Output Selector
+            // =================================================================
+            group {
+                size: wp_card_w, 74
+                box { from: 0, 0; size: wp_card_w, 74; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: wp_card_w - 1, 73; corner: card_corner; stroke: 1; color: card_border }
+
+                text "APPLY TO SCREEN" {
+                    at: 18, 20; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
+                }
+                text wp_status_note {
+                    at: wp_card_w - 18, 20; anchor: right center; size: 11; family: "Geist Mono"; color: ink_dim
+                }
+
+                row {
+                    at: 18, 34
+                    gap: 8
+                    for out in wp_outputs key out.key {
+                        group {
+                            size: out.pw, 30
+                            prop oh = 0 ~quick
+                            box {
+                                from: 0, 0; size: out.pw, 30; corner: 15
+                                color: if(out.active, accent_soft, mix(veil, veil_hi, oh))
+                            }
+                            box {
+                                from: 0.5, 0.5; size: out.pw - 1, 29; corner: 15
+                                stroke: if(out.active, 1.5, 1)
+                                color: if(out.active, accent, card_border)
+                            }
+                            figure ic_monitor {
+                                at: 16, 15; size: 13, 13
+                                color: if(out.active, accent, ink_dim)
+                            }
+                            text out.label {
+                                at: 28, 15; anchor: left center; width: max(out.pw - 36, 28); lines: 1
+                                size: 12; weight: if(out.active, 600, 500); family: "Geist"
+                                color: if(out.active, accent, ink)
+                            }
+                            zone box wp_out_hit {
+                                from: 0, 0; size: out.pw, 30; corner: 15; cursor: pointer
+                                active: page == wallpaper and not picker_open
+                                label: out.label; role: tab; selected: out.active
+                            }
+                            on enter wp_out_hit { oh: 1 }
+                            on leave wp_out_hit { oh: 0 }
+                            on press wp_out_hit { emit wp_select_output(i: out.index) }
+                        }
+                    }
+                }
+            }
+
+            // =================================================================
+            // CARD 3: Wallpaper Gallery & Subdirectory Browser
+            // =================================================================
+            let gal_head_h = if(wp_can_up, 52, 42)
+            let gal_card_h = gal_head_h + wp_grid_h + 16
+            group {
+                size: wp_card_w, gal_card_h
+                box { from: 0, 0; size: wp_card_w, gal_card_h; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: wp_card_w - 1, gal_card_h - 1; corner: card_corner; stroke: 1; color: card_border }
+
+                // Back / Up button when browsing inside a subdirectory
+                group {
+                    show: wp_can_up
+                    prop wp_up_h = 0 ~quick
+                    box { from: 18, 12; size: 68, 26; corner: 13; color: mix(veil, veil_hi, wp_up_h) }
+                    box { from: 18.5, 12.5; size: 67, 25; corner: 13; stroke: 1; color: mix(card_border, accent, 0.45 * wp_up_h) }
+                    figure ic_back { at: 32, 25; size: 13, 13; color: accent }
+                    text "Back" { at: 44, 25; anchor: left center; size: 11.5; weight: 500; family: "Geist"; color: ink }
+                    zone box wp_up_hit {
+                        from: 18, 12; size: 68, 26; corner: 13; cursor: pointer
+                        active: page == wallpaper and wp_can_up and not picker_open
+                        label: "Up to parent folder"; role: button
+                    }
+                    on enter wp_up_hit { wp_up_h: 1 }
+                    on leave wp_up_hit { wp_up_h: 0 }
+                    on press wp_up_hit { emit wp_go_up }
+                }
+
+                text wp_gallery_eyebrow {
+                    at: if(wp_can_up, 96, 18), if(wp_can_up, 25, 22)
+                    anchor: left center
+                    width: wp_card_in - 160
+                    lines: 1
+                    size: 11
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                // Loading or empty state
+                group {
+                    show: wp_loading or wp_item_count == 0
+                    text if(wp_loading, "Loading gallery & generating thumbnails…", wp_empty_msg) {
+                        at: wp_card_w / 2, gal_head_h + 40
+                        anchor: center center; size: 13.5; weight: 500; family: "Geist"; color: ink_dim
+                    }
+                    text "Click Choose Folder… above to point Saturn at your wallpapers" {
+                        at: wp_card_w / 2, gal_head_h + 64
+                        anchor: center center; size: 12; family: "Geist"; color: ink_dim
+                        show: not wp_loading
+                    }
+                }
+
+                // Subfolder & Wallpaper Thumbnail Grid
+                group {
+                    show: not wp_loading and wp_item_count > 0
+                    for wp in wp_items key wp.key {
+                        let col = wp.index - floor(wp.index / wp_cols) * wp_cols
+                        let row_i = floor(wp.index / wp_cols)
+                        let gx = 18 + col * (wp_tw + wp_gap)
+                        let gy = gal_head_h + row_i * (wp_th + wp_gap)
+
+                        group {
+                            prop wph = 0 ~quick
+                            group {
+                                clip box { from: gx, gy; size: wp_tw, wp_th; corner: 10 }
+                                box { from: gx, gy; size: wp_tw, wp_th; corner: 10; color: veil }
+
+                                // Cover / image thumbnail
+                                image wp.thumb {
+                                    at: gx, gy
+                                    size: wp_tw, wp_th
+                                    fit: cover
+                                    opacity: if(wp.is_dir, 45% + 20% * wph, 100%)
+                                    show: wp.has_thumb
+                                }
+
+                                // FOLDER CARD overlay
+                                group {
+                                    show: wp.is_dir
+                                    box { from: gx, gy; size: wp_tw, wp_th; color: #0c0f1668 }
+                                    box {
+                                        at: gx + wp_tw / 2, gy + wp_th / 2 - 12
+                                        size: 36, 36; corner: 11
+                                        color: accent; opacity: 22% + 14% * wph
+                                    }
+                                    figure ic_folder {
+                                        at: gx + wp_tw / 2, gy + wp_th / 2 - 12
+                                        size: 18, 18; color: accent
+                                    }
+                                    text wp.name {
+                                        at: gx + wp_tw / 2, gy + wp_th - 24
+                                        anchor: center center; width: wp_tw - 16; lines: 1; align: center
+                                        size: 12; weight: 600; family: "Geist"; color: #f5f7fa
+                                    }
+                                    text wp.meta {
+                                        at: gx + wp_tw / 2, gy + wp_th - 10
+                                        anchor: center center; width: wp_tw - 16; lines: 1; align: center
+                                        size: 9.5; family: "Geist Mono"; color: #f5f7fab8
+                                    }
+                                }
+
+                                // IMAGE CARD caption scrim on hover or active
+                                group {
+                                    show: not wp.is_dir
+                                    box {
+                                        from: gx, gy + wp_th - 24
+                                        size: wp_tw, 24
+                                        color: #0b0d12b8
+                                        opacity: if(wp.active, 100%, wph)
+                                    }
+                                    text wp.name {
+                                        at: gx + 8, gy + wp_th - 12
+                                        anchor: left center
+                                        width: wp_tw - 16
+                                        lines: 1
+                                        size: 10.5
+                                        weight: 500
+                                        family: "Geist"
+                                        color: #f5f7fa
+                                        opacity: if(wp.active, 100%, wph)
+                                    }
+                                }
+                            }
+                            box {
+                                from: gx + 0.5, gy + 0.5
+                                size: wp_tw - 1, wp_th - 1
+                                corner: 10
+                                stroke: if(wp.active, 2.2, 1)
+                                color: if(wp.active, accent, mix(card_border, if(wp.is_dir, accent, ink), 0.55 * wph))
+                            }
+                            // Active checkmark badge (images only)
+                            group {
+                                show: not wp.is_dir and wp.active
+                                ellipse { at: gx + wp_tw - 14, gy + 14; radius: 9; color: accent }
+                                figure ic_check { at: gx + wp_tw - 14, gy + 14; size: 11, 11; color: #11151d }
+                            }
+                            zone box wp_hit {
+                                from: gx, gy; size: wp_tw, wp_th; corner: 10; cursor: pointer
+                                active: page == wallpaper and not wp_loading and not picker_open
+                                label: wp.name; role: item; selected: wp.active
+                            }
+                            on enter wp_hit { wph: 1 }
+                            on leave wp_hit { wph: 0 }
+                            on press wp_hit { emit wp_pick_item(i: wp.index) }
+                        }
+                    }
+                }
+            }
+
+            space 10
+        }
+
+        // Scrollbar
+        box {
+            from: wp_x + wp_w - 4, wp_top + wp_h * wp_scroll.scroll / max(wp_scroll.content, 1)
+            size: 3, wp_h * wp_h / max(wp_scroll.content, wp_h)
+            corner: 1.5
+            color: ink
+            opacity: if(wp_scroll.content > wp_h + 1, 28%, 0%)
+        }
+    }
+}

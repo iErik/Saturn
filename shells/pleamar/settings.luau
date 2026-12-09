@@ -1,0 +1,2428 @@
+--!strict
+-- Saturn Settings logic: drives the Tile Grid home, live search, Appearance
+-- customization (live Pleamar Shell + gsettings + matugen + saturnctl), and
+-- About system & hardware diagnostics.
+
+local BACKEND = "scripts/settings_backend.py"
+local APPLY_DEBOUNCE_MS = 140
+local HUD_MS = 2200
+
+---------------------------------------------------------------------------
+-- Helpers
+---------------------------------------------------------------------------
+
+local function arg(payload: any, name: string, position: number?): any
+	if type(payload) == "table" then
+		local v = payload[name]
+		if v == nil then
+			v = payload[position or 1]
+		end
+		return v
+	end
+	return payload
+end
+
+local function clamp(v: number, lo: number, hi: number): number
+	if v < lo then
+		return lo
+	elseif v > hi then
+		return hi
+	end
+	return v
+end
+
+local function round(v: number): number
+	return math.floor(v + 0.5)
+end
+
+local function trim(s: string): string
+	return (string.match(s, "^%s*(.-)%s*$") or "")
+end
+
+local function hex_to_rgb(hex: string): (number, number, number)
+	local s = string.gsub(hex or "", "^#", "")
+	if #s ~= 6 then
+		return 0.612, 0.769, 1.0
+	end
+	local r = tonumber(string.sub(s, 1, 2), 16) or 156
+	local g = tonumber(string.sub(s, 3, 4), 16) or 196
+	local b = tonumber(string.sub(s, 5, 6), 16) or 255
+	return r / 255, g / 255, b / 255
+end
+
+local function format_int(n: number): string
+	local s = tostring(math.floor(n))
+	local out = s
+	while true do
+		local next_s, k = string.gsub(out, "^(-?%d+)(%d%d%d)", "%1,%2")
+		out = next_s
+		if k == 0 then
+			break
+		end
+	end
+	return out
+end
+
+local function basename(path: string): string
+	return (string.match(path, "([^/]+)$") or path)
+end
+
+---------------------------------------------------------------------------
+-- HUD toast
+---------------------------------------------------------------------------
+
+local hud_token = 0
+local function show_hud(msg: string)
+	hud_token += 1
+	local token = hud_token
+	text.hud_text = msg
+	fact.hud_open = true
+	after(HUD_MS, function()
+		if token == hud_token then
+			fact.hud_open = false
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Presets & Section Catalogue
+---------------------------------------------------------------------------
+
+type Swatch = {
+	name: string,
+	hex: string,
+	light: boolean?,
+}
+
+local ACCENT_PRESETS: { Swatch } = {
+	{ name = "Ice Blue", hex = "#9cc4ff" },
+	{ name = "Cyan", hex = "#6ee7e7" },
+	{ name = "Mint", hex = "#7ce8b5" },
+	{ name = "Lavender", hex = "#b8a4ff" },
+	{ name = "Rose", hex = "#ff99b8" },
+	{ name = "Amber", hex = "#ffc478" },
+	{ name = "Coral", hex = "#ff8e72" },
+	{ name = "Silver", hex = "#d4dbe6" },
+}
+
+local TINT_PRESETS: { Swatch } = {
+	{ name = "Frost White", hex = "#eef2f8", light = true },
+	{ name = "Sky", hex = "#60a5fa", light = true },
+	{ name = "Teal", hex = "#2dd4bf", light = true },
+	{ name = "Violet", hex = "#a78bfa", light = true },
+	{ name = "Rose", hex = "#f472b6", light = true },
+	{ name = "Amber", hex = "#fbbf24", light = true },
+	{ name = "Obsidian", hex = "#14171c", light = false },
+}
+
+type SectionDef = {
+	id: number,
+	page: string,
+	title: string,
+	default_sub: string,
+	cr: number,
+	cg: number,
+	cb: number,
+	upcoming: boolean,
+	phase_label: string,
+	soon_desc: string,
+	keywords: { { term: string, label: string } },
+}
+
+local SECTIONS: { SectionDef } = {
+	{
+		id = 0,
+		page = "appearance",
+		title = "Appearance",
+		default_sub = "Liquid Glass · Dark",
+		cr = 0.61, cg = 0.77, cb = 1.0,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "widget style", label = "Widget Style" },
+			{ term = "liquid glass", label = "Liquid Glass" },
+			{ term = "solid", label = "Widget Style" },
+			{ term = "accent", label = "Accent Color" },
+			{ term = "tint", label = "Liquid Glass Tint" },
+			{ term = "dynamic", label = "Dynamic Color" },
+			{ term = "matugen", label = "Dynamic Color" },
+			{ term = "font", label = "Font Family & Size" },
+			{ term = "dark", label = "Color Scheme" },
+			{ term = "light", label = "Color Scheme" },
+			{ term = "theme", label = "Color Scheme & Themes" },
+			{ term = "cursor", label = "Cursor Theme" },
+			{ term = "icon", label = "Icon Theme" },
+			{ term = "corner", label = "Corner Size" },
+			{ term = "rounded", label = "Corner Size" },
+			{ term = "gap", label = "Window Gaps" },
+			{ term = "border", label = "Border Size" },
+		},
+	},
+	{
+		id = 1,
+		page = "wallpaper",
+		title = "Wallpaper",
+		default_sub = "Folder & per-Output picker",
+		cr = 0.48, cg = 0.88, cb = 0.74,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "wallpaper", label = "Wallpaper Gallery" },
+			{ term = "background", label = "Wallpaper Gallery" },
+			{ term = "screen", label = "Per-Output Wallpaper" },
+			{ term = "awww", label = "Wallpaper Daemon" },
+		},
+	},
+	{
+		id = 2,
+		page = "display",
+		title = "Display",
+		default_sub = "Layout, resolution & Hz",
+		cr = 0.45, cg = 0.82, cb = 0.98,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "display", label = "Display Arrangement" },
+			{ term = "monitor", label = "Display Arrangement" },
+			{ term = "output", label = "Outputs" },
+			{ term = "resolution", label = "Resolution" },
+			{ term = "refresh", label = "Refresh Rate" },
+			{ term = "hz", label = "Refresh Rate" },
+			{ term = "orientation", label = "Orientation" },
+			{ term = "rotate", label = "Orientation" },
+			{ term = "primary", label = "Primary Display" },
+		},
+	},
+	{
+		id = 3,
+		page = "apps",
+		title = "Default Apps",
+		default_sub = "Browser, terminal & files",
+		cr = 0.74, cg = 0.65, cb = 1.0,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "default", label = "Default Applications" },
+			{ term = "application", label = "Default Applications" },
+			{ term = "browser", label = "Web Browser" },
+			{ term = "terminal", label = "Terminal" },
+			{ term = "file", label = "File Manager" },
+			{ term = "editor", label = "Text Editor" },
+			{ term = "image", label = "Image Viewer" },
+			{ term = "video", label = "Video Player" },
+		},
+	},
+	{
+		id = 4,
+		page = "location",
+		title = "Location",
+		default_sub = "Timezone, clock & weather",
+		cr = 1.0, cg = 0.76, cb = 0.46,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "location", label = "Location & Region" },
+			{ term = "region", label = "Region & Locale" },
+			{ term = "locale", label = "Locale" },
+			{ term = "timezone", label = "Timezone" },
+			{ term = "clock", label = "Clock Format" },
+			{ term = "time", label = "Date & Time" },
+			{ term = "24", label = "24-hour Clock" },
+			{ term = "12", label = "12-hour Clock" },
+			{ term = "weather", label = "Weather Location" },
+		},
+	},
+	{
+		id = 5,
+		page = "power",
+		title = "Power",
+		default_sub = "Profile, sleep & hibernate",
+		cr = 1.0, cg = 0.58, cb = 0.68,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "power", label = "Power Management" },
+			{ term = "profile", label = "Power Profile" },
+			{ term = "battery", label = "Energy Saving" },
+			{ term = "sleep", label = "Sleep & Suspend" },
+			{ term = "suspend", label = "Sleep & Suspend" },
+			{ term = "hibernate", label = "Hibernation" },
+			{ term = "idle", label = "Idle Timeouts" },
+			{ term = "lid", label = "Lid Action" },
+		},
+	},
+	{
+		id = 6,
+		page = "about",
+		title = "About",
+		default_sub = "System & hardware info",
+		cr = 0.78, cg = 0.84, cb = 0.92,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "about", label = "About System" },
+			{ term = "system", label = "System Information" },
+			{ term = "distro", label = "Distribution" },
+			{ term = "compositor", label = "Compositor" },
+			{ term = "shell", label = "Shell Info" },
+			{ term = "update", label = "System Updates" },
+			{ term = "uptime", label = "Uptime" },
+			{ term = "package", label = "Packages Installed" },
+			{ term = "aur", label = "AUR Packages" },
+			{ term = "nix", label = "Nix Derivations" },
+			{ term = "hardware", label = "Hardware Info" },
+			{ term = "cpu", label = "CPU" },
+			{ term = "gpu", label = "GPU" },
+			{ term = "ram", label = "Memory (RAM)" },
+			{ term = "memory", label = "Memory (RAM)" },
+			{ term = "storage", label = "Total Storage" },
+			{ term = "disk", label = "Total Storage" },
+		},
+	},
+}
+
+---------------------------------------------------------------------------
+-- Live State
+---------------------------------------------------------------------------
+
+local state = {
+	widget_style = "liquid",
+	color_scheme = "dark",
+	accent_color = "#9cc4ff",
+	tint_color = "#14171c",
+	tint_intensity = 24,
+	use_custom_accent = false,
+	use_custom_tint = false,
+	dynamic_color = false,
+	font_family = "Geist",
+	font_size = 11,
+	cursor_theme = "",
+	cursor_size = 24,
+	icon_theme = "",
+	corner_size = 22,
+	gaps = 10,
+	border_size = 2,
+}
+
+local about_summary = "System & hardware info"
+local wp_summary = "Folder & per-Output picker"
+local disp_summary = "Layout, resolution & Hz"
+local apps_summary = "Browser, terminal & files"
+local loc_summary = "Timezone, clock & weather"
+local pwr_summary = "Profile, sleep & hibernate"
+local win_w = 880
+local installed_fonts: { string } = { "Geist" }
+local installed_cursors: { string } = {}
+local installed_icons: { string } = {}
+
+-- 0=font, 1=cursor, 2=icon, 3=resolution, 4..9=default apps, 10=timezone
+local picker_kind = -1
+local picker_filtered: { string } = {}
+local picker_filtered_vals: { string } = {}
+local visible_tile_ids: { number } = {}
+
+-- Default Apps state
+type AppEntry = { id: string, name: string }
+local APP_CAT_FOR_PICKER: { [number]: string } = {
+	[4] = "browser",
+	[5] = "files",
+	[6] = "terminal",
+	[7] = "editor",
+	[8] = "image",
+	[9] = "video",
+}
+local apps_current: { [string]: AppEntry } = {}
+local apps_candidates: { [string]: { AppEntry } } = {}
+
+-- Location state
+local loc_timezone = "UTC"
+local loc_timezones: { string } = { "UTC" }
+local loc_clock_24h = false
+local loc_weather_city = ""
+
+-- Power state
+local PWR_PROFILES = { "power-saver", "balanced", "performance" }
+local PWR_PROFILE_LABELS = { "Power Saver", "Balanced", "Performance" }
+local PWR_LOCK_CHOICES = {
+	{ label = "Never", min = 0, pw = 54 },
+	{ label = "2m", min = 2, pw = 42 },
+	{ label = "5m", min = 5, pw = 42 },
+	{ label = "10m", min = 10, pw = 46 },
+	{ label = "15m", min = 15, pw = 46 },
+	{ label = "30m", min = 30, pw = 46 },
+}
+local PWR_SCREEN_CHOICES = {
+	{ label = "Never", min = 0, pw = 54 },
+	{ label = "5m", min = 5, pw = 42 },
+	{ label = "10m", min = 10, pw = 46 },
+	{ label = "15m", min = 15, pw = 46 },
+	{ label = "30m", min = 30, pw = 46 },
+	{ label = "1h", min = 60, pw = 42 },
+}
+local PWR_SUSPEND_CHOICES = {
+	{ label = "Never", min = 0, pw = 54 },
+	{ label = "15m", min = 15, pw = 46 },
+	{ label = "30m", min = 30, pw = 46 },
+	{ label = "1h", min = 60, pw = 42 },
+	{ label = "2h", min = 120, pw = 42 },
+}
+local PWR_HIB_CHOICES = {
+	{ label = "Never", min = 0, pw = 54 },
+	{ label = "30m", min = 30, pw = 46 },
+	{ label = "1h", min = 60, pw = 42 },
+	{ label = "2h", min = 120, pw = 42 },
+	{ label = "4h", min = 240, pw = 42 },
+}
+local PWR_LID_CHOICES = {
+	{ label = "Ignore", val = "ignore", pw = 66 },
+	{ label = "Lock", val = "lock", pw = 58 },
+	{ label = "Suspend", val = "suspend", pw = 76 },
+	{ label = "Hibernate", val = "hibernate", pw = 84 },
+}
+local pwr_profile = "balanced"
+local pwr_lock_min = 5
+local pwr_screen_min = 10
+local pwr_suspend_min = 30
+local pwr_hibernate_min = 0
+local pwr_lid_action = "suspend"
+
+-- Wallpaper state
+type WpItem = { kind: string, path: string, name: string, meta: string, thumb: string }
+local wp_folder = ""
+local wp_browse_dir = ""
+local wp_parent_dir = ""
+local wp_crumb = ""
+local wp_output_list: { string } = {}
+local wp_target_out = "ALL"
+local wp_active_map: { [string]: string } = {}
+local wp_active_thumbs: { [string]: string } = {}
+local wp_gallery: { WpItem } = {}
+
+-- Display state
+type OutMode = { width: number, height: number, refresh_rate: number, is_preferred: boolean, is_current: boolean }
+type DispDraft = {
+	name: string,
+	description: string,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	scale: number,
+	refresh_rate: number,
+	transform: string,
+	is_primary: boolean,
+	modes: { OutMode },
+}
+local disp_orig: { DispDraft } = {}
+local disp_drafts: { DispDraft } = {}
+local disp_sel_idx = 1
+local disp_rates_list: { number } = {}
+local disp_res_options: { string } = {}
+local DISP_ORIENTS = {
+	{ value = "normal", label = "Normal" },
+	{ value = "90", label = "90°" },
+	{ value = "180", label = "180°" },
+	{ value = "270", label = "270°" },
+}
+local DISP_SCALES = { 1.0, 1.25, 1.5, 1.75, 2.0 }
+local disp_canvas_scale = 0.1
+local disp_drag_state: { idx: number, start_px: number, start_py: number, start_x: number, start_y: number }? = nil
+
+---------------------------------------------------------------------------
+-- Tile Grid & Search
+---------------------------------------------------------------------------
+
+local function live_subtitle_for(sec: SectionDef): string
+	if sec.id == 0 then
+		local style_lbl = if state.widget_style == "solid" then "Solid" else "Liquid Glass"
+		local scheme_lbl = if state.color_scheme == "light" then "Light" else "Dark"
+		return style_lbl .. " · " .. scheme_lbl
+	elseif sec.id == 1 then
+		return wp_summary
+	elseif sec.id == 2 then
+		return disp_summary
+	elseif sec.id == 3 then
+		return apps_summary
+	elseif sec.id == 4 then
+		return loc_summary
+	elseif sec.id == 5 then
+		return pwr_summary
+	elseif sec.id == 6 then
+		return about_summary
+	end
+	return sec.default_sub
+end
+
+local function publish_tiles()
+	local q = string.lower(trim(text.search_q or ""))
+	local rows = {}
+	visible_tile_ids = {}
+
+	for _, sec in SECTIONS do
+		local matched = (q == "")
+		local match_label: string? = nil
+
+		if not matched then
+			if string.find(string.lower(sec.title), q, 1, true) then
+				matched = true
+			elseif string.find(string.lower(live_subtitle_for(sec)), q, 1, true) then
+				matched = true
+			else
+				for _, kw in sec.keywords do
+					if string.find(kw.term, q, 1, true) or string.find(string.lower(kw.label), q, 1, true) then
+						matched = true
+						match_label = kw.label
+						break
+					end
+				end
+			end
+		end
+
+		if matched then
+			table.insert(visible_tile_ids, sec.id)
+			table.insert(rows, {
+				key = sec.page,
+				icon_id = sec.id,
+				title = sec.title,
+				subtitle = if match_label then ("Match: " .. match_label) else live_subtitle_for(sec),
+				cr = sec.cr,
+				cg = sec.cg,
+				cb = sec.cb,
+				upcoming = sec.upcoming,
+			})
+		end
+	end
+
+	model.tiles = rows
+	fact.tile_count = #rows
+	if q == "" then
+		text.home_eyebrow = "ALL SETTINGS"
+	else
+		text.home_eyebrow = string.format("SEARCH RESULTS (%d)", #rows)
+	end
+end
+
+local function open_section_by_id(id: number)
+	for _, sec in SECTIONS do
+		if sec.id == id then
+			fact.page = sec.page
+			text.header_title = sec.title
+			return
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- Appearance Publishing & Backend Persistence
+---------------------------------------------------------------------------
+
+local function publish_swatches()
+	local cur_acc = string.lower(state.accent_color)
+	local acc_rows = {}
+	local matched_acc = false
+	for _, sw in ACCENT_PRESETS do
+		local r, g, b = hex_to_rgb(sw.hex)
+		local is_act = (string.lower(sw.hex) == cur_acc)
+		if is_act then
+			matched_acc = true
+		end
+		table.insert(acc_rows, {
+			key = "acc_" .. sw.hex,
+			name = sw.name,
+			r = r, g = g, b = b,
+			active = is_act,
+		})
+	end
+	if not matched_acc then
+		local r, g, b = hex_to_rgb(cur_acc)
+		table.insert(acc_rows, {
+			key = "acc_custom",
+			name = "Wallpaper Accent",
+			r = r, g = g, b = b,
+			active = true,
+		})
+	end
+	model.accent_swatches = acc_rows
+
+	local cur_tint = string.lower(state.tint_color)
+	local tint_rows = {
+		{
+			key = "tint_none",
+			name = "No tint (Clear glass)",
+			r = 0, g = 0, b = 0,
+			light = false,
+			none = true,
+			active = (not state.use_custom_tint),
+		},
+	}
+	local matched_tint = false
+	for _, sw in TINT_PRESETS do
+		local r, g, b = hex_to_rgb(sw.hex)
+		local is_act = state.use_custom_tint and (string.lower(sw.hex) == cur_tint)
+		if is_act then
+			matched_tint = true
+		end
+		table.insert(tint_rows, {
+			key = "tint_" .. sw.hex,
+			name = sw.name,
+			r = r, g = g, b = b,
+			light = (sw.light == true),
+			none = false,
+			active = is_act,
+		})
+	end
+	if state.use_custom_tint and not matched_tint then
+		local r, g, b = hex_to_rgb(cur_tint)
+		local luma = 0.299 * r + 0.587 * g + 0.114 * b
+		table.insert(tint_rows, {
+			key = "tint_custom",
+			name = "Wallpaper Tint",
+			r = r, g = g, b = b,
+			light = (luma > 0.55),
+			none = false,
+			active = true,
+		})
+	end
+	model.tint_swatches = tint_rows
+end
+
+local function sync_appearance_ui()
+	fact.is_solid = (state.widget_style == "solid")
+	fact.skin = if state.widget_style == "solid" then "classic" else "liquid"
+	fact.light_mode = (state.color_scheme == "light")
+	fact.dynamic_color = state.dynamic_color
+	fact.use_custom_accent = state.use_custom_accent
+	fact.use_custom_tint = state.use_custom_tint
+
+	local ar, ag, ab = hex_to_rgb(state.accent_color)
+	fact.accent_r = ar
+	fact.accent_g = ag
+	fact.accent_b = ab
+	text.accent_hex = string.upper(state.accent_color)
+
+	local tr, tg, tb = hex_to_rgb(state.tint_color)
+	fact.tint_r = tr
+	fact.tint_g = tg
+	fact.tint_b = tb
+	fact.tint_intensity = state.tint_intensity
+	fact.tint_intensity_norm = clamp(state.tint_intensity / 90, 0, 1)
+
+	fact.font_size = state.font_size
+	fact.font_size_norm = clamp((state.font_size - 8) / 12, 0, 1)
+
+	fact.corner_size = state.corner_size
+	fact.corner_override = clamp(state.corner_size - 4, 8, 20)
+	fact.corner_norm = clamp(state.corner_size / 28, 0, 1)
+
+	fact.gaps = state.gaps
+	fact.gaps_norm = clamp(state.gaps / 32, 0, 1)
+
+	fact.border_size = state.border_size
+	fact.border_norm = clamp(state.border_size / 6, 0, 1)
+
+	text.font_family_label = if state.font_family ~= "" then state.font_family else "Geist"
+	text.cursor_theme_label = if state.cursor_theme ~= "" then state.cursor_theme else "System Default"
+	text.icon_theme_label = if state.icon_theme ~= "" then state.icon_theme else "System Default"
+
+	publish_swatches()
+	publish_tiles()
+end
+
+local apply_token = 0
+local function apply_appearance_now()
+	local payload = json.encode(state)
+	run("python3", { BACKEND, "apply-appearance" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				local comp = res.compositor
+				if type(comp) == "table" and comp.applied == true then
+					if comp.included == false and type(comp.config_file) == "string" and comp.config_file ~= "" then
+						fact.comp_needs_include = true
+						text.comp_status_text = 'Add `include "' .. basename(comp.config_file) .. '"` to your compositor config'
+					else
+						fact.comp_needs_include = false
+						text.comp_status_text = "Synced live to Pleamar Shell, GTK, and Compositor"
+					end
+				elseif type(comp) == "table" and type(comp.error) == "string" and comp.error ~= "" then
+					fact.comp_needs_include = true
+					text.comp_status_text = "Compositor sync failed: " .. comp.error
+				end
+			end
+		end
+	end, { input = payload })
+end
+
+local function schedule_apply(immediate: boolean?)
+	sync_appearance_ui()
+	apply_token += 1
+	if immediate then
+		apply_appearance_now()
+		return
+	end
+	local token = apply_token
+	after(APPLY_DEBOUNCE_MS, function()
+		if token == apply_token then
+			apply_appearance_now()
+		end
+	end)
+end
+
+local function run_dynamic_colors()
+	text.dynamic_status = "Extracting palette via matugen…"
+	run("python3", { BACKEND, "dynamic-colors", state.color_scheme }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				if type(res.accent) == "string" and res.accent ~= "" then
+					state.accent_color = res.accent
+					state.use_custom_accent = true
+				end
+				if type(res.tint) == "string" and res.tint ~= "" then
+					state.tint_color = res.tint
+					state.use_custom_tint = true
+				end
+				local wp_name = if type(res.wallpaper) == "string" then basename(res.wallpaper) else "wallpaper"
+				text.dynamic_status = "Active palette from " .. wp_name
+				schedule_apply(true)
+				show_hud("Dynamic colors applied")
+				return
+			elseif ok and type(res) == "table" and type(res.detail) == "string" then
+				text.dynamic_status = res.detail
+				show_hud(res.detail)
+				return
+			end
+		end
+		text.dynamic_status = "Could not extract colors from active wallpaper"
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Picker Modal (Fonts / Cursor Theme / Icon Theme)
+---------------------------------------------------------------------------
+
+local function current_picker_source(): ({ string }, string)
+	if picker_kind == 0 then
+		return installed_fonts, state.font_family
+	elseif picker_kind == 1 then
+		return installed_cursors, state.cursor_theme
+	elseif picker_kind == 2 then
+		return installed_icons, state.icon_theme
+	elseif picker_kind == 3 then
+		local cur = disp_drafts[disp_sel_idx]
+		local cur_label = if cur then string.format("%dx%d", cur.width, cur.height) else ""
+		return disp_res_options, cur_label
+	end
+	return {}, ""
+end
+
+local function publish_picker_list()
+	local q = string.lower(trim(text.picker_query or ""))
+	local rows = {}
+	picker_filtered = {}
+	picker_filtered_vals = {}
+
+	local app_cat = APP_CAT_FOR_PICKER[picker_kind]
+	if app_cat then
+		local cands = apps_candidates[app_cat] or {}
+		local cur = apps_current[app_cat]
+		local cur_id = if cur then cur.id else ""
+		for _, entry in cands do
+			if q == "" or string.find(string.lower(entry.name), q, 1, true) or string.find(string.lower(entry.id), q, 1, true) then
+				table.insert(picker_filtered, entry.name)
+				table.insert(picker_filtered_vals, entry.id)
+				table.insert(rows, {
+					key = "pka_" .. entry.id,
+					label = entry.name,
+					active = (entry.id == cur_id),
+				})
+				if #rows >= 80 then
+					break
+				end
+			end
+		end
+		model.picker_items = rows
+		fact.picker_count = #rows
+		return
+	end
+
+	local src: { string } = {}
+	local active_val = ""
+	if picker_kind == 10 then
+		src = loc_timezones
+		active_val = loc_timezone
+	else
+		src, active_val = current_picker_source()
+	end
+	for _, item in src do
+		if q == "" or string.find(string.lower(item), q, 1, true) then
+			table.insert(picker_filtered, item)
+			table.insert(picker_filtered_vals, item)
+			table.insert(rows, {
+				key = "pk_" .. item,
+				label = item,
+				active = (item == active_val),
+			})
+			if #rows >= 80 then
+				break
+			end
+		end
+	end
+	model.picker_items = rows
+	fact.picker_count = #rows
+end
+
+---------------------------------------------------------------------------
+-- Wallpaper Logic (`awww`)
+---------------------------------------------------------------------------
+
+local function current_wp_path(): string
+	if wp_target_out ~= "ALL" then
+		return wp_active_map[wp_target_out] or ""
+	end
+	for _, out_name in wp_output_list do
+		if wp_active_map[out_name] and wp_active_map[out_name] ~= "" then
+			return wp_active_map[out_name]
+		end
+	end
+	for _, p in wp_active_map do
+		if p ~= "" then
+			return p
+		end
+	end
+	return ""
+end
+
+local function output_pill_width(label: string): number
+	return clamp(round(#label * 7.4 + 42), 70, 134)
+end
+
+local function publish_wallpaper_ui()
+	local out_rows = {
+		{ key = "out_ALL", label = "All Screens", pw = output_pill_width("All Screens"), active = (wp_target_out == "ALL") },
+	}
+	for _, o in wp_output_list do
+		table.insert(out_rows, {
+			key = "out_" .. o,
+			label = o,
+			pw = output_pill_width(o),
+			active = (wp_target_out == o),
+		})
+	end
+	model.wp_outputs = out_rows
+
+	local active_path = current_wp_path()
+	if wp_target_out == "ALL" then
+		text.wp_target_eyebrow = "ACTIVE WALLPAPER · ALL SCREENS"
+	else
+		text.wp_target_eyebrow = "ACTIVE WALLPAPER · " .. wp_target_out
+	end
+
+	if active_path ~= "" then
+		text.wp_active_name = basename(active_path)
+		local thumb = ""
+		if wp_target_out ~= "ALL" and wp_active_thumbs[wp_target_out] then
+			thumb = wp_active_thumbs[wp_target_out]
+		else
+			for _, it in wp_gallery do
+				if it.kind == "image" and it.path == active_path then
+					thumb = it.thumb
+					break
+				end
+			end
+			if thumb == "" then
+				for _, t in wp_active_thumbs do
+					if t ~= "" then
+						thumb = t
+						break
+					end
+				end
+			end
+		end
+		if thumb == "" then
+			thumb = active_path
+		end
+		text.wp_active_thumb = thumb
+		fact.wp_has_active = true
+	else
+		text.wp_active_name = "None detected"
+		text.wp_active_thumb = ""
+		fact.wp_has_active = false
+	end
+
+	text.wp_folder_label = if wp_folder ~= "" then wp_folder else "~/Pictures/Wallpapers"
+
+	local g_rows = {}
+	local n_dirs = 0
+	local n_imgs = 0
+	for _, it in wp_gallery do
+		local is_dir = (it.kind == "dir")
+		if is_dir then n_dirs += 1 else n_imgs += 1 end
+		table.insert(g_rows, {
+			key = (if is_dir then "dir_" else "wp_") .. it.path,
+			name = it.name,
+			meta = it.meta,
+			is_dir = is_dir,
+			has_thumb = (it.thumb ~= ""),
+			thumb = it.thumb,
+			active = (not is_dir) and (it.path == active_path),
+		})
+	end
+	model.wp_items = g_rows
+	fact.wp_item_count = #g_rows
+
+	local crumb_prefix = if wp_crumb ~= "" then wp_crumb else "WALLPAPER GALLERY"
+	if n_dirs > 0 and n_imgs > 0 then
+		text.wp_gallery_eyebrow = string.format("%s · %d folders, %d images", crumb_prefix, n_dirs, n_imgs)
+	elseif n_dirs > 0 then
+		text.wp_gallery_eyebrow = string.format("%s · %d folders", crumb_prefix, n_dirs)
+	else
+		text.wp_gallery_eyebrow = string.format("%s · %d images", crumb_prefix, n_imgs)
+	end
+
+	if n_dirs > 0 and n_imgs == 0 then
+		wp_summary = string.format("%d folders", n_dirs)
+	elseif n_imgs > 0 then
+		wp_summary = string.format("%d wallpapers", n_imgs)
+	else
+		wp_summary = "Folder & per-Output picker"
+	end
+	publish_tiles()
+end
+
+local wp_load_seq = 0
+local function load_wallpapers(explicit_root: string?, explicit_browse: string?)
+	wp_load_seq += 1
+	local seq = wp_load_seq
+	fact.wp_loading = true
+	text.wp_empty_msg = "Scanning folder…"
+	local cmd_args = { BACKEND, "wallpapers-list" }
+	if explicit_root and explicit_root ~= "" then
+		table.insert(cmd_args, explicit_root)
+		if explicit_browse and explicit_browse ~= "" then
+			table.insert(cmd_args, explicit_browse)
+		end
+	elseif explicit_browse and explicit_browse ~= "" then
+		table.insert(cmd_args, wp_folder)
+		table.insert(cmd_args, explicit_browse)
+	end
+	run("python3", cmd_args, function(out, code)
+		if seq ~= wp_load_seq then
+			return
+		end
+		fact.wp_loading = false
+		if code ~= 0 or not out or out == "" then
+			text.wp_empty_msg = "Could not scan wallpaper folder"
+			return
+		end
+		local ok, d = pcall(json.decode, out)
+		if not ok or type(d) ~= "table" or d.ok ~= true then
+			text.wp_empty_msg = "Could not read wallpapers"
+			return
+		end
+		wp_folder = tostring(d.folder or "")
+		wp_browse_dir = tostring(d.browse_dir or wp_folder)
+		wp_parent_dir = tostring(d.parent_dir or wp_folder)
+		wp_crumb = tostring(d.crumb or "")
+		fact.wp_can_up = (d.can_up == true)
+
+		wp_output_list = {}
+		if type(d.outputs) == "table" then
+			for _, o in d.outputs do
+				if type(o) == "string" and o ~= "" then
+					table.insert(wp_output_list, o)
+				end
+			end
+		end
+		wp_active_map = {}
+		if type(d.active) == "table" then
+			for k, v in d.active do
+				if type(k) == "string" and type(v) == "string" then
+					wp_active_map[k] = v
+				end
+			end
+		end
+		wp_active_thumbs = {}
+		if type(d.active_thumbs) == "table" then
+			for k, v in d.active_thumbs do
+				if type(k) == "string" and type(v) == "string" then
+					wp_active_thumbs[k] = v
+				end
+			end
+		end
+		wp_gallery = {}
+		if type(d.items) == "table" then
+			for _, it in d.items do
+				if type(it) == "table" and type(it.path) == "string" then
+					table.insert(wp_gallery, {
+						kind = tostring(it.kind or "image"),
+						path = it.path,
+						name = tostring(it.name or basename(it.path)),
+						meta = tostring(it.meta or ""),
+						thumb = tostring(it.thumb or ""),
+					})
+				end
+			end
+		end
+		if d.folder_exists == false then
+			text.wp_empty_msg = "Folder does not exist yet"
+		elseif #wp_gallery == 0 then
+			text.wp_empty_msg = "No folders or images found here"
+		end
+		if not d.awww_available then
+			text.wp_status_note = "awww not found"
+		elseif d.awww_running then
+			text.wp_status_note = "awww active"
+		else
+			text.wp_status_note = "awww idle (auto-starts)"
+		end
+		publish_wallpaper_ui()
+	end)
+end
+
+local function apply_wallpaper(path: string)
+	local target = wp_target_out
+	run("python3", { BACKEND, "wallpaper-set", target, path }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				if type(res.active) == "table" then
+					wp_active_map = res.active
+				end
+				if target ~= "ALL" and type(res.thumb) == "string" then
+					wp_active_thumbs[target] = res.thumb
+				elseif type(res.thumb) == "string" then
+					for _, o in wp_output_list do
+						wp_active_thumbs[o] = res.thumb
+					end
+				end
+				publish_wallpaper_ui()
+				show_hud("Wallpaper applied: " .. basename(path))
+				if state.dynamic_color then
+					run_dynamic_colors()
+				end
+				return
+			elseif ok and type(res) == "table" and type(res.detail) == "string" then
+				show_hud(res.detail)
+				return
+			end
+		end
+		show_hud("Could not apply wallpaper")
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Display Arranger & Inspector Logic (`saturnctl`)
+---------------------------------------------------------------------------
+
+local function clone_draft(src: DispDraft): DispDraft
+	return {
+		name = src.name,
+		description = src.description,
+		x = src.x,
+		y = src.y,
+		width = src.width,
+		height = src.height,
+		scale = src.scale,
+		refresh_rate = src.refresh_rate,
+		transform = src.transform,
+		is_primary = src.is_primary,
+		modes = src.modes,
+	}
+end
+
+local function logical_size(d: DispDraft): (number, number)
+	local sc = if d.scale > 0 then d.scale else 1.0
+	local lw = round(d.width / sc)
+	local lh = round(d.height / sc)
+	if d.transform == "90" or d.transform == "270" or d.transform == "flipped-90" or d.transform == "flipped-270" then
+		return lh, lw
+	end
+	return lw, lh
+end
+
+local function check_disp_dirty()
+	if #disp_drafts ~= #disp_orig then
+		fact.disp_dirty = true
+		return
+	end
+	for i, d in disp_drafts do
+		local o = disp_orig[i]
+		if d.x ~= o.x or d.y ~= o.y or d.width ~= o.width or d.height ~= o.height
+			or math.abs(d.refresh_rate - o.refresh_rate) > 0.05
+			or math.abs(d.scale - o.scale) > 0.01
+			or d.transform ~= o.transform
+			or d.is_primary ~= o.is_primary then
+			fact.disp_dirty = true
+			return
+		end
+	end
+	fact.disp_dirty = false
+end
+
+local function publish_display_ui()
+	fact.disp_count = #disp_drafts
+	if #disp_drafts == 0 then
+		model.disp_outputs = {}
+		model.disp_rates = {}
+		model.disp_orientations = {}
+		model.disp_scales = {}
+		fact.disp_dirty = false
+		return
+	end
+
+	disp_sel_idx = clamp(disp_sel_idx, 1, #disp_drafts)
+	local canvas_w = math.min(win_w - 56, 780) - 48
+	local canvas_h = 164
+
+	local min_x, min_y = math.huge, math.huge
+	local max_x, max_y = -math.huge, -math.huge
+	for _, d in disp_drafts do
+		local lw, lh = logical_size(d)
+		if d.x < min_x then min_x = d.x end
+		if d.y < min_y then min_y = d.y end
+		if d.x + lw > max_x then max_x = d.x + lw end
+		if d.y + lh > max_y then max_y = d.y + lh end
+	end
+	local span_w = math.max(max_x - min_x, 640)
+	local span_h = math.max(max_y - min_y, 360)
+	local pad = 18
+	local s = math.min((canvas_w - pad * 2) / span_w, (canvas_h - pad * 2) / span_h)
+	s = clamp(s, 0.025, 0.14)
+	disp_canvas_scale = s
+
+	local draw_w = span_w * s
+	local draw_h = span_h * s
+	local off_x = (canvas_w - draw_w) / 2 - min_x * s
+	local off_y = (canvas_h - draw_h) / 2 - min_y * s
+
+	local out_rows = {}
+	for i, d in disp_drafts do
+		local lw, lh = logical_size(d)
+		local cw = math.max(round(lw * s), 68)
+		local ch = math.max(round(lh * s), 44)
+		local cx = round(off_x + d.x * s)
+		local cy = round(off_y + d.y * s)
+		local hz_str = if d.refresh_rate > 0 then string.format("%.0fHz", d.refresh_rate) else ""
+		table.insert(out_rows, {
+			key = "disp_" .. d.name,
+			name = d.name,
+			meta = string.format("%dx%d %s", d.width, d.height, hz_str),
+			cx = cx,
+			cy = cy,
+			cw = cw,
+			ch = ch,
+			selected = (i == disp_sel_idx),
+			is_primary = d.is_primary,
+		})
+	end
+	model.disp_outputs = out_rows
+
+	local sel = disp_drafts[disp_sel_idx]
+	local slw, slh = logical_size(sel)
+	text.disp_sel_name = sel.name
+	local desc_part = if sel.description ~= "" then (sel.description .. " · ") else ""
+	text.disp_sel_desc = string.format("%sLogical %dx%d · Pos %d, %d", desc_part, slw, slh, sel.x, sel.y)
+	text.disp_sel_res = string.format("%dx%d", sel.width, sel.height)
+	fact.disp_sel_primary = sel.is_primary
+
+	local seen_res: { [string]: boolean } = {}
+	local res_pairs: { { label: string, area: number } } = {}
+	for _, m in sel.modes do
+		local lbl = string.format("%dx%d", m.width, m.height)
+		if not seen_res[lbl] then
+			seen_res[lbl] = true
+			table.insert(res_pairs, { label = lbl, area = m.width * m.height })
+		end
+	end
+	table.sort(res_pairs, function(a, b) return a.area > b.area end)
+	disp_res_options = {}
+	for _, rp in res_pairs do
+		table.insert(disp_res_options, rp.label)
+	end
+	if #disp_res_options == 0 then
+		table.insert(disp_res_options, string.format("%dx%d", sel.width, sel.height))
+	end
+
+	local rates: { number } = {}
+	for _, m in sel.modes do
+		if m.width == sel.width and m.height == sel.height and m.refresh_rate > 0 then
+			local dup = false
+			for _, ex in rates do
+				if math.abs(ex - m.refresh_rate) < 0.2 then
+					dup = true
+					break
+				end
+			end
+			if not dup then
+				table.insert(rates, m.refresh_rate)
+			end
+		end
+	end
+	if #rates == 0 and sel.refresh_rate > 0 then
+		table.insert(rates, sel.refresh_rate)
+	end
+	table.sort(rates, function(a, b) return a > b end)
+	disp_rates_list = {}
+	local rate_rows = {}
+	for i, hz in rates do
+		if i > 6 then break end
+		table.insert(disp_rates_list, hz)
+		table.insert(rate_rows, {
+			key = string.format("hz_%d", i),
+			label = string.format("%.0f Hz", hz),
+			active = (math.abs(hz - sel.refresh_rate) < 0.5),
+		})
+	end
+	model.disp_rates = rate_rows
+
+	local ori_rows = {}
+	for _, o in DISP_ORIENTS do
+		table.insert(ori_rows, {
+			key = "ori_" .. o.value,
+			label = o.label,
+			active = (sel.transform == o.value),
+		})
+	end
+	model.disp_orientations = ori_rows
+
+	local sc_rows = {}
+	for _, sc in DISP_SCALES do
+		table.insert(sc_rows, {
+			key = string.format("sc_%.2f", sc),
+			label = string.format("%gx", sc),
+			active = (math.abs(sel.scale - sc) < 0.04),
+		})
+	end
+	model.disp_scales = sc_rows
+
+	check_disp_dirty()
+	if fact.disp_dirty and not fact.disp_needs_include then
+		text.disp_status_text = "Unsaved layout changes — click Apply to commit"
+	elseif not fact.disp_needs_include then
+		text.disp_status_text = "Drag displays to arrange, or pick mode & orientation"
+	end
+
+	if #disp_drafts == 1 then
+		disp_summary = string.format("1 display · %s", disp_drafts[1].name)
+	else
+		disp_summary = string.format("%d displays connected", #disp_drafts)
+	end
+	publish_tiles()
+end
+
+local function load_outputs()
+	text.disp_empty_msg = "Querying displays via saturnctl…"
+	run("python3", { BACKEND, "outputs-list" }, function(out, code)
+		if code ~= 0 or not out or out == "" then
+			text.disp_empty_msg = "Could not query displays from saturnctl"
+			return
+		end
+		local ok, res = pcall(json.decode, out)
+		if not ok or type(res) ~= "table" or res.ok ~= true or type(res.outputs) ~= "table" then
+			text.disp_empty_msg = tostring((type(res) == "table" and res.detail) or "saturnctl daemon unavailable")
+			return
+		end
+		disp_orig = {}
+		disp_drafts = {}
+		for _, raw in res.outputs do
+			if type(raw) == "table" and type(raw.name) == "string" then
+				local modes: { OutMode } = {}
+				local cur_w = tonumber(raw.width) or 1920
+				local cur_h = tonumber(raw.height) or 1080
+				local cur_hz = tonumber(raw.refresh_rate) or 60
+				if type(raw.modes) == "table" then
+					for _, rm in raw.modes do
+						if type(rm) == "table" then
+							local mw = tonumber(rm.width) or 0
+							local mh = tonumber(rm.height) or 0
+							local mhz = tonumber(rm.refresh_rate) or 0
+							local is_cur = (rm.is_current == true)
+							if is_cur and mw > 0 and mh > 0 then
+								cur_w = mw
+								cur_h = mh
+								if mhz > 0 then cur_hz = mhz end
+							end
+							if mw > 0 and mh > 0 then
+								table.insert(modes, {
+									width = mw,
+									height = mh,
+									refresh_rate = mhz,
+									is_preferred = (rm.is_preferred == true),
+									is_current = is_cur,
+								})
+							end
+						end
+					end
+				end
+				local entry: DispDraft = {
+					name = raw.name,
+					description = tostring(raw.description or ""),
+					x = tonumber(raw.x) or 0,
+					y = tonumber(raw.y) or 0,
+					width = cur_w,
+					height = cur_h,
+					scale = tonumber(raw.scale) or 1.0,
+					refresh_rate = cur_hz,
+					transform = tostring(raw.transform or "normal"),
+					is_primary = (raw.is_primary == true),
+					modes = modes,
+				}
+				table.insert(disp_orig, clone_draft(entry))
+				table.insert(disp_drafts, clone_draft(entry))
+			end
+		end
+		if #disp_drafts == 0 then
+			text.disp_empty_msg = "No active displays reported"
+		end
+		fact.disp_needs_include = false
+		publish_display_ui()
+	end)
+end
+
+local function snap_output_pos(idx: number, nx: number, ny: number): (number, number)
+	local me = disp_drafts[idx]
+	local mw, mh = logical_size(me)
+	local snap_dist = 90
+	local best_x, best_y = nx, ny
+	local best_dx, best_dy = snap_dist + 1, snap_dist + 1
+
+	for j, other in disp_drafts do
+		if j ~= idx then
+			local ow, oh = logical_size(other)
+			local x_cands = { other.x + ow, other.x - mw, other.x, other.x + ow - mw }
+			for _, cx in x_cands do
+				local d = math.abs(nx - cx)
+				if d < best_dx then
+					best_dx = d
+					best_x = cx
+				end
+			end
+			local y_cands = { other.y + oh, other.y - mh, other.y, other.y + oh - mh }
+			for _, cy in y_cands do
+				local d = math.abs(ny - cy)
+				if d < best_dy then
+					best_dy = d
+					best_y = cy
+				end
+			end
+		end
+	end
+	return round(best_x), round(best_y)
+end
+
+---------------------------------------------------------------------------
+-- About Data Loader
+---------------------------------------------------------------------------
+
+local function load_about()
+	run("python3", { BACKEND, "about" }, function(out, code)
+		if code ~= 0 or not out or out == "" then
+			return
+		end
+		local ok, d = pcall(json.decode, out)
+		if not ok or type(d) ~= "table" or d.ok ~= true then
+			return
+		end
+
+		local distro = tostring(d.distro or "Linux")
+		local host = tostring(d.hostname or "")
+		local kernel = tostring(d.kernel or "")
+		local arch = tostring(d.arch or "")
+		local comp = tostring(d.compositor or "unknown")
+
+		text.about_distro = distro
+		text.about_subtitle = string.format("%s · Kernel %s · %s", host, kernel, arch)
+		text.about_compositor = comp
+		text.about_shell = tostring(d.shell or "Pleamar Shell")
+		text.about_uptime = tostring(d.uptime or "—")
+		text.about_cpu = tostring(d.cpu or "Unknown")
+		text.about_gpu = tostring(d.gpu or "Unknown")
+		text.about_ram = tostring(d.ram or "Unknown")
+		text.about_storage = tostring(d.storage or "Unknown")
+		fact.about_ram_pct = tonumber(d.ram_pct) or 0
+		fact.about_storage_pct = tonumber(d.storage_pct) or 0
+
+		local pkgs = d.packages
+		if type(pkgs) == "table" then
+			local tot = tonumber(pkgs.total) or -1
+			local mgr = tostring(pkgs.manager or "")
+			if tot >= 0 then
+				text.about_pkgs = if mgr ~= "" then (format_int(tot) .. " (" .. mgr .. ")") else format_int(tot)
+			else
+				text.about_pkgs = "Unavailable"
+			end
+			local is_arch = (pkgs.is_arch == true) and ((tonumber(pkgs.aur) or -1) >= 0)
+			local is_nix = (pkgs.is_nixos == true) and ((tonumber(pkgs.nix_derivations) or -1) >= 0)
+			fact.about_is_arch = is_arch
+			fact.about_is_nixos = is_nix
+			if is_arch then
+				text.about_aur = format_int(tonumber(pkgs.aur) or 0)
+			end
+			if is_nix then
+				text.about_nix = format_int(tonumber(pkgs.nix_derivations) or 0)
+			end
+		end
+
+		about_summary = distro .. " · " .. comp
+		publish_tiles()
+	end)
+end
+
+local function check_updates_async()
+	if fact.updates_checking then
+		return
+	end
+	fact.updates_checking = true
+	text.about_updates = "Checking…"
+	run("python3", { BACKEND, "check-updates" }, function(out, code)
+		fact.updates_checking = false
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				local n = tonumber(res.count) or 0
+				fact.about_has_updates = (n > 0)
+				text.about_updates = tostring(res.label or "Up to date")
+				return
+			end
+		end
+		fact.about_has_updates = false
+		text.about_updates = "Unavailable"
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Default Applications (`xdg-mime` / `xdg-settings`)
+---------------------------------------------------------------------------
+
+local function publish_apps_ui()
+	local function lbl(cat: string): string
+		local e = apps_current[cat]
+		if e and e.name ~= "" then
+			return e.name
+		end
+		return "Not set"
+	end
+	text.app_browser_label = lbl("browser")
+	text.app_files_label = lbl("files")
+	text.app_terminal_label = lbl("terminal")
+	text.app_editor_label = lbl("editor")
+	text.app_image_label = lbl("image")
+	text.app_video_label = lbl("video")
+
+	local br = lbl("browser")
+	if br ~= "Not set" then
+		apps_summary = br .. " · " .. lbl("files")
+		publish_tiles()
+	end
+end
+
+local function load_apps()
+	run("python3", { BACKEND, "apps-list" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				apps_current = {}
+				if type(res.current) == "table" then
+					for cat, entry in res.current do
+						if type(entry) == "table" then
+							apps_current[cat] = {
+								id = tostring(entry.id or ""),
+								name = tostring(entry.name or "Not set"),
+							}
+						end
+					end
+				end
+				apps_candidates = {}
+				if type(res.candidates) == "table" then
+					for cat, arr in res.candidates do
+						local list: { AppEntry } = {}
+						if type(arr) == "table" then
+							for _, item in arr do
+								if type(item) == "table" and type(item.id) == "string" then
+									table.insert(list, {
+										id = item.id,
+										name = tostring(item.name or item.id),
+									})
+								end
+							end
+						end
+						apps_candidates[cat] = list
+					end
+				end
+				if res.xdg_available == false then
+					text.apps_status_text = "xdg-mime / xdg-settings not found in PATH"
+				else
+					text.apps_status_text = "Managed via xdg-settings, xdg-mime and xdg-terminals.list"
+				end
+				publish_apps_ui()
+				return
+			end
+		end
+		text.apps_status_text = "Could not scan installed applications"
+	end)
+end
+
+local function set_default_app(cat: string, desktop_id: string, display_name: string)
+	apps_current[cat] = { id = desktop_id, name = display_name }
+	publish_apps_ui()
+	run("python3", { BACKEND, "app-set", cat, desktop_id }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				apps_current[cat] = {
+					id = tostring(res.id or desktop_id),
+					name = tostring(res.name or display_name),
+				}
+				publish_apps_ui()
+				text.apps_status_text = "Updated default handler to " .. apps_current[cat].name
+				show_hud("Default updated: " .. apps_current[cat].name)
+				return
+			elseif ok and type(res) == "table" and type(res.detail) == "string" then
+				text.apps_status_text = res.detail
+				show_hud(res.detail)
+				return
+			end
+		end
+		show_hud("Could not update default app")
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Location (Timezone, Clock Format, Weather City)
+---------------------------------------------------------------------------
+
+local function publish_location_ui()
+	fact.clock_24h = loc_clock_24h
+	text.loc_tz_label = if loc_timezone ~= "" then loc_timezone else "UTC"
+	local fmt_lbl = if loc_clock_24h then "24-hour" else "12-hour"
+	local tz_short = string.match(loc_timezone, "([^/]+)$") or loc_timezone
+	tz_short = string.gsub(tz_short, "_", " ")
+	loc_summary = tz_short .. " · " .. fmt_lbl
+	publish_tiles()
+end
+
+local function load_location()
+	run("python3", { BACKEND, "location-load" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				if type(res.timezone) == "string" and res.timezone ~= "" then
+					loc_timezone = res.timezone
+				end
+				if type(res.timezones) == "table" and #res.timezones > 0 then
+					loc_timezones = res.timezones
+				end
+				if type(res.clock_24h) == "boolean" then
+					loc_clock_24h = res.clock_24h
+				end
+				if type(res.weather_city) == "string" then
+					loc_weather_city = res.weather_city
+					text.weather_input = res.weather_city
+				end
+				publish_location_ui()
+				return
+			end
+		end
+		text.loc_status_text = "Could not query timezone settings"
+	end)
+end
+
+local function apply_location(patch: { [string]: any }, toast_msg: string)
+	local payload = json.encode(patch)
+	run("python3", { BACKEND, "location-apply" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				if type(res.timezone) == "string" and res.timezone ~= "" then
+					loc_timezone = res.timezone
+				end
+				if type(res.clock_24h) == "boolean" then
+					loc_clock_24h = res.clock_24h
+				end
+				if type(res.weather_city) == "string" then
+					loc_weather_city = res.weather_city
+				end
+				publish_location_ui()
+				if res.tz_applied == false and type(res.tz_error) == "string" and res.tz_error ~= "" then
+					text.loc_status_text = "Timezone: " .. res.tz_error
+					show_hud("Timezone change requires authorization")
+				else
+					text.loc_status_text = "Synced to Pleamar Shell clock and system settings"
+					show_hud(toast_msg)
+				end
+				return
+			end
+		end
+		show_hud("Could not apply location setting")
+	end, { input = payload })
+end
+
+---------------------------------------------------------------------------
+-- Power Management (`powerprofilesctl` + idle daemon config)
+---------------------------------------------------------------------------
+
+local function profile_to_idx(name: string): number
+	if name == "power-saver" then
+		return 0
+	elseif name == "performance" then
+		return 2
+	end
+	return 1
+end
+
+local function publish_power_ui()
+	local idx = profile_to_idx(pwr_profile)
+	fact.pwr_profile_idx = idx
+
+	local lock_rows = {}
+	for _, c in PWR_LOCK_CHOICES do
+		table.insert(lock_rows, { key = "lk_" .. c.min, label = c.label, pw = c.pw, active = (pwr_lock_min == c.min) })
+	end
+	model.pwr_lock_opts = lock_rows
+
+	local scr_rows = {}
+	for _, c in PWR_SCREEN_CHOICES do
+		table.insert(scr_rows, { key = "sc_" .. c.min, label = c.label, pw = c.pw, active = (pwr_screen_min == c.min) })
+	end
+	model.pwr_screen_opts = scr_rows
+
+	local sus_rows = {}
+	for _, c in PWR_SUSPEND_CHOICES do
+		table.insert(sus_rows, { key = "su_" .. c.min, label = c.label, pw = c.pw, active = (pwr_suspend_min == c.min) })
+	end
+	model.pwr_suspend_opts = sus_rows
+
+	local hib_rows = {}
+	for _, c in PWR_HIB_CHOICES do
+		table.insert(hib_rows, { key = "hb_" .. c.min, label = c.label, pw = c.pw, active = (pwr_hibernate_min == c.min) })
+	end
+	model.pwr_hib_opts = hib_rows
+
+	local lid_rows = {}
+	for _, c in PWR_LID_CHOICES do
+		table.insert(lid_rows, { key = "ld_" .. c.val, label = c.label, pw = c.pw, active = (pwr_lid_action == c.val) })
+	end
+	model.pwr_lid_opts = lid_rows
+
+	local pf_lbl = PWR_PROFILE_LABELS[idx + 1] or "Balanced"
+	local sleep_lbl = if pwr_suspend_min > 0 then string.format("Sleep %dm", pwr_suspend_min) else "Never sleep"
+	pwr_summary = pf_lbl .. " · " .. sleep_lbl
+	publish_tiles()
+end
+
+local function load_power()
+	run("python3", { BACKEND, "power-load" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				if type(res.profile) == "string" and res.profile ~= "" then
+					pwr_profile = res.profile
+				end
+				if type(res.lock_min) == "number" then pwr_lock_min = res.lock_min end
+				if type(res.screen_off_min) == "number" then pwr_screen_min = res.screen_off_min end
+				if type(res.suspend_min) == "number" then pwr_suspend_min = res.suspend_min end
+				if type(res.hibernate_min) == "number" then pwr_hibernate_min = res.hibernate_min end
+				if type(res.lid_action) == "string" and res.lid_action ~= "" then pwr_lid_action = res.lid_action end
+
+				if res.ppd_available == true then
+					text.pwr_ppd_status = "Active profile: " .. pwr_profile .. " (via powerprofilesctl)"
+				else
+					local err = if type(res.ppd_error) == "string" and res.ppd_error ~= "" then res.ppd_error else "power-profiles-daemon unavailable"
+					text.pwr_ppd_status = err
+				end
+				local daemon = tostring(res.idle_daemon or "")
+				if daemon ~= "" then
+					text.pwr_idle_status = "Idle daemon detected: " .. daemon
+				else
+					text.pwr_idle_status = "Saved to ~/.config/saturn/settings.json"
+				end
+				publish_power_ui()
+				return
+			end
+		end
+		text.pwr_ppd_status = "Could not query power settings"
+	end)
+end
+
+local function apply_power_idle()
+	publish_power_ui()
+	local payload = json.encode({
+		lock_min = pwr_lock_min,
+		screen_off_min = pwr_screen_min,
+		suspend_min = pwr_suspend_min,
+		hibernate_min = pwr_hibernate_min,
+		lid_action = pwr_lid_action,
+	})
+	run("python3", { BACKEND, "power-apply-idle" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				local cfg = tostring(res.config_file or "")
+				if cfg ~= "" then
+					text.pwr_idle_status = "Synced to " .. cfg
+				else
+					text.pwr_idle_status = "Idle timeouts saved"
+				end
+				show_hud("Power schedule updated")
+				return
+			end
+		end
+		show_hud("Could not save power schedule")
+	end, { input = payload })
+end
+
+---------------------------------------------------------------------------
+-- Event Handlers
+---------------------------------------------------------------------------
+
+local function load_section_data(id: number)
+	if id == 1 then
+		load_wallpapers(nil, wp_browse_dir)
+	elseif id == 2 then
+		load_outputs()
+	elseif id == 3 then
+		load_apps()
+	elseif id == 4 then
+		load_location()
+	elseif id == 5 then
+		load_power()
+	elseif id == 6 then
+		load_about()
+	end
+end
+
+on("open_section", function(p)
+	local id = tonumber(arg(p, "id", 1))
+	if id == nil then
+		return
+	end
+	open_section_by_id(id)
+	load_section_data(id)
+end)
+
+on("view_sized", function(p)
+	local nw = tonumber(arg(p, "w", 1))
+	if nw and nw > 0 and nw ~= win_w then
+		win_w = nw
+		if fact.page == "display" and #disp_drafts > 0 then
+			publish_display_ui()
+		end
+	end
+end)
+
+on("wp_pick_folder", function()
+	local picked = sys.ask("files.pick", "folder")
+	if type(picked) == "string" and picked ~= "" then
+		wp_browse_dir = picked
+		load_wallpapers(picked, picked)
+		show_hud("Wallpaper folder updated")
+	end
+end)
+
+on("wp_reload", function()
+	load_wallpapers(nil, wp_browse_dir)
+	show_hud("Wallpapers reloaded")
+end)
+
+on("wp_go_up", function()
+	if fact.wp_can_up and wp_parent_dir ~= "" then
+		load_wallpapers(nil, wp_parent_dir)
+	end
+end)
+
+on("wp_select_output", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	if i == 0 then
+		wp_target_out = "ALL"
+	else
+		local name = wp_output_list[i]
+		if name then
+			wp_target_out = name
+		end
+	end
+	publish_wallpaper_ui()
+end)
+
+on("wp_pick_item", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local item = wp_gallery[i + 1]
+	if not item then return end
+	if item.kind == "dir" then
+		load_wallpapers(nil, item.path)
+	else
+		apply_wallpaper(item.path)
+	end
+end)
+
+on("wp_random", function()
+	local imgs: { WpItem } = {}
+	for _, it in wp_gallery do
+		if it.kind == "image" then
+			table.insert(imgs, it)
+		end
+	end
+	if #imgs == 0 then
+		show_hud("Open a subfolder with images first")
+		return
+	end
+	local cur = current_wp_path()
+	local idx = math.random(1, #imgs)
+	if #imgs > 1 and imgs[idx].path == cur then
+		idx = (idx % #imgs) + 1
+	end
+	apply_wallpaper(imgs[idx].path)
+end)
+
+on("disp_reload", function()
+	load_outputs()
+	show_hud("Displays reloaded")
+end)
+
+on("disp_auto_align", function()
+	if #disp_drafts == 0 then return end
+	local ordered: { DispDraft } = {}
+	for _, d in disp_drafts do
+		if d.is_primary then table.insert(ordered, d) end
+	end
+	for _, d in disp_drafts do
+		if not d.is_primary then table.insert(ordered, d) end
+	end
+	local cursor_x = 0
+	for _, d in ordered do
+		d.x = cursor_x
+		d.y = 0
+		local lw, _ = logical_size(d)
+		cursor_x += lw
+	end
+	publish_display_ui()
+end)
+
+on("disp_drag_start", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	local px = tonumber(arg(p, "px", 2)) or 0
+	local py = tonumber(arg(p, "py", 3)) or 0
+	if i == nil then return end
+	local idx = i + 1
+	local d = disp_drafts[idx]
+	if not d then return end
+	disp_sel_idx = idx
+	disp_drag_state = { idx = idx, start_px = px, start_py = py, start_x = d.x, start_y = d.y }
+	fact.disp_dragging = true
+	publish_display_ui()
+end)
+
+on("disp_drag_move", function(p)
+	local ds = disp_drag_state
+	if not ds then return end
+	local px = tonumber(arg(p, "px", 2)) or ds.start_px
+	local py = tonumber(arg(p, "py", 3)) or ds.start_py
+	local d = disp_drafts[ds.idx]
+	if not d then return end
+	local dx = (px - ds.start_px) / math.max(disp_canvas_scale, 0.01)
+	local dy = (py - ds.start_py) / math.max(disp_canvas_scale, 0.01)
+	local nx, ny = snap_output_pos(ds.idx, ds.start_x + dx, ds.start_y + dy)
+	if nx ~= d.x or ny ~= d.y then
+		d.x = nx
+		d.y = ny
+		publish_display_ui()
+	end
+end)
+
+on("disp_drag_end", function()
+	disp_drag_state = nil
+	fact.disp_dragging = false
+end)
+
+on("disp_set_primary", function()
+	local sel = disp_drafts[disp_sel_idx]
+	if not sel then return end
+	local shift_x = sel.x
+	local shift_y = sel.y
+	for i, d in disp_drafts do
+		d.is_primary = (i == disp_sel_idx)
+		d.x -= shift_x
+		d.y -= shift_y
+	end
+	publish_display_ui()
+end)
+
+on("disp_pick_rate", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	local sel = disp_drafts[disp_sel_idx]
+	if i == nil or not sel then return end
+	local hz = disp_rates_list[i + 1]
+	if hz then
+		sel.refresh_rate = hz
+		publish_display_ui()
+	end
+end)
+
+on("disp_pick_orient", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	local sel = disp_drafts[disp_sel_idx]
+	if i == nil or not sel then return end
+	local ori = DISP_ORIENTS[i + 1]
+	if ori then
+		sel.transform = ori.value
+		publish_display_ui()
+	end
+end)
+
+on("disp_pick_scale", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	local sel = disp_drafts[disp_sel_idx]
+	if i == nil or not sel then return end
+	local sc = DISP_SCALES[i + 1]
+	if sc then
+		sel.scale = sc
+		publish_display_ui()
+	end
+end)
+
+on("disp_reset", function()
+	disp_drafts = {}
+	for _, o in disp_orig do
+		table.insert(disp_drafts, clone_draft(o))
+	end
+	fact.disp_needs_include = false
+	publish_display_ui()
+	show_hud("Display changes discarded")
+end)
+
+on("disp_apply", function()
+	if #disp_drafts == 0 then return end
+	local list = {}
+	for i, d in disp_drafts do
+		local o = disp_orig[i]
+		local entry: { [string]: any } = {
+			name = d.name,
+			x = d.x,
+			y = d.y,
+			scale = d.scale,
+			transform = d.transform,
+			is_primary = d.is_primary,
+		}
+		-- Only send Mode when the user changed resolution/refresh rate (avoids
+		-- unnecessary mode-set flicker on position-only rearrangements).
+		local mode_changed = (not o) or (d.width ~= o.width) or (d.height ~= o.height)
+			or (math.abs(d.refresh_rate - o.refresh_rate) > 0.05)
+		if mode_changed and #d.modes > 0 then
+			entry.width = d.width
+			entry.height = d.height
+			entry.refresh_rate = d.refresh_rate
+		end
+		table.insert(list, entry)
+	end
+	local payload = json.encode({ outputs = list })
+	run("python3", { BACKEND, "outputs-apply" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				local r = res.result
+				if type(r) == "table" and r.included == false and type(r.config_file) == "string" and r.config_file ~= "" then
+					fact.disp_needs_include = true
+					text.disp_status_text = 'Tip: include "' .. basename(r.config_file) .. '" in your compositor config'
+				else
+					fact.disp_needs_include = false
+					text.disp_status_text = "Display layout applied and persisted"
+				end
+				disp_orig = {}
+				for _, d in disp_drafts do
+					table.insert(disp_orig, clone_draft(d))
+				end
+				fact.disp_dirty = false
+				show_hud("Display configuration applied")
+				after(350, load_outputs)
+				return
+			elseif ok and type(res) == "table" and type(res.detail) == "string" then
+				text.disp_status_text = res.detail
+				show_hud(res.detail)
+				return
+			end
+		end
+		show_hud("Could not apply display settings")
+	end, { input = payload })
+end)
+
+on("go_home", function()
+	fact.page = "home"
+	text.header_title = "Settings"
+	publish_tiles()
+end)
+
+on("search_submit", function()
+	if fact.page == "home" and #visible_tile_ids == 1 then
+		local id = visible_tile_ids[1]
+		open_section_by_id(id)
+		load_section_data(id)
+	end
+end)
+
+on("apps_reload", function()
+	load_apps()
+	show_hud("Rescanned installed applications")
+end)
+
+on("loc_set_clock", function(p)
+	local mode = tonumber(arg(p, "mode", 1)) or 0
+	loc_clock_24h = (mode == 1)
+	publish_location_ui()
+	apply_location({ clock_24h = loc_clock_24h }, if loc_clock_24h then "24-hour clock enabled" else "12-hour clock enabled")
+end)
+
+on("loc_save_weather", function()
+	loc_weather_city = trim(text.weather_input or "")
+	apply_location({ weather_city = loc_weather_city }, if loc_weather_city ~= "" then ("Weather set to " .. loc_weather_city) else "Weather location cleared")
+end)
+
+on("pwr_reload", function()
+	load_power()
+	show_hud("Power status refreshed")
+end)
+
+on("pwr_set_profile", function(p)
+	local idx = tonumber(arg(p, "idx", 1))
+	if idx == nil then return end
+	local target = PWR_PROFILES[idx + 1]
+	if not target then return end
+	pwr_profile = target
+	publish_power_ui()
+	run("python3", { BACKEND, "power-set-profile", target }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				text.pwr_ppd_status = "Active profile: " .. target .. " (via powerprofilesctl)"
+				show_hud("Power profile: " .. (PWR_PROFILE_LABELS[idx + 1] or target))
+				return
+			elseif ok and type(res) == "table" and type(res.detail) == "string" then
+				text.pwr_ppd_status = res.detail
+				show_hud(res.detail)
+				return
+			end
+		end
+		show_hud("Could not change power profile")
+	end)
+end)
+
+on("pwr_pick_lock", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local c = PWR_LOCK_CHOICES[i + 1]
+	if c then
+		pwr_lock_min = c.min
+		apply_power_idle()
+	end
+end)
+
+on("pwr_pick_screen", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local c = PWR_SCREEN_CHOICES[i + 1]
+	if c then
+		pwr_screen_min = c.min
+		apply_power_idle()
+	end
+end)
+
+on("pwr_pick_suspend", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local c = PWR_SUSPEND_CHOICES[i + 1]
+	if c then
+		pwr_suspend_min = c.min
+		apply_power_idle()
+	end
+end)
+
+on("pwr_pick_hibernate", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local c = PWR_HIB_CHOICES[i + 1]
+	if c then
+		pwr_hibernate_min = c.min
+		apply_power_idle()
+	end
+end)
+
+on("pwr_pick_lid", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local c = PWR_LID_CHOICES[i + 1]
+	if c then
+		pwr_lid_action = c.val
+		apply_power_idle()
+	end
+end)
+
+on("set_widget_style", function(p)
+	local mode = tonumber(arg(p, "mode", 1)) or 0
+	state.widget_style = if mode == 1 then "solid" else "liquid"
+	schedule_apply(true)
+end)
+
+on("set_color_scheme", function(p)
+	local mode = tonumber(arg(p, "mode", 1)) or 0
+	state.color_scheme = if mode == 1 then "light" else "dark"
+	if state.dynamic_color then
+		sync_appearance_ui()
+		run_dynamic_colors()
+	else
+		schedule_apply(true)
+	end
+end)
+
+on("toggle_dynamic_color", function()
+	state.dynamic_color = not state.dynamic_color
+	if state.dynamic_color then
+		sync_appearance_ui()
+		run_dynamic_colors()
+	else
+		text.dynamic_status = "Extract accent & tint from active wallpaper via matugen"
+		schedule_apply(true)
+	end
+end)
+
+on("refresh_dynamic_color", function()
+	if state.dynamic_color then
+		run_dynamic_colors()
+	end
+end)
+
+on("pick_accent", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then
+		return
+	end
+	local preset = ACCENT_PRESETS[i + 1]
+	if not preset then
+		return
+	end
+	state.dynamic_color = false
+	state.accent_color = preset.hex
+	state.use_custom_accent = true
+	text.dynamic_status = "Extract accent & tint from active wallpaper via matugen"
+	schedule_apply(true)
+end)
+
+on("pick_tint", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then
+		return
+	end
+	if i == 0 then
+		state.use_custom_tint = false
+		schedule_apply(true)
+		return
+	end
+	local preset = TINT_PRESETS[i]
+	if not preset then
+		return
+	end
+	state.tint_color = preset.hex
+	state.use_custom_tint = true
+	schedule_apply(true)
+end)
+
+on("set_tint_intensity", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.27, 0, 1)
+	local next_ti = round(v * 90)
+	if next_ti ~= state.tint_intensity then
+		state.tint_intensity = next_ti
+		schedule_apply(false)
+	end
+end)
+
+on("reset_tint", function()
+	state.use_custom_tint = false
+	state.tint_color = if state.color_scheme == "light" then "#edf1f8" else "#14171c"
+	schedule_apply(true)
+end)
+
+on("set_font_size", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.25, 0, 1)
+	local next_sz = round(8 + v * 12)
+	if next_sz ~= state.font_size then
+		state.font_size = next_sz
+		schedule_apply(false)
+	end
+end)
+
+on("set_corner_size", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.78, 0, 1)
+	local next_c = round(v * 28)
+	if next_c ~= state.corner_size then
+		state.corner_size = next_c
+		schedule_apply(false)
+	end
+end)
+
+on("set_gaps", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.31, 0, 1)
+	local next_g = round(v * 32)
+	if next_g ~= state.gaps then
+		state.gaps = next_g
+		schedule_apply(false)
+	end
+end)
+
+on("set_border_size", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.33, 0, 1)
+	local next_b = round(v * 6)
+	if next_b ~= state.border_size then
+		state.border_size = next_b
+		schedule_apply(false)
+	end
+end)
+
+on("open_picker", function(p)
+	local kind = tonumber(arg(p, "kind", 1))
+	if kind == nil then
+		return
+	end
+	picker_kind = kind
+	text.picker_query = ""
+	if kind == 0 then
+		text.picker_title = "Font Family"
+	elseif kind == 1 then
+		text.picker_title = "Cursor Theme"
+	elseif kind == 2 then
+		text.picker_title = "Icon Theme"
+	elseif kind == 3 then
+		text.picker_title = "Display Resolution"
+	elseif kind == 4 then
+		text.picker_title = "Default Web Browser"
+	elseif kind == 5 then
+		text.picker_title = "Default File Manager"
+	elseif kind == 6 then
+		text.picker_title = "Default Terminal"
+	elseif kind == 7 then
+		text.picker_title = "Default Text Editor"
+	elseif kind == 8 then
+		text.picker_title = "Default Image Viewer"
+	elseif kind == 9 then
+		text.picker_title = "Default Video Player"
+	elseif kind == 10 then
+		text.picker_title = "System Timezone"
+	end
+	publish_picker_list()
+	fact.picker_open = true
+end)
+
+on("close_picker", function()
+	fact.picker_open = false
+	picker_kind = -1
+end)
+
+on("pick_option", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then
+		return
+	end
+	local choice = picker_filtered[i + 1]
+	local choice_val = picker_filtered_vals[i + 1] or choice
+	if not choice then
+		return
+	end
+	local app_cat = APP_CAT_FOR_PICKER[picker_kind]
+	if app_cat then
+		fact.picker_open = false
+		picker_kind = -1
+		set_default_app(app_cat, choice_val, choice)
+		return
+	end
+	if picker_kind == 10 then
+		fact.picker_open = false
+		picker_kind = -1
+		loc_timezone = choice_val
+		publish_location_ui()
+		apply_location({ timezone = choice_val }, "Timezone set to " .. choice_val)
+		return
+	end
+	if picker_kind == 3 then
+		local sel = disp_drafts[disp_sel_idx]
+		if sel then
+			local ws, hs = string.match(choice, "^(%d+)x(%d+)$")
+			local nw, nh = tonumber(ws), tonumber(hs)
+			if nw and nh then
+				sel.width = nw
+				sel.height = nh
+				local best_hz = 0
+				for _, m in sel.modes do
+					if m.width == nw and m.height == nh and m.refresh_rate > best_hz then
+						best_hz = m.refresh_rate
+					end
+				end
+				if best_hz > 0 then
+					sel.refresh_rate = best_hz
+				end
+				publish_display_ui()
+			end
+		end
+		fact.picker_open = false
+		picker_kind = -1
+		return
+	end
+	if picker_kind == 0 then
+		state.font_family = choice
+	elseif picker_kind == 1 then
+		state.cursor_theme = choice
+	elseif picker_kind == 2 then
+		state.icon_theme = choice
+	end
+	fact.picker_open = false
+	picker_kind = -1
+	schedule_apply(true)
+	show_hud("Applied " .. choice)
+end)
+
+on("refresh_about", function()
+	load_about()
+	show_hud("System info refreshed")
+end)
+
+on("check_updates", check_updates_async)
+
+-- Live-filter Home tiles and Picker modal as the user types.
+local last_search_q = ""
+local last_picker_q = ""
+every(120, function()
+	local sq = text.search_q or ""
+	if sq ~= last_search_q then
+		last_search_q = sq
+		if fact.page == "home" then
+			publish_tiles()
+		end
+	end
+	if fact.picker_open then
+		local pq = text.picker_query or ""
+		if pq ~= last_picker_q then
+			last_picker_q = pq
+			publish_picker_list()
+		end
+	else
+		last_picker_q = ""
+	end
+end)
+
+-- Refresh live About stats (uptime, RAM) periodically while viewing About.
+every(15000, function()
+	if fact.page == "about" then
+		load_about()
+	end
+end)
+
+---------------------------------------------------------------------------
+-- Startup Hydration
+---------------------------------------------------------------------------
+
+sync_appearance_ui()
+
+run("python3", { BACKEND, "load" }, function(out, code)
+	if code == 0 and out and out ~= "" then
+		local ok, res = pcall(json.decode, out)
+		if ok and type(res) == "table" and res.ok == true then
+			if type(res.fonts) == "table" then
+				installed_fonts = res.fonts
+			end
+			if type(res.cursors) == "table" then
+				installed_cursors = res.cursors
+			end
+			if type(res.icons) == "table" then
+				installed_icons = res.icons
+			end
+			local s = res.settings
+			if type(s) == "table" and type(s.appearance) == "table" then
+				local a = s.appearance
+				if a.widget_style == "solid" or a.widget_style == "liquid" then
+					state.widget_style = a.widget_style
+				end
+				if a.color_scheme == "light" or a.color_scheme == "dark" then
+					state.color_scheme = a.color_scheme
+				end
+				if type(a.accent_color) == "string" and a.accent_color ~= "" then
+					state.accent_color = a.accent_color
+				end
+				if type(a.tint_color) == "string" and a.tint_color ~= "" then
+					state.tint_color = a.tint_color
+				end
+				if type(a.tint_intensity) == "number" then
+					state.tint_intensity = clamp(round(a.tint_intensity), 0, 90)
+				end
+				if type(a.use_custom_accent) == "boolean" then
+					state.use_custom_accent = a.use_custom_accent
+				end
+				if type(a.use_custom_tint) == "boolean" then
+					state.use_custom_tint = a.use_custom_tint
+				end
+				if type(a.dynamic_color) == "boolean" then
+					state.dynamic_color = a.dynamic_color
+				end
+				if type(a.font_family) == "string" and a.font_family ~= "" then
+					state.font_family = a.font_family
+				end
+				if type(a.font_size) == "number" then
+					state.font_size = clamp(round(a.font_size), 8, 20)
+				end
+				if type(a.cursor_theme) == "string" then
+					state.cursor_theme = a.cursor_theme
+				end
+				if type(a.cursor_size) == "number" then
+					state.cursor_size = clamp(round(a.cursor_size), 8, 128)
+				end
+				if type(a.icon_theme) == "string" then
+					state.icon_theme = a.icon_theme
+				end
+				if type(a.corner_size) == "number" then
+					state.corner_size = clamp(round(a.corner_size), 0, 28)
+				end
+				if type(a.gaps) == "number" then
+					state.gaps = clamp(round(a.gaps), 0, 32)
+				end
+				if type(a.border_size) == "number" then
+					state.border_size = clamp(round(a.border_size), 0, 6)
+				end
+			end
+			if type(s) == "table" and type(s.location) == "table" then
+				local l = s.location
+				if type(l.timezone) == "string" and l.timezone ~= "" then
+					loc_timezone = l.timezone
+				end
+				if type(l.clock_24h) == "boolean" then
+					loc_clock_24h = l.clock_24h
+				end
+				if type(l.weather_city) == "string" then
+					loc_weather_city = l.weather_city
+					text.weather_input = l.weather_city
+				end
+			end
+			if type(s) == "table" and type(s.power) == "table" then
+				local pw = s.power
+				if type(pw.profile) == "string" and pw.profile ~= "" then
+					pwr_profile = pw.profile
+				end
+				if type(pw.lock_min) == "number" then pwr_lock_min = pw.lock_min end
+				if type(pw.screen_off_min) == "number" then pwr_screen_min = pw.screen_off_min end
+				if type(pw.suspend_min) == "number" then pwr_suspend_min = pw.suspend_min end
+				if type(pw.hibernate_min) == "number" then pwr_hibernate_min = pw.hibernate_min end
+				if type(pw.lid_action) == "string" and pw.lid_action ~= "" then pwr_lid_action = pw.lid_action end
+			end
+			publish_location_ui()
+			publish_power_ui()
+			sync_appearance_ui()
+		end
+	end
+end)
+
+load_about()
+load_outputs()
+load_wallpapers(nil)

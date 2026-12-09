@@ -1,0 +1,244 @@
+// Location & Region settings page:
+//   * System Timezone (searchable IANA picker via `timedatectl`)
+//   * Clock Format (12-hour vs 24-hour, live-synced to Control Bar Pill & GTK)
+//   * Weather Location (city name saved for Saturn's weather widgets)
+
+part SettingsLocation {
+    let loc_pad_x = 28
+    let loc_top = header_h + 10
+    let loc_h = max(h - loc_top - 14, 120)
+    let loc_w = min(w - loc_pad_x * 2, 780)
+    let loc_x = (w - loc_w) / 2
+    let loc_cw = loc_w - 12
+    let loc_in = loc_cw - 36
+
+    group {
+        show: pg_loc > 0.01
+        opacity: pg_loc
+        move: (1 - pg_loc) * 20, 0
+
+        column loc_scroll {
+            at: loc_x, loc_top
+            gap: 14
+            view: loc_w, loc_h
+
+            // =================================================================
+            // CARD 1: Live Clock & Timezone
+            // =================================================================
+            group {
+                size: loc_cw, 232
+                box { from: 0, 0; size: loc_cw, 232; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: loc_cw - 1, 231; corner: card_corner; stroke: 1; color: card_border }
+
+                text "DATE, TIME & TIMEZONE" {
+                    at: 18, 22
+                    anchor: left center
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                // Live ticking clock preview banner
+                box { from: 18, 38; size: loc_in, 66; corner: 14; color: veil }
+                box { from: 18.5, 38.5; size: loc_in - 1, 65; corner: 14; stroke: 1; color: card_border }
+
+                box { at: 46, 71; size: 36, 36; corner: 11; color: accent; opacity: 18% }
+                figure ic_clock { at: 46, 71; size: 18, 18; color: accent }
+
+                let loc_h12 = if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))
+                text pick(if(clock_24h, 2, if(now.hour >= 12, 1, 0)), "{loc_h12}:{floor(now.minute / 10)}{mod(now.minute, 10)} AM", "{loc_h12}:{floor(now.minute / 10)}{mod(now.minute, 10)} PM", "{floor(now.hour / 10)}{mod(now.hour, 10)}:{floor(now.minute / 10)}{mod(now.minute, 10)}") {
+                    at: 76, 63
+                    anchor: left center
+                    size: 22
+                    weight: 600
+                    family: "Geist Mono"
+                    color: ink
+                }
+                text loc_tz_label {
+                    at: 76, 86
+                    anchor: left center
+                    width: loc_in - 180
+                    lines: 1
+                    size: 11.5
+                    family: "Geist"
+                    color: ink_dim
+                }
+                text pick(now.weekday, "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday") {
+                    at: loc_cw - 34, 71
+                    anchor: right center
+                    size: 13
+                    weight: 500
+                    family: "Geist"
+                    color: accent
+                }
+
+                // Row 1: Timezone selector (picker kind 10)
+                prop loc_tz_h = 0 ~quick
+                box { from: 10, 114; size: loc_cw - 20, 50; corner: 12; color: veil; opacity: loc_tz_h }
+                text "Timezone" { at: 20, 130; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "System timezone applied via timedatectl" { at: 20, 148; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                box { at: loc_cw - 124, 139; size: 184, 28; corner: 10; color: veil }
+                text loc_tz_label {
+                    at: loc_cw - 134, 139; anchor: center center; width: 148; lines: 1; align: center
+                    size: 12; weight: 500; family: "Geist Mono"; color: ink
+                }
+                figure ic_chev_r { at: loc_cw - 44, 139; size: 14, 14; color: ink_dim }
+                zone box loc_tz_hit {
+                    from: 10, 114; size: loc_cw - 20, 50; corner: 12; cursor: pointer
+                    active: page == location and not picker_open; label: "Choose system timezone"; role: button
+                }
+                on enter loc_tz_hit { loc_tz_h: 1 }
+                on leave loc_tz_hit { loc_tz_h: 0 }
+                on press loc_tz_hit { emit open_picker(kind: 10) }
+
+                box { from: 18, 168; size: loc_in, 1; color: sep }
+
+                // Row 2: Clock Format (12h / 24h segmented pill)
+                text "Clock Format" { at: 20, 190; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Live-synced to the Control Bar Pill and desktop" { at: 20, 208; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+
+                let cf_w = 184
+                let cf_h = 34
+                let cf_x = loc_cw - 18 - cf_w
+                let cf_y = 182
+                box { from: cf_x, cf_y; size: cf_w, cf_h; corner: 17; color: veil }
+                box { from: cf_x + 0.5, cf_y + 0.5; size: cf_w - 1, cf_h - 1; corner: 17; stroke: 1; color: card_border }
+
+                prop cf_slide = 0 ~200ms
+                follow cf_slide = if(clock_24h, 1, 0)
+                box {
+                    from: cf_x + 3 + cf_slide * (cf_w / 2 - 3), cf_y + 3
+                    size: cf_w / 2 - 3, cf_h - 6
+                    corner: 14
+                    color: accent
+                    opacity: 28%
+                }
+                box {
+                    from: cf_x + 3.5 + cf_slide * (cf_w / 2 - 3), cf_y + 3.5
+                    size: cf_w / 2 - 4, cf_h - 7
+                    corner: 14
+                    stroke: 1
+                    color: accent
+                    opacity: 75%
+                }
+                text "12-hour" {
+                    at: cf_x + cf_w / 4, cf_y + cf_h / 2
+                    anchor: center center; size: 12.5; weight: 500; family: "Geist"
+                    color: if(not clock_24h, ink, ink_dim)
+                }
+                zone box cf_12_hit {
+                    from: cf_x, cf_y; size: cf_w / 2, cf_h; corner: 17; cursor: pointer
+                    active: page == location and not picker_open; label: "12-hour clock"; role: tab; selected: not clock_24h
+                }
+                on press cf_12_hit { emit loc_set_clock(mode: 0) }
+
+                text "24-hour" {
+                    at: cf_x + cf_w * 3 / 4, cf_y + cf_h / 2
+                    anchor: center center; size: 12.5; weight: 500; family: "Geist"
+                    color: if(clock_24h, ink, ink_dim)
+                }
+                zone box cf_24_hit {
+                    from: cf_x + cf_w / 2, cf_y; size: cf_w / 2, cf_h; corner: 17; cursor: pointer
+                    active: page == location and not picker_open; label: "24-hour clock"; role: tab; selected: clock_24h
+                }
+                on press cf_24_hit { emit loc_set_clock(mode: 1) }
+            }
+
+            // =================================================================
+            // CARD 2: Weather Location
+            // =================================================================
+            group {
+                size: loc_cw, 152
+                box { from: 0, 0; size: loc_cw, 152; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: loc_cw - 1, 151; corner: card_corner; stroke: 1; color: card_border }
+
+                text "WEATHER LOCATION" {
+                    at: 18, 22
+                    anchor: left center
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                box { at: 32, 58; size: 30, 30; corner: 9; color: rgb(1.0, 0.76, 0.46); opacity: 18% }
+                figure ic_cloud_sun { at: 32, 58; size: 16, 16; color: rgb(1.0, 0.80, 0.52) }
+                text "City or Region" { at: 56, 50; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Saved in Saturn preferences for weather widgets" { at: 56, 68; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+
+                // Input box + Save button
+                let wi_w = loc_in - 96
+                box { from: 18, 86; size: wi_w, 34; corner: 10; color: veil }
+                box { from: 18.5, 86.5; size: wi_w - 1, 33; corner: 10; stroke: 1; color: card_border }
+                input weather_input {
+                    at: 30, 94
+                    width: wi_w - 24
+                    placeholder: "e.g. São Paulo, Tokyo, London…"
+                    size: 13
+                    family: "Geist"
+                    color: ink
+                    show: page == location and not picker_open
+                    label: "Weather city"
+                }
+
+                prop loc_sv_h = 0 ~quick
+                box {
+                    from: 18 + wi_w + 10, 86
+                    size: 86, 34
+                    corner: 10
+                    color: mix(accent_soft, accent, 0.25 * loc_sv_h)
+                }
+                box {
+                    from: 18.5 + wi_w + 10, 86.5
+                    size: 85, 33
+                    corner: 10
+                    stroke: 1
+                    color: accent
+                    opacity: 75%
+                }
+                text "Save" {
+                    at: 18 + wi_w + 10 + 43, 103
+                    anchor: center center
+                    size: 12.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                zone box loc_sv_hit {
+                    from: 18 + wi_w + 10, 86
+                    size: 86, 34
+                    corner: 10
+                    cursor: pointer
+                    active: page == location and not picker_open
+                    label: "Save weather location"
+                    role: button
+                }
+                on enter loc_sv_hit { loc_sv_h: 1 }
+                on leave loc_sv_hit { loc_sv_h: 0 }
+                on press loc_sv_hit { emit loc_save_weather }
+
+                text loc_status_text {
+                    at: 18, 134
+                    anchor: left center
+                    width: loc_in
+                    lines: 1
+                    size: 11
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+            }
+
+            space 10
+        }
+
+        // Scrollbar
+        box {
+            from: loc_x + loc_w - 4, loc_top + loc_h * loc_scroll.scroll / max(loc_scroll.content, 1)
+            size: 3, loc_h * loc_h / max(loc_scroll.content, loc_h)
+            corner: 1.5
+            color: ink
+            opacity: if(loc_scroll.content > loc_h + 1, 28%, 0%)
+        }
+    }
+}

@@ -1,0 +1,161 @@
+// Mac OS X System Preferences–inspired Tile Grid Home view for Saturn Settings.
+// Each section renders as a translucent liquid-glass Tile with a color-coded
+// icon medallion, title, and live status/search-match subtitle.
+
+part SettingsHome {
+    let grid_pad_x = 28
+    let grid_top = header_h + 18
+    let grid_avail_w = max(w - grid_pad_x * 2, 420)
+    let cols = if(grid_avail_w >= 720, 4, if(grid_avail_w >= 520, 3, 2))
+    let tile_gap = 14
+    let tile_w = floor((grid_avail_w - tile_gap * (cols - 1)) / cols)
+    let tile_h = 132
+
+    group {
+        show: pg_home > 0.01
+        opacity: pg_home
+        pivot: w / 2, h / 2
+        scale: 0.96 + 0.04 * pg_home
+
+        // Subtle section caption when not filtering, or match count when searching.
+        text home_eyebrow {
+            at: grid_pad_x + 2, grid_top + 6
+            anchor: left center
+            size: 11
+            weight: 600
+            family: "Geist"
+            color: ink_dim
+        }
+
+        // Empty search state
+        group {
+            show: tile_count == 0
+            text "No settings match your search" {
+                at: w / 2, h / 2 - 6
+                anchor: center center
+                size: 15
+                weight: 500
+                family: "Geist"
+                color: ink_dim
+            }
+            text "Try searching for theme, font, gaps, display, gpu, or power" {
+                at: w / 2, h / 2 + 18
+                anchor: center center
+                size: 12.5
+                family: "Geist"
+                color: ink_dim
+            }
+        }
+
+        // Responsive liquid-glass tile grid
+        for t in tiles key t.key {
+            let col = t.index - floor(t.index / cols) * cols
+            let row_i = floor(t.index / cols)
+            let tx = grid_pad_x + col * (tile_w + tile_gap)
+            let ty = grid_top + 26 + row_i * (tile_h + tile_gap)
+
+            group {
+                prop th = 0 ~quick
+
+                // Tile surface
+                box {
+                    from: tx, ty
+                    size: tile_w, tile_h
+                    corner: tile_corner
+                    color: mix(card_bg, card_hover, th)
+                }
+                box {
+                    from: tx + 0.5, ty + 0.5
+                    size: tile_w - 1, tile_h - 1
+                    corner: tile_corner
+                    stroke: 1
+                    color: mix(card_border, accent, 0.55 * th)
+                }
+
+                // Tinted glass icon medallion (Mac OS X visual scannability in Liquid Glass)
+                let med_cx = tx + tile_w / 2
+                let med_cy = ty + 42
+                let med_col = rgb(t.cr, t.cg, t.cb)
+                box {
+                    at: med_cx, med_cy
+                    size: 48, 48
+                    corner: 14
+                    color: med_col
+                    opacity: 0.18 + 0.14 * th
+                }
+                box {
+                    at: med_cx, med_cy
+                    size: 48, 48
+                    corner: 14
+                    stroke: 1
+                    color: med_col
+                    opacity: 0.35 + 0.35 * th
+                }
+
+                // Section icon (picked by t.icon_id: 0=appear, 1=wall, 2=disp, 3=apps, 4=loc, 5=power, 6=about)
+                figure ic_palette { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 0 }
+                figure ic_image { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 1 }
+                figure ic_monitor { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 2 }
+                figure ic_grid { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 3 }
+                figure ic_globe { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 4 }
+                figure ic_zap { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 5 }
+                figure ic_info { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 6 }
+
+                // Subtle Phase badge on upcoming sections
+                group {
+                    show: t.upcoming
+                    box {
+                        at: tx + tile_w - 28, ty + 15
+                        size: 40, 16
+                        corner: 8
+                        color: veil
+                    }
+                    text "SOON" {
+                        at: tx + tile_w - 28, ty + 15
+                        anchor: center center
+                        size: 8.5
+                        weight: 600
+                        family: "Geist Mono"
+                        color: ink_dim
+                    }
+                }
+
+                // Tile title & live subtitle
+                text t.title {
+                    at: med_cx, ty + 86
+                    anchor: center center
+                    width: tile_w - 18
+                    lines: 1
+                    align: center
+                    size: 13.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text t.subtitle {
+                    at: med_cx, ty + 106
+                    anchor: center center
+                    width: tile_w - 18
+                    lines: 1
+                    align: center
+                    size: 11
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                zone box tile_hit {
+                    from: tx, ty
+                    size: tile_w, tile_h
+                    corner: tile_corner
+                    cursor: pointer
+                    active: page == home and not picker_open
+                    label: t.title
+                    role: button
+                }
+                on enter tile_hit { th: 1 }
+                on leave tile_hit { th: 0 }
+                on press tile_hit { emit open_section(id: t.icon_id) }
+            }
+        }
+    }
+}

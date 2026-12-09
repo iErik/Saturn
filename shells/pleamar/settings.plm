@@ -1,0 +1,584 @@
+// Saturn Settings: translucent liquid-glass Settings window for the Pleamar Shell.
+//
+//   pleamar --scene shells/pleamar/settings.plm --no-hud
+//
+// Starts on a Mac OS X System Preferences–inspired Tile Grid; clicking any tile
+// smoothly transitions into its full-width section pane with `< All Settings`
+// navigation and live search.
+
+language 0.15
+
+import "pleamar:ui"
+import "common/skins.plm"
+import "settings/style.plm"
+
+scene SaturnSettings {
+    surface {
+        size: 880, 640
+        min_size: 660, 480
+        kind: window
+        title: "Saturn Settings"
+        app_id: "saturn.settings"
+        decorations: none
+        keyboard: on_demand
+    }
+
+    permissions {
+        run: "python3 scripts/settings_backend.py"
+        services: "clock", "files", "files.write"
+    }
+
+    service clock as now { hour: number; minute: number; weekday: number }
+
+    font file "fonts/Geist-Regular.otf"
+    font file "fonts/Geist-Medium.otf"
+    font file "fonts/Geist-SemiBold.otf"
+    font file "fonts/GeistMono-Medium.otf"
+    font file "fonts/GeistMono-SemiBold.otf"
+
+    shader rim_light = file "shaders/rim_light.wgsl"
+
+    // --- Icons ------------------------------------------------------------
+    figure ic_gear = file "icons/settings.svg"
+    figure ic_back = file "icons/chevron-left.svg"
+    figure ic_chev_r = file "icons/chevron-right.svg"
+    figure ic_sun = file "icons/sun.svg"
+    figure ic_palette = file "settings/icons/palette.svg"
+    figure ic_image = file "settings/icons/image.svg"
+    figure ic_monitor = file "settings/icons/monitor.svg"
+    figure ic_grid = file "settings/icons/layout-grid.svg"
+    figure ic_globe = file "settings/icons/globe.svg"
+    figure ic_zap = file "settings/icons/zap.svg"
+    figure ic_info = file "settings/icons/info.svg"
+    figure ic_search = file "settings/icons/search.svg"
+    figure ic_moon = file "settings/icons/moon.svg"
+    figure ic_sparkles = file "settings/icons/sparkles.svg"
+    figure ic_refresh = file "settings/icons/refresh-cw.svg"
+    figure ic_cpu = file "settings/icons/cpu.svg"
+    figure ic_check = file "settings/icons/check.svg"
+    figure ic_folder = file "settings/icons/folder.svg"
+    figure ic_shuffle = file "settings/icons/shuffle.svg"
+    figure ic_star = file "settings/icons/star.svg"
+    figure ic_rotate = file "settings/icons/rotate-cw.svg"
+    figure ic_video = file "icons/video.svg"
+    figure ic_terminal = file "settings/icons/terminal.svg"
+    figure ic_file_text = file "settings/icons/file-text.svg"
+    figure ic_clock = file "settings/icons/clock.svg"
+    figure ic_cloud_sun = file "settings/icons/cloud-sun.svg"
+    figure ic_leaf = file "settings/icons/leaf.svg"
+    figure ic_gauge = file "settings/icons/gauge.svg"
+
+    // --- Navigation & search state ----------------------------------------
+    fact page: home | appearance | wallpaper | display | apps | location | power | about = home
+    text header_title = "Settings"
+    text home_eyebrow = "ALL SETTINGS"
+    text search_q = ""
+
+    // --- Live Appearance state (shared Skins tokens with Control Bar) -----
+    fact skin: liquid | frosted | classic = liquid
+    fact is_solid = false
+    fact light_mode = false
+    fact dynamic_color = false
+    fact use_custom_accent = false
+    fact accent_r = 0.612
+    fact accent_g = 0.769
+    fact accent_b = 1.0
+    fact use_custom_tint = false
+    fact tint_r = 0.078
+    fact tint_g = 0.090
+    fact tint_b = 0.110
+    fact tint_intensity = 24
+    fact tint_intensity_norm = 0.2667
+    fact corner_override = -1
+    fact font_size = 11
+    fact font_size_norm = 0.25
+    fact corner_size = 22
+    fact corner_norm = 0.7857
+    fact gaps = 10
+    fact gaps_norm = 0.3125
+    fact border_size = 2
+    fact border_norm = 0.3333
+    fact comp_needs_include = false
+
+    text accent_hex = "#9CC4FF"
+    text dynamic_status = "Extract accent & tint from active wallpaper via matugen"
+    text font_family_label = "Geist"
+    text cursor_theme_label = "Default"
+    text icon_theme_label = "Default"
+    text comp_status_text = "Changes sync live to Pleamar Shell, GTK, and Compositor"
+
+    // --- Tile Grid model --------------------------------------------------
+    model tiles max 7 {
+        key: text
+        icon_id: number
+        title: text
+        subtitle: text
+        cr: number
+        cg: number
+        cb: number
+        upcoming: bool = false
+    }
+    fact tile_count = 7
+
+    // --- Appearance swatch models -----------------------------------------
+    model accent_swatches max 9 {
+        key: text
+        name: text
+        r: number
+        g: number
+        b: number
+        active: bool = false
+    }
+    model tint_swatches max 9 {
+        key: text
+        name: text
+        r: number
+        g: number
+        b: number
+        light: bool = false
+        none: bool = false
+        active: bool = false
+    }
+
+    // --- Picker modal state (Font / Cursor / Icon theme) ------------------
+    fact picker_open = false
+    text picker_title = ""
+    text picker_query = ""
+    fact picker_count = 0
+    model picker_items max 80 {
+        key: text
+        label: text
+        active: bool = false
+    }
+
+    // --- Wallpaper page state ---------------------------------------------
+    text wp_active_thumb = ""
+    image wp_active_pic = from wp_active_thumb, 320, 180
+    fact wp_has_active = false
+    fact wp_loading = false
+    fact wp_can_up = false
+    fact wp_item_count = 0
+    text wp_target_eyebrow = "ACTIVE WALLPAPER"
+    text wp_active_name = "None"
+    text wp_folder_label = "~/Pictures/Wallpapers"
+    text wp_status_note = ""
+    text wp_gallery_eyebrow = "WALLPAPER GALLERY"
+    text wp_empty_msg = "Loading wallpapers…"
+    model wp_outputs max 8 {
+        key: text
+        label: text
+        pw: number = 90
+        active: bool = false
+    }
+    model wp_items max 60 {
+        key: text
+        name: text
+        meta: text
+        is_dir: bool = false
+        has_thumb: bool = false
+        thumb: image 320, 180
+        active: bool = false
+    }
+
+    // --- Display page state -----------------------------------------------
+    fact disp_count = 0
+    fact disp_dragging = false
+    fact disp_dirty = false
+    fact disp_sel_primary = false
+    fact disp_needs_include = false
+    text disp_empty_msg = "Loading displays…"
+    text disp_sel_name = ""
+    text disp_sel_desc = ""
+    text disp_sel_res = ""
+    text disp_status_text = "Drag displays to arrange, then click Apply"
+    model disp_outputs max 8 {
+        key: text
+        name: text
+        meta: text
+        cx: number
+        cy: number
+        cw: number
+        ch: number
+        selected: bool = false
+        is_primary: bool = false
+    }
+    model disp_rates max 8 {
+        key: text
+        label: text
+        active: bool = false
+    }
+    model disp_orientations max 4 {
+        key: text
+        label: text
+        active: bool = false
+    }
+    model disp_scales max 5 {
+        key: text
+        label: text
+        active: bool = false
+    }
+
+    // --- About page state -------------------------------------------------
+    text about_distro = "Loading…"
+    text about_subtitle = ""
+    text about_compositor = "—"
+    text about_shell = "Pleamar Shell"
+    text about_updates = "Click Check to scan"
+    text about_uptime = "—"
+    text about_pkgs = "—"
+    text about_aur = "—"
+    text about_nix = "—"
+    text about_cpu = "—"
+    text about_gpu = "—"
+    text about_ram = "—"
+    text about_storage = "—"
+    fact about_is_arch = false
+    fact about_is_nixos = false
+    fact about_has_updates = false
+    fact updates_checking = false
+    fact about_ram_pct = 0
+    fact about_storage_pct = 0
+
+    // --- Default Apps page state ------------------------------------------
+    text app_browser_label = "Loading…"
+    text app_files_label = "Loading…"
+    text app_terminal_label = "Loading…"
+    text app_editor_label = "Loading…"
+    text app_image_label = "Loading…"
+    text app_video_label = "Loading…"
+    text apps_status_text = "Managed via xdg-settings, xdg-mime and xdg-terminals.list"
+
+    // --- Location page state ----------------------------------------------
+    fact clock_24h = false
+    text loc_tz_label = "Detecting…"
+    text weather_input = ""
+    text loc_status_text = "Clock format syncs live with the Control Bar Pill"
+
+    // --- Power Management page state --------------------------------------
+    fact pwr_profile_idx = 1
+    text pwr_ppd_status = "Querying powerprofilesctl…"
+    text pwr_idle_status = "Idle timeouts sync to your idle daemon config"
+    model pwr_lock_opts max 6 { key: text; label: text; pw: number = 46; active: bool = false }
+    model pwr_screen_opts max 6 { key: text; label: text; pw: number = 46; active: bool = false }
+    model pwr_suspend_opts max 6 { key: text; label: text; pw: number = 46; active: bool = false }
+    model pwr_hib_opts max 6 { key: text; label: text; pw: number = 46; active: bool = false }
+    model pwr_lid_opts max 4 { key: text; label: text; pw: number = 68; active: bool = false }
+
+    // --- Toast HUD pill ---------------------------------------------------
+    fact hud_open = false
+    text hud_text = ""
+
+    // --- Events to settings.luau ------------------------------------------
+    event open_section(id) ->
+    event go_home ->
+    event set_widget_style(mode) ->
+    event set_color_scheme(mode) ->
+    event toggle_dynamic_color ->
+    event refresh_dynamic_color ->
+    event pick_accent(i) ->
+    event pick_tint(i) ->
+    event set_tint_intensity(v) ->
+    event reset_tint ->
+    event set_font_size(v) ->
+    event set_corner_size(v) ->
+    event set_gaps(v) ->
+    event set_border_size(v) ->
+    event open_picker(kind) ->
+    event close_picker ->
+    event pick_option(i) ->
+    event refresh_about ->
+    event check_updates ->
+    event search_submit ->
+    event view_sized(w, h) ->
+    event wp_pick_folder ->
+    event wp_random ->
+    event wp_reload ->
+    event wp_go_up ->
+    event wp_select_output(i) ->
+    event wp_pick_item(i) ->
+    event disp_reload ->
+    event disp_auto_align ->
+    event disp_drag_start(i, px, py) ->
+    event disp_drag_move(i, px, py) ->
+    event disp_drag_end(i) ->
+    event disp_set_primary ->
+    event disp_pick_rate(i) ->
+    event disp_pick_orient(i) ->
+    event disp_pick_scale(i) ->
+    event disp_reset ->
+    event disp_apply ->
+    event apps_reload ->
+    event loc_set_clock(mode) ->
+    event loc_save_weather ->
+    event pwr_reload ->
+    event pwr_set_profile(idx) ->
+    event pwr_pick_lock(i) ->
+    event pwr_pick_screen(i) ->
+    event pwr_pick_suspend(i) ->
+    event pwr_pick_hibernate(i) ->
+    event pwr_pick_lid(i) ->
+
+    // --- Geometry & transition springs ------------------------------------
+    let w = screen.width
+    let h = screen.height
+    let full = self.maximized or self.fullscreen
+    let win_r = if(full, 0, win_corner)
+
+    include "common/glass_frame.plm"
+
+    prop pg_home = 1 ~220ms
+    prop pg_appear = 0 ~220ms
+    prop pg_wall = 0 ~220ms
+    prop pg_disp = 0 ~220ms
+    prop pg_apps = 0 ~220ms
+    prop pg_loc = 0 ~220ms
+    prop pg_power = 0 ~220ms
+    prop pg_about = 0 ~220ms
+    follow pg_home = if(page == home, 1, 0)
+    follow pg_appear = if(page == appearance, 1, 0)
+    follow pg_wall = if(page == wallpaper, 1, 0)
+    follow pg_disp = if(page == display, 1, 0)
+    follow pg_apps = if(page == apps, 1, 0)
+    follow pg_loc = if(page == location, 1, 0)
+    follow pg_power = if(page == power, 1, 0)
+    follow pg_about = if(page == about, 1, 0)
+
+    on change screen.width { emit view_sized(w: screen.width, h: screen.height) }
+    on change screen.height { emit view_sized(w: screen.width, h: screen.height) }
+
+    prop back_k = 0 ~200ms
+    follow back_k = if(page != home, 1, 0)
+
+    prop hud_k = 0 ~quick
+    follow hud_k = if(hud_open, 1, 0)
+
+    // --- Keyboard shortcuts -----------------------------------------------
+    on key Escape while picker_open { emit close_picker }
+    on key Escape while not picker_open and page != home { emit go_home }
+    on key Escape while not picker_open and page == home { quit }
+    on key Ctrl+q { quit }
+    on key F11 { toggle fullscreen self }
+    on submit search_q { emit search_submit }
+    on submit weather_input { emit loc_save_weather }
+
+    // --- Clipped window contents ------------------------------------------
+    group {
+        clip box { from: 0, 0; size: w, h; corner: win_r }
+
+        // 1. Shared clear Liquid Glass frame (`lens: false` avoids screencopy
+        //    feedback noise while keeping rim_light.wgsl + compositor blur).
+        GlassFrame(w, h, win_r, use_lens: false)
+
+        // 2. Top Header Bar (Mac OS X System Preferences style)
+        box {
+            from: 0, header_h - 1
+            size: w, 1
+            color: sep
+        }
+
+        // Native compositor titlebar drag handle (smooth, multi-monitor safe)
+        zone box hdr_drag {
+            from: 0, 0
+            size: max(w - 116, 0), header_h
+            handle: self
+            active: not picker_open
+            label: "Move Saturn Settings"
+        }
+        on double hdr_drag { toggle maximize self }
+
+        // Left: Back / All Settings button (slides in when inside a section)
+        group {
+            show: back_k > 0.02
+            opacity: back_k
+            move: (back_k - 1) * 14, 0
+
+            prop back_h = 0 ~quick
+            box {
+                from: 16, 13
+                size: 116, 30
+                corner: 15
+                color: mix(veil, veil_hi, back_h)
+            }
+            box {
+                from: 16.5, 13.5
+                size: 115, 29
+                corner: 15
+                stroke: 1
+                color: mix(card_border, accent, 0.45 * back_h)
+            }
+            figure ic_back { at: 30, 28; size: 14, 14; color: mix(ink_dim, ink, back_h) }
+            figure ic_grid { at: 46, 28; size: 13, 13; color: accent }
+            text "All Settings" {
+                at: 58, 28
+                anchor: left center
+                size: 12
+                weight: 500
+                family: "Geist"
+                color: ink
+            }
+            zone box back_btn {
+                from: 16, 13
+                size: 116, 30
+                corner: 15
+                cursor: pointer
+                active: page != home and not picker_open
+                label: "All Settings"
+                role: button
+            }
+            on enter back_btn { back_h: 1 }
+            on leave back_btn { back_h: 0 }
+            on press back_btn { emit go_home }
+        }
+
+        // Left Home emblem (fades out as Back button slides in)
+        group {
+            show: 1 - back_k > 0.02
+            opacity: 1 - back_k
+            box { at: 32, 28; size: 28, 28; corner: 9; color: accent; opacity: 20% }
+            figure ic_gear { at: 32, 28; size: 16, 16; color: accent }
+        }
+
+        // Header title (glides smoothly right when Back button appears)
+        let title_x = 54 + back_k * 92
+        text header_title {
+            at: title_x, 28
+            anchor: left center
+            size: 15.5
+            weight: 600
+            family: "Geist"
+            color: ink
+        }
+
+        // Search bar (visible on Home view)
+        group {
+            show: pg_home > 0.05
+            opacity: pg_home
+            let sw = clamp(w - 390, 170, 260)
+            let sx = w - 124 - sw
+            let sy = 12
+            box { from: sx, sy; size: sw, 32; corner: 16; color: veil }
+            box { from: sx + 0.5, sy + 0.5; size: sw - 1, 31; corner: 16; stroke: 1; color: card_border }
+            figure ic_search { at: sx + 16, sy + 16; size: 13.5, 13.5; color: ink_dim }
+            input search_q {
+                at: sx + 30, sy + 7
+                width: sw - 40
+                placeholder: "Search settings…"
+                size: 12.5
+                family: "Geist"
+                color: ink
+                show: page == home and not picker_open
+                label: "Search settings"
+            }
+        }
+
+        // Window controls (Minimize, Maximize, Close)
+        let btn_y = header_h / 2
+        let close_x = w - 24
+        let max_x = w - 56
+        let min_x = w - 88
+
+        prop min_h = 0 ~quick
+        group {
+            show: self.can_minimize
+            box { at: min_x, btn_y; size: 28, 24; corner: 7; color: veil_hi; opacity: min_h }
+            line { from: min_x - 5, btn_y + 1; to: min_x + 5, btn_y + 1; width: 1.4; color: ink_dim }
+            zone box btn_min {
+                at: min_x, btn_y; size: 28, 24; corner: 7; cursor: pointer
+                active: not picker_open and self.can_minimize; label: "Minimize"; role: button
+            }
+            on enter btn_min { min_h: 1 }
+            on leave btn_min { min_h: 0 }
+            on press btn_min { minimize self }
+        }
+
+        prop max_h = 0 ~quick
+        group {
+            show: self.can_maximize
+            box { at: max_x, btn_y; size: 28, 24; corner: 7; color: veil_hi; opacity: max_h }
+            box {
+                at: max_x, btn_y
+                size: if(self.maximized, 8, 9), if(self.maximized, 8, 9)
+                corner: 1.5; stroke: 1.3; color: ink_dim
+            }
+            zone box btn_max {
+                at: max_x, btn_y; size: 28, 24; corner: 7; cursor: pointer
+                active: not picker_open and self.can_maximize
+                label: if(self.maximized, "Restore", "Maximize"); role: button
+            }
+            on enter btn_max { max_h: 1 }
+            on leave btn_max { max_h: 0 }
+            on press btn_max { toggle maximize self }
+        }
+
+        prop close_h = 0 ~quick
+        group {
+            box { at: close_x, btn_y; size: 28, 24; corner: 7; color: danger_bg; opacity: close_h }
+            line { from: close_x - 4.5, btn_y - 4.5; to: close_x + 4.5, btn_y + 4.5; width: 1.5; color: mix(ink_dim, danger_ink, close_h) }
+            line { from: close_x + 4.5, btn_y - 4.5; to: close_x - 4.5, btn_y + 4.5; width: 1.5; color: mix(ink_dim, danger_ink, close_h) }
+            zone box btn_close {
+                at: close_x, btn_y; size: 28, 24; corner: 7; cursor: pointer
+                active: not picker_open; label: "Close"; role: button
+            }
+            on enter btn_close { close_h: 1 }
+            on leave btn_close { close_h: 0 }
+            on press btn_close { quit }
+        }
+
+        // 3. Content Pages
+        include "settings/home.plm"
+        include "settings/appearance.plm"
+        include "settings/wallpaper.plm"
+        include "settings/display.plm"
+        include "settings/apps.plm"
+        include "settings/location.plm"
+        include "settings/power.plm"
+        include "settings/about.plm"
+
+        // 4. Floating Searchable Picker Modal (Fonts / Cursors / Icons)
+        include "settings/picker.plm"
+
+        // 5. Native compositor Super+drag overlay anywhere on the window
+        zone box super_drag {
+            from: 0, 0
+            size: w, h
+            handle: self
+            active: key.super > 0 and not picker_open
+            cursor: move
+            label: "Move Saturn Settings"
+        }
+
+        // 6. Invisible edge & corner resize handles when unmaximized
+        group {
+            show: not full and not picker_open
+            zone box edge_n { from: resize_corner, 0; size: max(w - 2 * resize_corner, 0), resize_edge; handle: self, top; cursor: ns_resize }
+            zone box edge_s { from: resize_corner, h - resize_edge; size: max(w - 2 * resize_corner, 0), resize_edge; handle: self, bottom; cursor: ns_resize }
+            zone box edge_w { from: 0, resize_corner; size: resize_edge, max(h - 2 * resize_corner, 0); handle: self, left; cursor: ew_resize }
+            zone box edge_e { from: w - resize_edge, resize_corner; size: resize_edge, max(h - 2 * resize_corner, 0); handle: self, right; cursor: ew_resize }
+            zone box edge_nw { from: 0, 0; size: resize_corner, resize_corner; handle: self, top_left; cursor: nwse_resize }
+            zone box edge_ne { from: w - resize_corner, 0; size: resize_corner, resize_corner; handle: self, top_right; cursor: nesw_resize }
+            zone box edge_sw { from: 0, h - resize_corner; size: resize_corner, resize_corner; handle: self, bottom_left; cursor: nesw_resize }
+            zone box edge_se { from: w - resize_corner, h - resize_corner; size: resize_corner, resize_corner; handle: self, bottom_right; cursor: nwse_resize }
+        }
+
+        // 7. Subtle HUD toast pill
+        row {
+            at: w - 16, h - 16
+            anchor: right bottom
+            padding: 7
+            corner: 999
+            fill: solid_bg
+            border: 1, rim_line
+            opacity: hud_k
+            show: hud_k > 0.01
+            space 6
+            text hud_text {
+                size: 12
+                weight: 500
+                family: "Geist"
+                color: ink
+                tight: true
+            }
+            space 6
+        }
+    }
+}

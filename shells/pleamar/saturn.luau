@@ -137,6 +137,7 @@ sys.watch("apps", function(list)
 end)
 
 local PINBOARD_ICON = "../../apps/pinboard/icons/saturn.pinboard.svg"
+local SETTINGS_ICON = "icons/settings.svg"
 
 local function icon_for(app_id: string): string
 	if app_id == "" then
@@ -145,6 +146,9 @@ local function icon_for(app_id: string): string
 	local id = string.lower(app_id)
 	if id == "saturn.pinboard" then
 		return app_icons[id] or PINBOARD_ICON
+	end
+	if id == "saturn.settings" then
+		return app_icons[id] or SETTINGS_ICON
 	end
 	return app_icons[id] or app_icons[string.match(id, "([^%.]+)$") or id] or id
 end
@@ -1510,6 +1514,27 @@ on("pinboard_open", function()
 	run("sh", { PINBOARD_SCRIPT }, nil, { output = false })
 end)
 
+-- Saturn Settings: focuses the open Settings Window via saturnctl if one is
+-- already running, otherwise launches it detached from the Shell.
+local SETTINGS_SCRIPT = "scripts/settings.sh"
+local SETTINGS_APP_ID = "saturn.settings"
+
+on("settings_open", function()
+	moving()
+	if fact.cc_open then
+		fact.cc_open = false
+		cc_closed()
+	end
+	fact.toolbar_open = false
+	for _, win in windows do
+		if win.app_id == SETTINGS_APP_ID and win.id then
+			run("saturnctl", { "focus-window", tostring(win.id) })
+			return
+		end
+	end
+	run("sh", { SETTINGS_SCRIPT }, nil, { output = false })
+end)
+
 on("fact:cc_page", function(page)
 	moving()
 	want_scan()
@@ -1534,13 +1559,76 @@ end
 if type(saved.pinned) == "boolean" then
 	fact.pinned = saved.pinned
 end
+if type(saved.light_mode) == "boolean" then
+	fact.light_mode = saved.light_mode
+end
+if type(saved.use_custom_accent) == "boolean" then
+	fact.use_custom_accent = saved.use_custom_accent
+end
+if type(saved.accent_r) == "number" then
+	fact.accent_r = saved.accent_r
+end
+if type(saved.accent_g) == "number" then
+	fact.accent_g = saved.accent_g
+end
+if type(saved.accent_b) == "number" then
+	fact.accent_b = saved.accent_b
+end
+if type(saved.use_custom_tint) == "boolean" then
+	fact.use_custom_tint = saved.use_custom_tint
+end
+if type(saved.tint_r) == "number" then
+	fact.tint_r = saved.tint_r
+end
+if type(saved.tint_g) == "number" then
+	fact.tint_g = saved.tint_g
+end
+if type(saved.tint_b) == "number" then
+	fact.tint_b = saved.tint_b
+end
+if type(saved.tint_intensity) == "number" then
+	fact.tint_intensity = saved.tint_intensity
+end
+if type(saved.corner_override) == "number" then
+	fact.corner_override = saved.corner_override
+end
+if type(saved.clock_24h) == "boolean" then
+	fact.clock_24h = saved.clock_24h
+end
 
 local function save_settings()
-	sys.call("files.write", SETTINGS, { skin = fact.skin, pinned = fact.pinned })
+	sys.call("files.write", SETTINGS, {
+		skin = fact.skin,
+		pinned = fact.pinned,
+		light_mode = fact.light_mode,
+		use_custom_accent = fact.use_custom_accent,
+		accent_r = fact.accent_r,
+		accent_g = fact.accent_g,
+		accent_b = fact.accent_b,
+		use_custom_tint = fact.use_custom_tint,
+		tint_r = fact.tint_r,
+		tint_g = fact.tint_g,
+		tint_b = fact.tint_b,
+		tint_intensity = fact.tint_intensity,
+		corner_override = fact.corner_override,
+		clock_24h = fact.clock_24h,
+	})
 end
 
 on("fact:skin", save_settings)
 on("fact:pinned", save_settings)
+on("fact:light_mode", save_settings)
+on("fact:use_custom_accent", save_settings)
+on("fact:accent_r", save_settings)
+on("fact:accent_g", save_settings)
+on("fact:accent_b", save_settings)
+on("fact:use_custom_tint", save_settings)
+on("fact:tint_r", save_settings)
+on("fact:tint_g", save_settings)
+on("fact:tint_b", save_settings)
+on("fact:tint_intensity", save_settings)
+on("fact:corner_override", save_settings)
+on("fact:clock_24h", save_settings)
 
 ---------------------------------------------------------------------------
 -- Start

@@ -1,0 +1,203 @@
+// Floating liquid-glass modal picker for Font Family, Cursor Theme, and Icon Theme.
+
+part SettingsPicker {
+    prop pk_k = 0 ~180ms
+    follow pk_k = if(picker_open, 1, 0)
+
+    group {
+        show: pk_k > 0.01
+        opacity: pk_k
+
+        // Dim scrim + click-outside dismissal
+        box {
+            from: 0, 0
+            size: w, h
+            corner: win_r
+            color: scrim
+        }
+        zone box pk_scrim {
+            from: 0, 0
+            size: w, h
+            active: picker_open
+            label: "Close picker"
+        }
+        on press pk_scrim { emit close_picker }
+
+        let mw = min(w - 64, 420)
+        let mh = min(h - 96, 420)
+        let mx = (w - mw) / 2
+        let my = (h - mh) / 2
+        let list_w = mw - 32
+        let list_h = mh - 108
+
+        group {
+            pivot: w / 2, h / 2
+            scale: 0.94 + 0.06 * pk_k
+
+            // Solid translucent frosted sheet
+            box {
+                from: mx, my
+                size: mw, mh
+                corner: 20
+                color: solid_bg
+                opacity: 96%
+            }
+            box {
+                from: mx + 0.5, my + 0.5
+                size: mw - 1, mh - 1
+                corner: 20
+                stroke: 1
+                color: rim_line
+            }
+
+            // Absorb clicks inside sheet
+            zone box pk_sheet {
+                from: mx, my
+                size: mw, mh
+                corner: 20
+                active: picker_open
+                label: "Picker dialog"
+            }
+
+            // Header
+            text picker_title {
+                at: mx + 20, my + 26
+                anchor: left center
+                size: 15
+                weight: 600
+                family: "Geist"
+                color: ink
+            }
+            prop pk_close_h = 0 ~quick
+            box {
+                at: mx + mw - 26, my + 26
+                size: 26, 26
+                corner: 13
+                color: veil_hi
+                opacity: pk_close_h
+            }
+            line { from: mx + mw - 30.5, my + 21.5; to: mx + mw - 21.5, my + 30.5; width: 1.5; color: mix(ink_dim, ink, pk_close_h) }
+            line { from: mx + mw - 21.5, my + 21.5; to: mx + mw - 30.5, my + 30.5; width: 1.5; color: mix(ink_dim, ink, pk_close_h) }
+            zone box pk_close_hit {
+                at: mx + mw - 26, my + 26
+                size: 28, 28
+                corner: 14
+                cursor: pointer
+                active: picker_open
+                label: "Close"
+                role: button
+            }
+            on enter pk_close_hit { pk_close_h: 1 }
+            on leave pk_close_hit { pk_close_h: 0 }
+            on press pk_close_hit { emit close_picker }
+
+            // Filter search box
+            box {
+                from: mx + 16, my + 50
+                size: list_w, 34
+                corner: 10
+                color: veil
+            }
+            box {
+                from: mx + 16.5, my + 50.5
+                size: list_w - 1, 33
+                corner: 10
+                stroke: 1
+                color: card_border
+            }
+            figure ic_search {
+                at: mx + 30, my + 67
+                size: 14, 14
+                color: ink_dim
+            }
+            input picker_query {
+                at: mx + 44, my + 58
+                width: list_w - 38
+                placeholder: "Filter…"
+                size: 13
+                family: "Geist"
+                color: ink
+                show: picker_open
+                label: "Filter choices"
+            }
+
+            // Empty state
+            text "No matching items" {
+                at: w / 2, my + 96 + list_h / 2
+                anchor: center center
+                size: 13
+                family: "Geist"
+                color: ink_dim
+                show: picker_count == 0
+            }
+
+            // Scrollable options list
+            group {
+                show: picker_count > 0
+                column picker_list {
+                    at: mx + 16, my + 94
+                    gap: 4
+                    view: list_w, list_h
+                    for opt in picker_items key opt.key {
+                        group {
+                            size: list_w - 8, 36
+                            prop oh = 0 ~quick
+                            box {
+                                from: 0, 0
+                                size: list_w - 8, 36
+                                corner: 10
+                                color: if(opt.active, accent_soft, veil)
+                                opacity: if(opt.active, 100%, 40% + 60% * oh)
+                            }
+                            box {
+                                from: 0.5, 0.5
+                                size: list_w - 9, 35
+                                corner: 10
+                                stroke: 1
+                                color: accent
+                                opacity: if(opt.active, 65%, 0%)
+                            }
+                            text opt.label {
+                                at: 14, 18
+                                anchor: left center
+                                width: list_w - 52
+                                lines: 1
+                                size: 13
+                                weight: if(opt.active, 600, 400)
+                                family: "Geist"
+                                color: if(opt.active, accent, ink)
+                            }
+                            figure ic_check {
+                                at: list_w - 24, 18
+                                size: 14, 14
+                                color: accent
+                                show: opt.active
+                            }
+                            zone box opt_hit {
+                                from: 0, 0
+                                size: list_w - 8, 36
+                                corner: 10
+                                cursor: pointer
+                                active: picker_open
+                                label: opt.label
+                                role: item
+                                selected: opt.active
+                            }
+                            on enter opt_hit { oh: 1 }
+                            on leave opt_hit { oh: 0 }
+                            on press opt_hit { emit pick_option(i: opt.index) }
+                        }
+                    }
+                }
+                // Scrollbar
+                box {
+                    from: mx + 16 + list_w - 4, my + 94 + list_h * picker_list.scroll / max(picker_list.content, 1)
+                    size: 3, list_h * list_h / max(picker_list.content, list_h)
+                    corner: 1.5
+                    color: ink
+                    opacity: if(picker_list.content > list_h + 1, 30%, 0%)
+                }
+            }
+        }
+    }
+}

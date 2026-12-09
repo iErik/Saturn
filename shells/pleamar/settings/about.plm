@@ -1,0 +1,198 @@
+// About page: System Information (distro, compositor, shell, updates, uptime,
+// packages, Arch AUR / NixOS derivations) and Hardware Info (CPU, GPU, RAM,
+// Total Storage).
+
+part SettingsAbout {
+    let ab_pad_x = 28
+    let ab_top = header_h + 10
+    let ab_h = max(h - ab_top - 14, 120)
+    let ab_w = min(w - ab_pad_x * 2, 780)
+    let ab_x = (w - ab_w) / 2
+    let ab_card_w = ab_w - 12
+    let ab_card_in = ab_card_w - 36
+    let val_w = max(ab_card_in - 190, 180)
+
+    group {
+        show: pg_about > 0.01
+        opacity: pg_about
+        move: (1 - pg_about) * 20, 0
+
+        column about_scroll {
+            at: ab_x, ab_top
+            gap: 14
+            view: ab_w, ab_h
+
+            // =================================================================
+            // HERO CARD: OS Identity & Kernel
+            // =================================================================
+            group {
+                size: ab_card_w, 96
+                box { from: 0, 0; size: ab_card_w, 96; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: ab_card_w - 1, 95; corner: card_corner; stroke: 1; color: card_border }
+
+                // Glowing Saturn emblem badge
+                box { at: 48, 48; size: 52, 52; corner: 16; color: accent; opacity: 20% }
+                box { at: 48, 48; size: 52, 52; corner: 16; stroke: 1; color: accent; opacity: 50% }
+                figure ic_gear { at: 48, 48; size: 26, 26; color: accent }
+
+                text about_distro {
+                    at: 88, 36
+                    anchor: left center
+                    width: ab_card_w - 180
+                    lines: 1
+                    size: 18
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text about_subtitle {
+                    at: 88, 60
+                    anchor: left center
+                    width: ab_card_w - 180
+                    lines: 1
+                    size: 12
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+
+                // Refresh all specs button
+                prop ab_ref_h = 0 ~quick
+                box { at: ab_card_w - 48, 48; size: 64, 30; corner: 15; color: mix(veil, veil_hi, ab_ref_h) }
+                box { at: ab_card_w - 48, 48; size: 63, 29; corner: 15; stroke: 1; color: card_border }
+                text "Refresh" { at: ab_card_w - 48, 48; anchor: center center; size: 11.5; weight: 500; family: "Geist"; color: ink }
+                zone box ab_ref_hit {
+                    at: ab_card_w - 48, 48; size: 66, 32; corner: 16; cursor: pointer
+                    active: page == about and not picker_open; label: "Refresh system information"; role: button
+                }
+                on enter ab_ref_hit { ab_ref_h: 1 }
+                on leave ab_ref_hit { ab_ref_h: 0 }
+                on press ab_ref_hit { emit refresh_about }
+            }
+
+            // =================================================================
+            // CARD 1: System Information
+            // =================================================================
+            let sys_extra = (if(about_is_arch, 44, 0)) + (if(about_is_nixos, 44, 0))
+            let sys_card_h = 304 + sys_extra
+            group {
+                size: ab_card_w, sys_card_h
+                box { from: 0, 0; size: ab_card_w, sys_card_h; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: ab_card_w - 1, sys_card_h - 1; corner: card_corner; stroke: 1; color: card_border }
+
+                text "SYSTEM INFORMATION" {
+                    at: 18, 22; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
+                }
+
+                // Row 1: Distribution
+                text "Distribution" { at: 18, 56; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_distro { at: ab_card_w - 18, 56; anchor: right center; width: val_w; lines: 1; align: right; size: 13; weight: 500; family: "Geist"; color: ink }
+                box { from: 18, 78; size: ab_card_in, 1; color: sep }
+
+                // Row 2: Compositor
+                text "Compositor" { at: 18, 100; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_compositor { at: ab_card_w - 18, 100; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: ink }
+                box { from: 18, 122; size: ab_card_in, 1; color: sep }
+
+                // Row 3: Shell Information
+                text "Shell" { at: 18, 144; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_shell { at: ab_card_w - 18, 144; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist"; color: ink }
+                box { from: 18, 166; size: ab_card_in, 1; color: sep }
+
+                // Row 4: Package / System Updates + Check button
+                text "System Updates" { at: 18, 188; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_updates {
+                    at: ab_card_w - 94, 188; anchor: right center; width: val_w - 76; lines: 1; align: right
+                    size: 12.5; weight: 500; family: "Geist"; color: if(about_has_updates, warn, ink)
+                }
+                prop upd_h = 0 ~quick
+                box { at: ab_card_w - 50, 188; size: 64, 24; corner: 12; color: mix(veil, veil_hi, upd_h) }
+                text if(updates_checking, "…", "Check") {
+                    at: ab_card_w - 50, 188; anchor: center center; size: 11; weight: 500; family: "Geist"; color: accent
+                }
+                zone box upd_hit {
+                    at: ab_card_w - 50, 188; size: 66, 26; corner: 13; cursor: pointer
+                    active: page == about and not updates_checking and not picker_open
+                    label: "Check for system updates"; role: button
+                }
+                on enter upd_hit { upd_h: 1 }
+                on leave upd_hit { upd_h: 0 }
+                on press upd_hit { emit check_updates }
+                box { from: 18, 210; size: ab_card_in, 1; color: sep }
+
+                // Row 5: Uptime
+                text "Uptime" { at: 18, 232; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_uptime { at: ab_card_w - 18, 232; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: ink }
+                box { from: 18, 254; size: ab_card_in, 1; color: sep }
+
+                // Row 6: Packages Installed
+                text "Packages Installed" { at: 18, 276; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_pkgs { at: ab_card_w - 18, 276; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: ink }
+
+                // Conditional Row 7: AUR Packages (Arch Linux only)
+                group {
+                    show: about_is_arch
+                    box { from: 18, 298; size: ab_card_in, 1; color: sep }
+                    text "AUR Packages" { at: 18, 320; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                    text about_aur { at: ab_card_w - 18, 320; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: accent }
+                }
+
+                // Conditional Row 8: Nix Derivations (NixOS only)
+                let nix_y = if(about_is_arch, 342, 298)
+                group {
+                    show: about_is_nixos
+                    box { from: 18, nix_y; size: ab_card_in, 1; color: sep }
+                    text "Nix Derivations" { at: 18, nix_y + 22; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                    text about_nix { at: ab_card_w - 18, nix_y + 22; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: accent }
+                }
+            }
+
+            // =================================================================
+            // CARD 2: Hardware Information
+            // =================================================================
+            group {
+                size: ab_card_w, 248
+                box { from: 0, 0; size: ab_card_w, 248; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: ab_card_w - 1, 247; corner: card_corner; stroke: 1; color: card_border }
+
+                figure ic_cpu { at: 24, 22; size: 13, 13; color: ink_dim }
+                text "HARDWARE INFORMATION" {
+                    at: 38, 22; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
+                }
+
+                // CPU
+                text "CPU" { at: 18, 56; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_cpu { at: ab_card_w - 18, 56; anchor: right center; width: val_w + 50; lines: 1; align: right; size: 12.5; family: "Geist"; color: ink }
+                box { from: 18, 78; size: ab_card_in, 1; color: sep }
+
+                // GPU
+                text "GPU" { at: 18, 100; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_gpu { at: ab_card_w - 18, 100; anchor: right center; width: val_w + 50; lines: 1; align: right; size: 12.5; family: "Geist"; color: ink }
+                box { from: 18, 122; size: ab_card_in, 1; color: sep }
+
+                // RAM + live bar
+                text "Memory (RAM)" { at: 18, 144; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_ram { at: ab_card_w - 18, 144; anchor: right center; width: val_w; lines: 1; align: right; size: 12.5; family: "Geist Mono"; color: ink }
+                box { from: 18, 164; size: ab_card_in, 5; corner: 2.5; color: veil }
+                box { from: 18, 164; size: max(ab_card_in * clamp(about_ram_pct, 0, 1), 6), 5; corner: 2.5; color: accent }
+                box { from: 18, 180; size: ab_card_in, 1; color: sep }
+
+                // Total Storage + usage bar
+                text "Total Storage" { at: 18, 202; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text about_storage { at: ab_card_w - 18, 202; anchor: right center; width: val_w + 50; lines: 1; align: right; size: 12.5; family: "Geist Mono"; color: ink }
+                box { from: 18, 222; size: ab_card_in, 5; corner: 2.5; color: veil }
+                box { from: 18, 222; size: max(ab_card_in * clamp(about_storage_pct, 0, 1), 6), 5; corner: 2.5; color: accent; opacity: 75% }
+            }
+
+            space 10
+        }
+
+        // Scrollbar
+        box {
+            from: ab_x + ab_w - 4, ab_top + ab_h * about_scroll.scroll / max(about_scroll.content, 1)
+            size: 3, ab_h * ab_h / max(about_scroll.content, ab_h)
+            corner: 1.5
+            color: ink
+            opacity: if(about_scroll.content > ab_h + 1, 28%, 0%)
+        }
+    }
+}

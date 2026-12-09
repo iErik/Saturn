@@ -1,0 +1,400 @@
+// Display settings page:
+//   * Interactive visual Output arrangement canvas (click to select, drag to
+//     reposition with edge snapping, auto-align)
+//   * Output inspector: Resolution, Refresh Rate, Orientation (0/90/180/270),
+//     Scale, and Primary Display toggle
+//   * Reset / Apply bar wired through `saturnctl outputs.configure`
+
+part SettingsDisplay {
+    let dp_pad_x = 28
+    let dp_top = header_h + 10
+    let dp_h = max(h - dp_top - 14, 120)
+    let dp_w = min(w - dp_pad_x * 2, 780)
+    let dp_x = (w - dp_w) / 2
+    let dp_card_w = dp_w - 12
+    let dp_card_in = dp_card_w - 36
+    let canvas_w = dp_card_in
+    let canvas_h = 164
+
+    group {
+        show: pg_disp > 0.01
+        opacity: pg_disp
+        move: (1 - pg_disp) * 20, 0
+
+        column disp_scroll {
+            at: dp_x, dp_top
+            gap: 14
+            view: dp_w, dp_h
+
+            // =================================================================
+            // CARD 1: Visual Output Arrangement Canvas
+            // =================================================================
+            group {
+                size: dp_card_w, 222
+                box { from: 0, 0; size: dp_card_w, 222; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: dp_card_w - 1, 221; corner: card_corner; stroke: 1; color: card_border }
+
+                text "DISPLAYS — DRAG TO ARRANGE" {
+                    at: 18, 24; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
+                }
+
+                // Auto-align button
+                prop dp_align_h = 0 ~quick
+                let al_x = dp_card_w - 18 - 32 - 8 - 88
+                box { from: al_x, 11; size: 88, 26; corner: 13; color: mix(veil, veil_hi, dp_align_h) }
+                box { from: al_x + 0.5, 11.5; size: 87, 25; corner: 13; stroke: 1; color: card_border }
+                text "Auto-align" { at: al_x + 44, 24; anchor: center center; size: 11.5; weight: 500; family: "Geist"; color: ink }
+                zone box dp_align_hit {
+                    from: al_x, 11; size: 88, 26; corner: 13; cursor: pointer
+                    active: page == display and disp_count > 1 and not picker_open
+                    label: "Auto-align displays"; role: button
+                }
+                on enter dp_align_hit { dp_align_h: 1 }
+                on leave dp_align_hit { dp_align_h: 0 }
+                on press dp_align_hit { emit disp_auto_align }
+
+                // Refresh outputs button
+                prop dp_ref_h = 0 ~quick
+                let dr_x = dp_card_w - 18 - 32
+                box { from: dr_x, 11; size: 32, 26; corner: 13; color: mix(veil, veil_hi, dp_ref_h) }
+                box { from: dr_x + 0.5, 11.5; size: 31, 25; corner: 13; stroke: 1; color: card_border }
+                figure ic_refresh { at: dr_x + 16, 24; size: 12.5, 12.5; color: mix(ink_dim, ink, dp_ref_h) }
+                zone box dp_ref_hit {
+                    from: dr_x, 11; size: 32, 26; corner: 13; cursor: pointer
+                    active: page == display and not picker_open
+                    label: "Reload displays"; role: button
+                }
+                on enter dp_ref_hit { dp_ref_h: 1 }
+                on leave dp_ref_hit { dp_ref_h: 0 }
+                on press dp_ref_hit { emit disp_reload }
+
+                // Recessed arrangement stage
+                group {
+                    clip box { from: 18, 44; size: canvas_w, canvas_h; corner: 12 }
+                    box { from: 18, 44; size: canvas_w, canvas_h; corner: 12; color: veil }
+
+                    // Empty / disconnected state
+                    text disp_empty_msg {
+                        at: 18 + canvas_w / 2, 44 + canvas_h / 2
+                        anchor: center center; size: 13; family: "Geist"; color: ink_dim
+                        show: disp_count == 0
+                    }
+
+                    // Draggable Output rectangles
+                    for m in disp_outputs key m.key {
+                        let mx = 18 + m.cx
+                        let my = 44 + m.cy
+                        group {
+                            prop mh = 0 ~quick
+                            box {
+                                from: mx, my
+                                size: m.cw, m.ch
+                                corner: 10
+                                color: if(m.selected, accent_soft, card_active)
+                                opacity: if(m.selected, 100%, 75% + 25% * mh)
+                            }
+                            box {
+                                from: mx + 0.5, my + 0.5
+                                size: m.cw - 1, m.ch - 1
+                                corner: 10
+                                stroke: if(m.selected, 2, 1)
+                                color: if(m.selected, accent, mix(card_border, ink, 0.45 * mh))
+                            }
+                            // Primary star indicator
+                            figure ic_star {
+                                at: mx + m.cw - 13, my + 13
+                                size: 12, 12
+                                color: accent
+                                show: m.is_primary
+                            }
+                            text m.name {
+                                at: mx + m.cw / 2, my + m.ch / 2 - 8
+                                anchor: center center
+                                width: max(m.cw - 12, 24)
+                                lines: 1
+                                align: center
+                                size: 12.5
+                                weight: 600
+                                family: "Geist"
+                                color: if(m.selected, accent, ink)
+                            }
+                            text m.meta {
+                                at: mx + m.cw / 2, my + m.ch / 2 + 10
+                                anchor: center center
+                                width: max(m.cw - 12, 24)
+                                lines: 1
+                                align: center
+                                size: 10
+                                family: "Geist Mono"
+                                color: ink_dim
+                            }
+                            zone box mon_hit {
+                                from: mx, my
+                                size: m.cw, m.ch
+                                corner: 10
+                                cursor: if(disp_dragging, grabbing, grab)
+                                active: page == display and not picker_open
+                                label: m.name
+                                role: item
+                                selected: m.selected
+                            }
+                            on enter mon_hit { mh: 1 }
+                            on leave mon_hit { mh: 0 }
+                            on press mon_hit { emit disp_drag_start(i: m.index, px: pointer.x, py: pointer.y) }
+                            on drag mon_hit { emit disp_drag_move(i: m.index, px: pointer.x, py: pointer.y) }
+                            on release mon_hit { emit disp_drag_end(i: m.index) }
+                        }
+                    }
+                }
+                box { from: 18.5, 44.5; size: canvas_w - 1, canvas_h - 1; corner: 12; stroke: 1; color: card_border }
+            }
+
+            // =================================================================
+            // CARD 2: Selected Output Inspector
+            // =================================================================
+            group {
+                show: disp_count > 0
+                size: dp_card_w, 332
+                box { from: 0, 0; size: dp_card_w, 332; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: dp_card_w - 1, 331; corner: card_corner; stroke: 1; color: card_border }
+
+                // Inspector Header: Name + Model + Primary Toggle
+                text "INSPECTOR" {
+                    at: 18, 20; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
+                }
+                text disp_sel_name {
+                    at: 18, 42; anchor: left center; size: 16; weight: 600; family: "Geist"; color: ink
+                }
+                text disp_sel_desc {
+                    at: 18, 62; anchor: left center; width: dp_card_in - 190; lines: 1
+                    size: 11.5; family: "Geist Mono"; color: ink_dim
+                }
+
+                // Primary Display toggle button
+                prop dp_pri_h = 0 ~quick
+                let pri_w = 138
+                let pri_x = dp_card_w - 18 - pri_w
+                box {
+                    from: pri_x, 30; size: pri_w, 32; corner: 16
+                    color: if(disp_sel_primary, accent_soft, mix(veil, veil_hi, dp_pri_h))
+                }
+                box {
+                    from: pri_x + 0.5, 30.5; size: pri_w - 1, 31; corner: 16
+                    stroke: if(disp_sel_primary, 1.5, 1)
+                    color: if(disp_sel_primary, accent, mix(card_border, accent, 0.45 * dp_pri_h))
+                }
+                figure ic_star {
+                    at: pri_x + 20, 46; size: 13.5, 13.5
+                    color: if(disp_sel_primary, accent, ink_dim)
+                }
+                text if(disp_sel_primary, "Primary Display", "Set as Primary") {
+                    at: pri_x + 34, 46; anchor: left center; size: 12; weight: 500; family: "Geist"
+                    color: if(disp_sel_primary, accent, ink)
+                }
+                zone box dp_pri_hit {
+                    from: pri_x, 30; size: pri_w, 32; corner: 16; cursor: pointer
+                    active: page == display and disp_count > 0 and not picker_open
+                    label: "Set as Primary Display"; role: toggle; checked: disp_sel_primary
+                }
+                on enter dp_pri_hit { dp_pri_h: 1 }
+                on leave dp_pri_hit { dp_pri_h: 0 }
+                on press dp_pri_hit { emit disp_set_primary }
+
+                box { from: 18, 80; size: dp_card_in, 1; color: sep }
+
+                // Row 1: Resolution picker
+                prop dp_res_h = 0 ~quick
+                box { from: 10, 84; size: dp_card_w - 20, 44; corner: 12; color: veil; opacity: dp_res_h }
+                text "Resolution" { at: 20, 106; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                box { at: dp_card_w - 102, 106; size: 146, 28; corner: 10; color: veil }
+                text disp_sel_res {
+                    at: dp_card_w - 112, 106; anchor: center center; width: 112; lines: 1; align: center
+                    size: 12.5; weight: 600; family: "Geist Mono"; color: ink
+                }
+                figure ic_chev_r { at: dp_card_w - 40, 106; size: 14, 14; color: ink_dim }
+                zone box dp_res_hit {
+                    from: 10, 84; size: dp_card_w - 20, 44; corner: 12; cursor: pointer
+                    active: page == display and disp_count > 0 and not picker_open
+                    label: "Choose display resolution"; role: button
+                }
+                on enter dp_res_hit { dp_res_h: 1 }
+                on leave dp_res_hit { dp_res_h: 0 }
+                on press dp_res_hit { emit open_picker(kind: 3) }
+
+                box { from: 18, 132; size: dp_card_in, 1; color: sep }
+
+                // Row 2: Refresh Rate pills
+                text "Refresh Rate" { at: 18, 156; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                row {
+                    at: dp_card_w - 18, 156
+                    anchor: right middle
+                    gap: 6
+                    for r in disp_rates key r.key {
+                        group {
+                            size: 68, 28
+                            prop rh = 0 ~quick
+                            box {
+                                from: 0, 0; size: 68, 28; corner: 14
+                                color: if(r.active, accent_soft, mix(veil, veil_hi, rh))
+                            }
+                            box {
+                                from: 0.5, 0.5; size: 67, 27; corner: 14
+                                stroke: if(r.active, 1.5, 1)
+                                color: if(r.active, accent, card_border)
+                            }
+                            text r.label {
+                                at: 34, 14; anchor: center center
+                                size: 11.5; weight: if(r.active, 600, 500); family: "Geist Mono"
+                                color: if(r.active, accent, ink)
+                            }
+                            zone box r_hit {
+                                from: 0, 0; size: 68, 28; corner: 14; cursor: pointer
+                                active: page == display and not picker_open
+                                label: r.label; role: tab; selected: r.active
+                            }
+                            on enter r_hit { rh: 1 }
+                            on leave r_hit { rh: 0 }
+                            on press r_hit { emit disp_pick_rate(i: r.index) }
+                        }
+                    }
+                }
+
+                box { from: 18, 180; size: dp_card_in, 1; color: sep }
+
+                // Row 3: Orientation pills (Normal, 90°, 180°, 270°)
+                text "Orientation" { at: 18, 204; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                row {
+                    at: dp_card_w - 18, 204
+                    anchor: right middle
+                    gap: 6
+                    for o in disp_orientations key o.key {
+                        group {
+                            size: 68, 28
+                            prop oh = 0 ~quick
+                            box {
+                                from: 0, 0; size: 68, 28; corner: 14
+                                color: if(o.active, accent_soft, mix(veil, veil_hi, oh))
+                            }
+                            box {
+                                from: 0.5, 0.5; size: 67, 27; corner: 14
+                                stroke: if(o.active, 1.5, 1)
+                                color: if(o.active, accent, card_border)
+                            }
+                            text o.label {
+                                at: 34, 14; anchor: center center
+                                size: 11.5; weight: if(o.active, 600, 500); family: "Geist"
+                                color: if(o.active, accent, ink)
+                            }
+                            zone box o_hit {
+                                from: 0, 0; size: 68, 28; corner: 14; cursor: pointer
+                                active: page == display and not picker_open
+                                label: o.label; role: tab; selected: o.active
+                            }
+                            on enter o_hit { oh: 1 }
+                            on leave o_hit { oh: 0 }
+                            on press o_hit { emit disp_pick_orient(i: o.index) }
+                        }
+                    }
+                }
+
+                box { from: 18, 228; size: dp_card_in, 1; color: sep }
+
+                // Row 4: Scale pills (1x, 1.25x, 1.5x, 2x)
+                text "Scale" { at: 18, 252; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                row {
+                    at: dp_card_w - 18, 252
+                    anchor: right middle
+                    gap: 6
+                    for sc in disp_scales key sc.key {
+                        group {
+                            size: 56, 28
+                            prop sch = 0 ~quick
+                            box {
+                                from: 0, 0; size: 56, 28; corner: 14
+                                color: if(sc.active, accent_soft, mix(veil, veil_hi, sch))
+                            }
+                            box {
+                                from: 0.5, 0.5; size: 55, 27; corner: 14
+                                stroke: if(sc.active, 1.5, 1)
+                                color: if(sc.active, accent, card_border)
+                            }
+                            text sc.label {
+                                at: 28, 14; anchor: center center
+                                size: 11.5; weight: if(sc.active, 600, 500); family: "Geist Mono"
+                                color: if(sc.active, accent, ink)
+                            }
+                            zone box sc_hit {
+                                from: 0, 0; size: 56, 28; corner: 14; cursor: pointer
+                                active: page == display and not picker_open
+                                label: sc.label; role: tab; selected: sc.active
+                            }
+                            on enter sc_hit { sch: 1 }
+                            on leave sc_hit { sch: 0 }
+                            on press sc_hit { emit disp_pick_scale(i: sc.index) }
+                        }
+                    }
+                }
+
+                box { from: 18, 278; size: dp_card_in, 1; color: sep }
+
+                // Footer: Status / Hint + Reset & Apply buttons
+                text disp_status_text {
+                    at: 18, 305
+                    anchor: left center
+                    width: dp_card_in - 180
+                    lines: 1
+                    size: 11
+                    family: "Geist Mono"
+                    color: if(disp_needs_include, warn, ink_dim)
+                }
+
+                // Reset button
+                prop dp_rst_h = 0 ~quick
+                let rst_x = dp_card_w - 18 - 84 - 10 - 68
+                box { from: rst_x, 290; size: 68, 30; corner: 15; color: mix(veil, veil_hi, dp_rst_h); opacity: if(disp_dirty, 100%, 45%) }
+                box { from: rst_x + 0.5, 290.5; size: 67, 29; corner: 15; stroke: 1; color: card_border }
+                text "Reset" { at: rst_x + 34, 305; anchor: center center; size: 12; weight: 500; family: "Geist"; color: ink }
+                zone box dp_rst_hit {
+                    from: rst_x, 290; size: 68, 30; corner: 15; cursor: pointer
+                    active: page == display and disp_dirty and not picker_open
+                    label: "Reset display changes"; role: button
+                }
+                on enter dp_rst_hit { dp_rst_h: 1 }
+                on leave dp_rst_hit { dp_rst_h: 0 }
+                on press dp_rst_hit { emit disp_reset }
+
+                // Apply button
+                prop dp_app_h = 0 ~quick
+                let app_x = dp_card_w - 18 - 84
+                box {
+                    from: app_x, 290; size: 84, 30; corner: 15
+                    color: if(disp_dirty, accent, veil)
+                    opacity: if(disp_dirty, 85% + 15% * dp_app_h, 50%)
+                }
+                text "Apply" {
+                    at: app_x + 42, 305; anchor: center center; size: 12.5; weight: 600; family: "Geist"
+                    color: if(disp_dirty, #11151d, ink_dim)
+                }
+                zone box dp_app_hit {
+                    from: app_x, 290; size: 84, 30; corner: 15; cursor: pointer
+                    active: page == display and disp_dirty and not picker_open
+                    label: "Apply display changes"; role: button
+                }
+                on enter dp_app_hit { dp_app_h: 1 }
+                on leave dp_app_hit { dp_app_h: 0 }
+                on press dp_app_hit { emit disp_apply }
+            }
+
+            space 10
+        }
+
+        // Scrollbar
+        box {
+            from: dp_x + dp_w - 4, dp_top + dp_h * disp_scroll.scroll / max(disp_scroll.content, 1)
+            size: 3, dp_h * dp_h / max(disp_scroll.content, dp_h)
+            corner: 1.5
+            color: ink
+            opacity: if(disp_scroll.content > dp_h + 1, 28%, 0%)
+        }
+    }
+}

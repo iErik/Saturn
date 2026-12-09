@@ -1,4 +1,4 @@
-// The gear button, left of the toolbar button. It does nothing yet.
+// The gear button, left of the toolbar button: opens or focuses Saturn Settings.
 
 part GearButton {
     group {
@@ -9,5 +9,6 @@ part GearButton {
         zone box gear_hit { at: 17, pill_h / 2; size: 34, 34; corner: 17; cursor: pointer; label: "Settings" }
         on enter gear_hit { gear_hover: 1 }
         on leave gear_hit { gear_hover: 0 }
+        on press gear_hit { emit settings_open }
     }
 }

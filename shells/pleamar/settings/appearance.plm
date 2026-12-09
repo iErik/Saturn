@@ -1,0 +1,546 @@
+// Appearance settings page:
+//   * Widget Style (Liquid Glass / Solid) & Color Scheme (Dark / Light)
+//   * Dynamic color (wallpaper via matugen), Accent color, Liquid Glass tint
+//   * Typography (Font Family, Font Size) & Themes (Cursor Theme, Icon Theme)
+//   * Geometry & Compositor Layout (Corner Size, Gaps, Border Size)
+
+part SettingsAppearance {
+    let ap_pad_x = 28
+    let ap_top = header_h + 10
+    let ap_h = max(h - ap_top - 14, 120)
+    let ap_w = min(w - ap_pad_x * 2, 780)
+    let ap_x = (w - ap_w) / 2
+    let card_w = ap_w - 12
+    let card_in = card_w - 36
+    let slider_w = clamp(card_in - 270, 140, 260)
+
+    group {
+        show: pg_appear > 0.01
+        opacity: pg_appear
+        move: (1 - pg_appear) * 20, 0
+
+        column appear_scroll {
+            at: ap_x, ap_top
+            gap: 14
+            view: ap_w, ap_h
+
+            // =================================================================
+            // CARD 1: Widget Style & Color Scheme
+            // =================================================================
+            group {
+                size: card_w, 232
+                box { from: 0, 0; size: card_w, 232; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: card_w - 1, 231; corner: card_corner; stroke: 1; color: card_border }
+
+                text "WIDGET STYLE & THEME" {
+                    at: 18, 22
+                    anchor: left center
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                // Two large visual preview tiles (Pinboard-inspired)
+                let st_gap = 12
+                let st_w = floor((card_in - st_gap) / 2)
+                let st_h = 112
+                let st_y = 38
+
+                // Tile A: Liquid Glass
+                prop st_liq_h = 0 ~quick
+                let liq_sel = not is_solid
+                box {
+                    from: 18, st_y
+                    size: st_w, st_h
+                    corner: 14
+                    color: if(liq_sel, accent_soft, veil)
+                    opacity: if(liq_sel, 100%, 45% + 55% * st_liq_h)
+                }
+                box {
+                    from: 18.5, st_y + 0.5
+                    size: st_w - 1, st_h - 1
+                    corner: 14
+                    stroke: if(liq_sel, 1.8, 1)
+                    color: if(liq_sel, accent, mix(card_border, ink_dim, 0.35 * st_liq_h))
+                }
+                // Mini translucent glass preview graphic
+                let lp_x = 18 + (st_w - 116) / 2
+                let lp_y = st_y + 14
+                box { from: lp_x, lp_y; size: 116, 58; corner: 10; color: #1b2434 }
+                ellipse { at: lp_x + 30, lp_y + 24; radius: 20; color: accent; opacity: 38% }
+                ellipse { at: lp_x + 86, lp_y + 38; radius: 17; color: #c792ea; opacity: 32% }
+                box { from: lp_x + 12, lp_y + 32; size: 92, 18; corner: 9; color: #ffffff26 }
+                box { from: lp_x + 12.5, lp_y + 32.5; size: 91, 17; corner: 9; stroke: 1; color: #ffffff52 }
+                box { from: lp_x + 20, lp_y + 38; size: 18, 6; corner: 3; color: accent }
+                text "Liquid Glass" {
+                    at: 18 + st_w / 2, st_y + 92
+                    anchor: center center
+                    size: 13
+                    weight: 600
+                    family: "Geist"
+                    color: if(liq_sel, accent, ink)
+                }
+                zone box st_liq_hit {
+                    from: 18, st_y
+                    size: st_w, st_h
+                    corner: 14
+                    cursor: pointer
+                    active: page == appearance and not picker_open
+                    label: "Liquid Glass style"
+                    role: button
+                }
+                on enter st_liq_hit { st_liq_h: 1 }
+                on leave st_liq_hit { st_liq_h: 0 }
+                on press st_liq_hit { emit set_widget_style(mode: 0) }
+
+                // Tile B: Solid
+                prop st_sol_h = 0 ~quick
+                let sol_x = 18 + st_w + st_gap
+                box {
+                    from: sol_x, st_y
+                    size: st_w, st_h
+                    corner: 14
+                    color: if(is_solid, accent_soft, veil)
+                    opacity: if(is_solid, 100%, 45% + 55% * st_sol_h)
+                }
+                box {
+                    from: sol_x + 0.5, st_y + 0.5
+                    size: st_w - 1, st_h - 1
+                    corner: 14
+                    stroke: if(is_solid, 1.8, 1)
+                    color: if(is_solid, accent, mix(card_border, ink_dim, 0.35 * st_sol_h))
+                }
+                // Mini solid preview graphic
+                let sp_x = sol_x + (st_w - 116) / 2
+                let sp_y = st_y + 14
+                box { from: sp_x, sp_y; size: 116, 58; corner: 10; color: #15171c }
+                box { from: sp_x + 12, sp_y + 32; size: 92, 18; corner: 6; color: #242833 }
+                box { from: sp_x + 12.5, sp_y + 32.5; size: 91, 17; corner: 6; stroke: 1; color: #ffffff1c }
+                box { from: sp_x + 20, sp_y + 38; size: 18, 6; corner: 3; color: accent }
+                text "Solid" {
+                    at: sol_x + st_w / 2, st_y + 92
+                    anchor: center center
+                    size: 13
+                    weight: 600
+                    family: "Geist"
+                    color: if(is_solid, accent, ink)
+                }
+                zone box st_sol_hit {
+                    from: sol_x, st_y
+                    size: st_w, st_h
+                    corner: 14
+                    cursor: pointer
+                    active: page == appearance and not picker_open
+                    label: "Solid style"
+                    role: button
+                }
+                on enter st_sol_hit { st_sol_h: 1 }
+                on leave st_sol_hit { st_sol_h: 0 }
+                on press st_sol_hit { emit set_widget_style(mode: 1) }
+
+                // Hairline separator
+                box { from: 18, 166; size: card_in, 1; color: sep }
+
+                // Color Scheme row: Dark / Light segmented pill
+                text "Color Scheme" {
+                    at: 18, 190
+                    anchor: left center
+                    size: 13.5
+                    weight: 500
+                    family: "Geist"
+                    color: ink
+                }
+                text "Applies live to Pleamar Shell and GTK apps" {
+                    at: 18, 209
+                    anchor: left center
+                    size: 11.5
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                let seg_w = 184
+                let seg_h = 34
+                let seg_x = card_w - 18 - seg_w
+                let seg_y = 182
+                box { from: seg_x, seg_y; size: seg_w, seg_h; corner: 17; color: veil }
+                box { from: seg_x + 0.5, seg_y + 0.5; size: seg_w - 1, seg_h - 1; corner: 17; stroke: 1; color: card_border }
+
+                prop scheme_slide = 0 ~200ms
+                follow scheme_slide = if(light_mode, 1, 0)
+                box {
+                    from: seg_x + 3 + scheme_slide * (seg_w / 2 - 3), seg_y + 3
+                    size: seg_w / 2 - 3, seg_h - 6
+                    corner: 14
+                    color: accent
+                    opacity: 28%
+                }
+                box {
+                    from: seg_x + 3.5 + scheme_slide * (seg_w / 2 - 3), seg_y + 3.5
+                    size: seg_w / 2 - 4, seg_h - 7
+                    corner: 14
+                    stroke: 1
+                    color: accent
+                    opacity: 75%
+                }
+
+                // Dark button
+                figure ic_moon { at: seg_x + 28, seg_y + seg_h / 2; size: 13, 13; color: if(not light_mode, accent, ink_dim) }
+                text "Dark" { at: seg_x + 42, seg_y + seg_h / 2; anchor: left center; size: 12.5; weight: 500; family: "Geist"; color: if(not light_mode, ink, ink_dim) }
+                zone box sc_dark_hit {
+                    from: seg_x, seg_y; size: seg_w / 2, seg_h; corner: 17; cursor: pointer
+                    active: page == appearance and not picker_open; label: "Dark mode"; role: tab; selected: not light_mode
+                }
+                on press sc_dark_hit { emit set_color_scheme(mode: 0) }
+
+                // Light button
+                figure ic_sun { at: seg_x + seg_w / 2 + 24, seg_y + seg_h / 2; size: 13, 13; color: if(light_mode, accent, ink_dim) }
+                text "Light" { at: seg_x + seg_w / 2 + 38, seg_y + seg_h / 2; anchor: left center; size: 12.5; weight: 500; family: "Geist"; color: if(light_mode, ink, ink_dim) }
+                zone box sc_light_hit {
+                    from: seg_x + seg_w / 2, seg_y; size: seg_w / 2, seg_h; corner: 17; cursor: pointer
+                    active: page == appearance and not picker_open; label: "Light mode"; role: tab; selected: light_mode
+                }
+                on press sc_light_hit { emit set_color_scheme(mode: 1) }
+            }
+
+            // =================================================================
+            // CARD 2: Dynamic Color, Accent & Liquid Glass Tint
+            // =================================================================
+            let color_card_h = if(use_custom_tint, 298, 246)
+            group {
+                size: card_w, color_card_h
+                box { from: 0, 0; size: card_w, color_card_h; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: card_w - 1, color_card_h - 1; corner: card_corner; stroke: 1; color: card_border }
+
+                text "COLOR & LIQUID GLASS TINT" {
+                    at: 18, 22
+                    anchor: left center
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                // Row 1: Dynamic Color (from wallpaper via matugen)
+                figure ic_sparkles { at: 26, 58; size: 16, 16; color: if(dynamic_color, accent, ink_dim) }
+                text "Dynamic Color" { at: 44, 50; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text dynamic_status { at: 44, 68; anchor: left center; width: card_in - 140; lines: 1; size: 11.5; family: "Geist"; color: ink_dim }
+
+                // Refresh palette button (when dynamic color is enabled)
+                group {
+                    show: dynamic_color
+                    prop dyn_ref_h = 0 ~quick
+                    box { at: card_w - 86, 58; size: 28, 28; corner: 14; color: mix(veil, veil_hi, dyn_ref_h) }
+                    figure ic_refresh { at: card_w - 86, 58; size: 13, 13; color: mix(ink_dim, ink, dyn_ref_h) }
+                    zone box dyn_ref_hit {
+                        at: card_w - 86, 58; size: 30, 30; corner: 15; cursor: pointer
+                        active: page == appearance and dynamic_color and not picker_open
+                        label: "Re-extract wallpaper colors"; role: button
+                    }
+                    on enter dyn_ref_hit { dyn_ref_h: 1 }
+                    on leave dyn_ref_hit { dyn_ref_h: 0 }
+                    on press dyn_ref_hit { emit refresh_dynamic_color }
+                }
+
+                group {
+                    move: card_w - 62, 46
+                    Switch(dynamic_color, toggle_dynamic_color, accent: accent)
+                }
+
+                box { from: 18, 90; size: card_in, 1; color: sep }
+
+                // Row 2: Accent color swatches
+                text "Accent Color" { at: 18, 112; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                box {
+                    at: card_w - 54, 112
+                    size: 72, 22
+                    corner: 11
+                    color: veil
+                }
+                text accent_hex {
+                    at: card_w - 54, 112
+                    anchor: center center
+                    size: 11
+                    weight: 600
+                    family: "Geist Mono"
+                    color: accent
+                }
+
+                for sw in accent_swatches key sw.key {
+                    let sx = 32 + sw.index * 38
+                    let sy = 142
+                    group {
+                        prop sh = 0 ~quick
+                        ellipse { at: sx, sy; radius: 13 + 1.5 * sh; color: rgb(sw.r, sw.g, sw.b) }
+                        ellipse {
+                            at: sx, sy
+                            radius: 16
+                            stroke: 1.8
+                            color: ink
+                            opacity: if(sw.active, 90%, 30% * sh)
+                        }
+                        figure ic_check {
+                            at: sx, sy
+                            size: 12, 12
+                            color: #11151d
+                            show: sw.active
+                        }
+                        zone box sw_hit {
+                            at: sx, sy
+                            size: 32, 32
+                            corner: 16
+                            cursor: pointer
+                            active: page == appearance and not picker_open
+                            label: sw.name
+                            role: button
+                        }
+                        on enter sw_hit { sh: 1 }
+                        on leave sw_hit { sh: 0 }
+                        on press sw_hit { emit pick_accent(i: sw.index) }
+                    }
+                }
+
+                box { from: 18, 168; size: card_in, 1; color: sep }
+
+                // Row 3: Liquid Glass tint swatches
+                text "Liquid Glass Tint" { at: 18, 188; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                group {
+                    show: use_custom_tint
+                    prop rst_t_h = 0 ~quick
+                    box { at: card_w - 46, 188; size: 56, 22; corner: 11; color: mix(veil, veil_hi, rst_t_h) }
+                    text "Reset" { at: card_w - 46, 188; anchor: center center; size: 11; weight: 500; family: "Geist"; color: ink_dim }
+                    zone box rst_t_hit {
+                        at: card_w - 46, 188; size: 56, 24; corner: 12; cursor: pointer
+                        active: page == appearance and use_custom_tint and not picker_open
+                        label: "Reset glass tint"; role: button
+                    }
+                    on enter rst_t_hit { rst_t_h: 1 }
+                    on leave rst_t_hit { rst_t_h: 0 }
+                    on press rst_t_hit { emit reset_tint }
+                }
+
+                for tw in tint_swatches key tw.key {
+                    let tx = 32 + tw.index * 38
+                    let ty = 218
+                    group {
+                        prop tsh = 0 ~quick
+                        // Colored swatch vs clear "No tint" circle
+                        ellipse { at: tx, ty; radius: 13 + 1.5 * tsh; color: rgb(tw.r, tw.g, tw.b); show: not tw.none }
+                        ellipse { at: tx, ty; radius: 13 + 1.5 * tsh; color: veil; show: tw.none }
+                        line {
+                            from: tx - 7, ty + 7
+                            to: tx + 7, ty - 7
+                            width: 1.6
+                            color: if(tw.active, accent, ink_dim)
+                            show: tw.none
+                        }
+                        ellipse { at: tx, ty; radius: 13; stroke: 1; color: rim_line }
+                        ellipse {
+                            at: tx, ty
+                            radius: 16
+                            stroke: 1.8
+                            color: accent
+                            opacity: if(tw.active, 95%, 35% * tsh)
+                        }
+                        figure ic_check {
+                            at: tx, ty
+                            size: 12, 12
+                            color: if(tw.light, #141820, #f5f7fa)
+                            show: tw.active and not tw.none
+                        }
+                        zone box tw_hit {
+                            at: tx, ty
+                            size: 32, 32
+                            corner: 16
+                            cursor: pointer
+                            active: page == appearance and not picker_open
+                            label: tw.name
+                            role: button
+                        }
+                        on enter tw_hit { tsh: 1 }
+                        on leave tw_hit { tsh: 0 }
+                        on press tw_hit { emit pick_tint(i: tw.index) }
+                    }
+                }
+
+                // Row 4: Tint Intensity slider (shown when a tint color is active)
+                group {
+                    show: use_custom_tint
+                    box { from: 18, 244; size: card_in, 1; color: sep }
+                    text "Tint Intensity" { at: 18, 270; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink }
+                    group {
+                        move: card_w - 18 - 54 - 12 - slider_w, 256
+                        Slider(tint_intensity_norm, set_tint_intensity, w: slider_w, accent: accent)
+                    }
+                    box { at: card_w - 45, 270; size: 54, 24; corner: 8; color: veil }
+                    text "{tint_intensity}%" { at: card_w - 45, 270; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+                }
+            }
+
+            // =================================================================
+            // CARD 3: Typography & Themes (Font, Size, Cursor, Icons)
+            // =================================================================
+            group {
+                size: card_w, 252
+                box { from: 0, 0; size: card_w, 252; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: card_w - 1, 251; corner: card_corner; stroke: 1; color: card_border }
+
+                text "TYPOGRAPHY & DESKTOP THEMES" {
+                    at: 18, 22
+                    anchor: left center
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                // Row 1: Font Family
+                prop ff_h = 0 ~quick
+                box { from: 10, 36; size: card_w - 20, 48; corner: 12; color: veil; opacity: ff_h }
+                text "Font Family" { at: 20, 52; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "System UI font synced via gsettings" { at: 20, 70; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                box { at: card_w - 108, 60; size: 146, 28; corner: 10; color: veil }
+                text font_family_label {
+                    at: card_w - 118, 60; anchor: center center; width: 112; lines: 1; align: center
+                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                }
+                figure ic_chev_r { at: card_w - 46, 60; size: 14, 14; color: ink_dim }
+                zone box ff_hit {
+                    from: 10, 36; size: card_w - 20, 48; corner: 12; cursor: pointer
+                    active: page == appearance and not picker_open; label: "Choose font family"; role: button
+                }
+                on enter ff_hit { ff_h: 1 }
+                on leave ff_hit { ff_h: 0 }
+                on press ff_hit { emit open_picker(kind: 0) }
+
+                box { from: 18, 88; size: card_in, 1; color: sep }
+
+                // Row 2: Font Size slider (8..20 pt)
+                text "Font Size" { at: 20, 108; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Base interface text scale" { at: 20, 126; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                group {
+                    move: card_w - 18 - 54 - 12 - slider_w, 103
+                    Slider(font_size_norm, set_font_size, w: slider_w, accent: accent)
+                }
+                box { at: card_w - 45, 117; size: 54, 24; corner: 8; color: veil }
+                text "{font_size} pt" { at: card_w - 45, 117; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                box { from: 18, 142; size: card_in, 1; color: sep }
+
+                // Row 3: Cursor Theme
+                prop cur_h = 0 ~quick
+                box { from: 10, 146; size: card_w - 20, 48; corner: 12; color: veil; opacity: cur_h }
+                text "Cursor Theme" { at: 20, 162; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Synced to GTK and Compositor" { at: 20, 180; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                box { at: card_w - 108, 170; size: 146, 28; corner: 10; color: veil }
+                text cursor_theme_label {
+                    at: card_w - 118, 170; anchor: center center; width: 112; lines: 1; align: center
+                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                }
+                figure ic_chev_r { at: card_w - 46, 170; size: 14, 14; color: ink_dim }
+                zone box cur_hit {
+                    from: 10, 146; size: card_w - 20, 48; corner: 12; cursor: pointer
+                    active: page == appearance and not picker_open; label: "Choose cursor theme"; role: button
+                }
+                on enter cur_hit { cur_h: 1 }
+                on leave cur_hit { cur_h: 0 }
+                on press cur_hit { emit open_picker(kind: 1) }
+
+                box { from: 18, 198; size: card_in, 1; color: sep }
+
+                // Row 4: Icon Theme
+                prop ico_h = 0 ~quick
+                box { from: 10, 200; size: card_w - 20, 48; corner: 12; color: veil; opacity: ico_h }
+                text "Icon Theme" { at: 20, 216; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Application and desktop icon pack" { at: 20, 234; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                box { at: card_w - 108, 224; size: 146, 28; corner: 10; color: veil }
+                text icon_theme_label {
+                    at: card_w - 118, 224; anchor: center center; width: 112; lines: 1; align: center
+                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                }
+                figure ic_chev_r { at: card_w - 46, 224; size: 14, 14; color: ink_dim }
+                zone box ico_hit {
+                    from: 10, 200; size: card_w - 20, 48; corner: 12; cursor: pointer
+                    active: page == appearance and not picker_open; label: "Choose icon theme"; role: button
+                }
+                on enter ico_hit { ico_h: 1 }
+                on leave ico_hit { ico_h: 0 }
+                on press ico_hit { emit open_picker(kind: 2) }
+            }
+
+            // =================================================================
+            // CARD 4: Geometry & Compositor Layout (Corners, Gaps, Borders)
+            // =================================================================
+            group {
+                size: card_w, 234
+                box { from: 0, 0; size: card_w, 234; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: card_w - 1, 233; corner: card_corner; stroke: 1; color: card_border }
+
+                text "CORNERS, GAPS & BORDERS" {
+                    at: 18, 22
+                    anchor: left center
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                // Corner Size (0..28 px)
+                text "Corner Size" { at: 18, 52; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Rounded window and Shell corners" { at: 18, 70; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                group {
+                    move: card_w - 18 - 54 - 12 - slider_w, 47
+                    Slider(corner_norm, set_corner_size, w: slider_w, accent: accent)
+                }
+                box { at: card_w - 45, 61; size: 54, 24; corner: 8; color: veil }
+                text "{corner_size} px" { at: card_w - 45, 61; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                box { from: 18, 88; size: card_in, 1; color: sep }
+
+                // Gaps (0..32 px)
+                text "Gaps" { at: 18, 108; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Spacing between tiled Windows" { at: 18, 126; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                group {
+                    move: card_w - 18 - 54 - 12 - slider_w, 103
+                    Slider(gaps_norm, set_gaps, w: slider_w, accent: accent)
+                }
+                box { at: card_w - 45, 117; size: 54, 24; corner: 8; color: veil }
+                text "{gaps} px" { at: card_w - 45, 117; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                box { from: 18, 144; size: card_in, 1; color: sep }
+
+                // Border Size (0..6 px)
+                text "Border Size" { at: 18, 164; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Active Window outline thickness (0 = off)" { at: 18, 182; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                group {
+                    move: card_w - 18 - 54 - 12 - slider_w, 159
+                    Slider(border_norm, set_border_size, w: slider_w, accent: accent)
+                }
+                box { at: card_w - 45, 173; size: 54, 24; corner: 8; color: veil }
+                text "{border_size} px" { at: card_w - 45, 173; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                // Compositor sync status / include hint
+                text comp_status_text {
+                    at: 18, 212
+                    anchor: left center
+                    width: card_in
+                    lines: 1
+                    size: 11
+                    family: "Geist Mono"
+                    color: if(comp_needs_include, warn, ink_dim)
+                }
+            }
+
+            space 10
+        }
+
+        // Scrollbar
+        box {
+            from: ap_x + ap_w - 4, ap_top + ap_h * appear_scroll.scroll / max(appear_scroll.content, 1)
+            size: 3, ap_h * ap_h / max(appear_scroll.content, ap_h)
+            corner: 1.5
+            color: ink
+            opacity: if(appear_scroll.content > ap_h + 1, 28%, 0%)
+        }
+    }
+}

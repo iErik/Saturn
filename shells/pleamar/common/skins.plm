@@ -6,37 +6,39 @@
 // to every `pick` below.
 
 library Skins {
-    // Ink: icons and words.
-    let ink = pick(skin, #f5f7fa, #f7f8fa, #e9ebef)
-    let ink_dim = pick(skin, #f5f7fa8c, #f7f8fa99, #e9ebef80)
-    let ink_faint = pick(skin, #f5f7fa38, #f7f8fa40, #e9ebef33)
+    // Ink: icons and words (adapts to Dark / Light color scheme).
+    let ink = if(light_mode, pick(skin, #141820, #161a24, #1b1e26), pick(skin, #f5f7fa, #f7f8fa, #e9ebef))
+    let ink_dim = if(light_mode, pick(skin, #14182099, #161a24a8, #1b1e2699), pick(skin, #f5f7fa8c, #f7f8fa99, #e9ebef80))
+    let ink_faint = if(light_mode, pick(skin, #14182047, #161a244f, #1b1e2640), pick(skin, #f5f7fa38, #f7f8fa40, #e9ebef33))
 
     // Accents: the active Workspace's glow, sliders and switches; urgent Workspaces.
-    let accent = pick(skin, #9cc4ff, #b9d4ff, #7aa2f7)
-    let warn = pick(skin, #ffb86b, #ffc58a, #e0af68)
+    let accent_default = if(light_mode, pick(skin, #3b7be5, #3470d8, #2f69cc), pick(skin, #9cc4ff, #b9d4ff, #7aa2f7))
+    let accent = if(use_custom_accent, rgb(accent_r, accent_g, accent_b), accent_default)
+    let warn = if(light_mode, pick(skin, #d47b1e, #cc7318, #c76b14), pick(skin, #ffb86b, #ffc58a, #e0af68))
 
     // The plates: the pill and the cards. With glass, this is the glass's tint.
-    let plate = pick(skin, #14171c, #1c2027, #1a1b20)
-    let rim_line = pick(skin, #ffffff2e, #ffffff38, #ffffff14)
+    let plate_default = if(light_mode, pick(skin, #edf1f8, #f2f5fa, #eceff5), pick(skin, #14171c, #1c2027, #1a1b20))
+    let plate = if(use_custom_tint, rgb(tint_r, tint_g, tint_b), plate_default)
+    let rim_line = if(light_mode, pick(skin, #ffffffb8, #ffffffc4, #00000018), pick(skin, #ffffff2e, #ffffff38, #ffffff14))
     // A veil inside a card (a row, the hover of a button): never more glass.
-    let veil = pick(skin, #ffffff12, #ffffff16, #ffffff0d)
+    let veil = if(light_mode, pick(skin, #00000010, #00000014, #0000000c), pick(skin, #ffffff12, #ffffff16, #ffffff0d))
 
     // The material. Classic is an opaque plate: no glass at all.
     let glass_amt = pick(skin, 100%, 100%, 0%)
     let frost_amt = pick(skin, 30%, 100%, 0%)
-    let tint_amt = pick(skin, 16%, 34%, 0%)
-    let smoke_amt = pick(skin, 18%, 28%, 0%)
+    let tint_amt = if(use_custom_tint, clamp(tint_intensity, 0, 90) / 100, if(light_mode, pick(skin, 20%, 40%, 0%), pick(skin, 6%, 24%, 0%)))
+    let smoke_amt = if(light_mode, pick(skin, 6%, 10%, 0%), pick(skin, 18%, 28%, 0%))
     let refract = pick(skin, 130%, 70%, 0%)
     let disperse = pick(skin, 70%, 25%, 0%)
     let shine_amt = pick(skin, 100%, 70%, 0%)
-    let shadow_a = pick(skin, 28%, 30%, 45%)
+    let shadow_a = if(light_mode, pick(skin, 16%, 18%, 22%), pick(skin, 28%, 30%, 45%))
     // The open Control Center's edge light (shaders/rim_light.wgsl), 0 to 1.
     let edge_amt = pick(skin, 1.0, 0.8, 0)
 
     // Shapes.
     let pill_h = 44
-    let pill_corner = pick(skin, 22, 22, 12)
-    let card_corner = pick(skin, 24, 24, 12)
+    let pill_corner = if(corner_override >= 0, clamp(corner_override, 0, 22), pick(skin, 22, 22, 12))
+    let card_corner = if(corner_override >= 0, clamp(corner_override, 0, 28), pick(skin, 24, 24, 12))
 
     // Type: Geist for words, Geist Mono for numbers (the fonts travel with the
     // Shell, in fonts/).

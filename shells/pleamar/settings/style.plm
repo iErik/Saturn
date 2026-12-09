@@ -1,0 +1,27 @@
+// Settings-specific layout & semantic tokens layered on top of
+// `common/skins.plm` (which supplies ink, ink_dim, ink_faint, accent, warn,
+// plate, rim_line, veil, glass_amt, frost_amt, tint_amt, smoke_amt, refract,
+// disperse, shine_amt, shadow_a, and edge_amt identically to the Control Bar).
+
+library SettingsStyle {
+    let accent_soft = if(light_mode, #3b7be524, #9cc4ff24)
+    let danger_bg = #e5535338
+    let danger_ink = if(light_mode, #c93b3b, #ff8f8f)
+    let solid_bg = if(use_custom_tint, rgb(tint_r, tint_g, tint_b), if(light_mode, #f2f4f8, #171a20))
+
+    // Translucent inner card veils & hairlines (kept light so clear glass shines through)
+    let card_bg = if(light_mode, #ffffff78, #ffffff12)
+    let card_hover = if(light_mode, #ffffffb8, #ffffff1e)
+    let card_active = if(light_mode, #ffffffd0, #ffffff28)
+    let veil_hi = if(light_mode, #0000001a, #ffffff24)
+    let sep = if(light_mode, #00000014, #ffffff1a)
+    let card_border = if(light_mode, #00000018, #ffffff24)
+    let scrim = if(light_mode, #00000038, #00000066)
+
+    // Geometry (card_corner comes straight from common/skins.plm)
+    let win_corner = clamp(corner_size, 8, 24)
+    let tile_corner = clamp(corner_size - 2, 10, 22)
+    let header_h = 56
+    let resize_edge = 6
+    let resize_corner = 14
+}

@@ -31,7 +31,7 @@ scene Saturn {
     }
 
     permissions {
-        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "pleamar", "wl-copy"
+        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "pleamar", "wl-copy"
         services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
@@ -53,8 +53,20 @@ scene Saturn {
         reach: 360
     }
 
-    // --- The Active Skin (persisted by the logic) -------------------------
+    // --- The Active Skin & live Appearance overrides (persisted by logic) -
     fact skin: liquid | frosted | classic = liquid
+    fact light_mode = false
+    fact use_custom_accent = false
+    fact accent_r = 0.612
+    fact accent_g = 0.769
+    fact accent_b = 1.0
+    fact use_custom_tint = false
+    fact tint_r = 0.078
+    fact tint_g = 0.090
+    fact tint_b = 0.110
+    fact tint_intensity = 24
+    fact corner_override = -1
+    fact clock_24h = false
     event next_skin ->
     on next_skin { skin = if(skin == liquid, frosted, if(skin == frosted, classic, liquid)) }
 
@@ -155,6 +167,7 @@ scene Saturn {
     event clip_pick(i) ->
     event clip_clear ->
     event pinboard_open ->
+    event settings_open ->
 
     // The glass bends what is behind it from screenshots of the surface,
     // with the scene in them: at most one every 50 ms, after every frame of
@@ -260,7 +273,7 @@ scene Saturn {
     measure clock_min
     measure clock_day
     measure clock_ampm
-    let clock_text_w = clock_hour.width + 1 + clock_min.width + 5 + max(clock_day.width, clock_ampm.width)
+    let clock_text_w = clock_hour.width + 1 + clock_min.width + 5 + max(clock_day.width, if(clock_24h, 0, clock_ampm.width))
     prop clock_w = 80 ~300ms
     follow clock_w = if(clock_hour.width > 0, ceil(clock_text_w), 80)
     let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)

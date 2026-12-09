@@ -13,7 +13,8 @@ part Clock {
             gap: 5
             row {
                 gap: 1
-                text "{if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))}" {
+                let h12 = if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))
+                text if(clock_24h, "{floor(now.hour / 10)}{mod(now.hour, 10)}", "{h12}") {
                     measure: clock_hour
                     size: clock_size
                     weight: 600
@@ -43,6 +44,7 @@ part Clock {
                     weight: 600
                     family: "Geist"
                     color: ink
+                    show: not clock_24h
                 }
             }
         }
