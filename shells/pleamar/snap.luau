@@ -28,6 +28,8 @@ do
 		if type(saved.tint_b) == "number" then fact.tint_b = saved.tint_b end
 		if type(saved.tint_intensity) == "number" then fact.tint_intensity = saved.tint_intensity end
 		if type(saved.corner_override) == "number" then fact.corner_override = saved.corner_override end
+		if type(saved.blur_enabled) == "boolean" then fact.blur_enabled = saved.blur_enabled end
+		if type(saved.blur_frost) == "number" then fact.blur_frost = saved.blur_frost end
 	end
 end
 

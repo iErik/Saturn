@@ -97,10 +97,15 @@ Compositor_State :: struct {
 Compositor_Appearance :: struct {
 	gaps:          i64,    // -1 when unset
 	corner_radius: i64,    // -1 when unset
-	border_size:   i64,    // -1 when unset
-	border_color:  string, // "#rrggbb" or ""
-	cursor_theme:  string, // "" when unset
-	cursor_size:   i64,    // -1 when unset
+	border_size:     i64,    // -1 when unset
+	border_color:    string, // "#rrggbb" or ""
+	cursor_theme:    string, // "" when unset
+	cursor_size:     i64,    // -1 when unset
+	blur_enabled:    i64,    // -1 when unset, 0 off, 1 on
+	blur_passes:     i64,    // -1 when unset, 1..8
+	blur_offset:     f64,    // < 0 when unset, 0.0..20.0
+	blur_noise:      f64,    // < 0 when unset, 0.0..1.0
+	blur_saturation: f64,    // < 0 when unset, 0.0..2.0
 }
 
 // Compositor_Appearance_Result reports where compositor appearance overrides

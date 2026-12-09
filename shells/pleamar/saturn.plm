@@ -49,7 +49,7 @@ scene Saturn {
     // above the toolbar (control_center/sizes.plm).
     blur = file "shaders/frost.wgsl" {
         passes: wide 0.5, tall 1
-        values: 36
+        values: if(blur_enabled, 4 + 64 * clamp(blur_intensity, 0, 100) / 100, 4)
         reach: 520
     }
 
@@ -66,6 +66,9 @@ scene Saturn {
     fact tint_b = 0.110
     fact tint_intensity = 24
     fact corner_override = -1
+    fact blur_enabled = true
+    fact blur_intensity = 50
+    fact blur_frost = 30
     fact clock_24h = false
     event next_skin ->
     on next_skin { skin = if(skin == liquid, frosted, if(skin == frosted, classic, liquid)) }

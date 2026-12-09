@@ -52,6 +52,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "corner_size": 22,
         "gaps": 10,
         "border_size": 2,
+        "blur_enabled": True,
+        "blur_intensity": 50,
+        "blur_noise": 8,
+        "blur_frost": 30,
+        "blur_advanced": False,
+        "blur_passes": 3,
+        "blur_offset": 3.0,
+        "blur_saturation": 120,
     },
     "wallpaper": {
         "folder": str(Path.home() / "Pictures" / "Wallpapers"),
@@ -294,6 +302,19 @@ def push_shell_appearance(app: dict[str, Any]) -> None:
     use_tint = "true" if app.get("use_custom_tint") else "false"
     tint_intensity = max(0, min(90, int(app.get("tint_intensity", 24))))
     corner = int(app.get("corner_size", 22))
+    blur_enabled = bool(app.get("blur_enabled", True))
+    blur_advanced = bool(app.get("blur_advanced", False))
+    blur_intensity = max(0, min(100, int(app.get("blur_intensity", 50))))
+    blur_passes = max(1, min(6, int(app.get("blur_passes", 3))))
+    blur_offset = max(0.5, min(10.0, float(app.get("blur_offset", 3.0))))
+    blur_frost = max(0, min(100, int(app.get("blur_frost", 30))))
+
+    if not blur_enabled:
+        eff_blur_intensity = 0
+    elif blur_advanced:
+        eff_blur_intensity = max(1, min(100, round(((blur_passes * blur_offset) / 18.0) * 100.0)))
+    else:
+        eff_blur_intensity = blur_intensity
 
     cmds: list[str] = [
         f"fact skin {skin}",
@@ -302,6 +323,9 @@ def push_shell_appearance(app: dict[str, Any]) -> None:
         f"fact use_custom_tint {use_tint}",
         f"fact tint_intensity {tint_intensity}",
         f"fact corner_override {corner}",
+        f"fact blur_enabled {'true' if blur_enabled else 'false'}",
+        f"fact blur_intensity {eff_blur_intensity}",
+        f"fact blur_frost {blur_frost}",
     ]
     acc = parse_hex_rgb(str(app.get("accent_color", "#9cc4ff")))
     if acc:
@@ -359,6 +383,31 @@ def apply_compositor_appearance(app: dict[str, Any]) -> dict[str, Any]:
     if 8 <= cursor_size <= 128:
         payload["cursor_size"] = cursor_size
 
+    blur_enabled = bool(app.get("blur_enabled", True))
+    blur_advanced = bool(app.get("blur_advanced", False))
+    blur_intensity = max(0, min(100, int(app.get("blur_intensity", 50))))
+    blur_noise_pct = max(0, min(100, int(app.get("blur_noise", 8))))
+    blur_passes = max(1, min(6, int(app.get("blur_passes", 3))))
+    blur_offset = max(0.5, min(10.0, float(app.get("blur_offset", 3.0))))
+    blur_sat_pct = max(0, min(200, int(app.get("blur_saturation", 120))))
+
+    if not blur_enabled or (not blur_advanced and blur_intensity <= 0):
+        payload["blur_enabled"] = False
+    elif not blur_advanced:
+        eff_passes = max(1, min(6, 1 + round((blur_intensity / 100.0) * 4.0)))
+        eff_offset = max(0.5, min(10.0, round((0.5 + (blur_intensity / 100.0) * 5.0) * 2.0) / 2.0))
+        payload["blur_enabled"] = True
+        payload["blur_passes"] = eff_passes
+        payload["blur_offset"] = round(eff_offset, 2)
+        payload["blur_noise"] = round((blur_noise_pct / 100.0) * 0.25, 4)
+        payload["blur_saturation"] = 1.2
+    else:
+        payload["blur_enabled"] = True
+        payload["blur_passes"] = blur_passes
+        payload["blur_offset"] = round(blur_offset, 2)
+        payload["blur_noise"] = round((blur_noise_pct / 100.0) * 0.25, 4)
+        payload["blur_saturation"] = round(blur_sat_pct / 100.0, 2)
+
     rc, out, err = run_cmd(
         ["saturnctl", "call", "compositor.set_appearance", json.dumps(payload)],
         timeout=2.0,
@@ -401,6 +450,14 @@ def cmd_apply_appearance() -> None:
     app["corner_size"] = max(0, min(28, int(app.get("corner_size", 22))))
     app["gaps"] = max(0, min(48, int(app.get("gaps", 10))))
     app["border_size"] = max(0, min(8, int(app.get("border_size", 2))))
+    app["blur_enabled"] = bool(app.get("blur_enabled", True))
+    app["blur_intensity"] = max(0, min(100, int(app.get("blur_intensity", 50))))
+    app["blur_noise"] = max(0, min(100, int(app.get("blur_noise", 8))))
+    app["blur_frost"] = max(0, min(100, int(app.get("blur_frost", 30))))
+    app["blur_advanced"] = bool(app.get("blur_advanced", False))
+    app["blur_passes"] = max(1, min(6, int(app.get("blur_passes", 3))))
+    app["blur_offset"] = round(max(0.5, min(10.0, float(app.get("blur_offset", 3.0)))), 1)
+    app["blur_saturation"] = max(0, min(200, int(app.get("blur_saturation", 120))))
 
     save_settings_dict(current)
     push_shell_appearance(app)

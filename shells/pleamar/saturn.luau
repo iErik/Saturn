@@ -1625,6 +1625,15 @@ end
 if type(saved.corner_override) == "number" then
 	fact.corner_override = saved.corner_override
 end
+if type(saved.blur_enabled) == "boolean" then
+	fact.blur_enabled = saved.blur_enabled
+end
+if type(saved.blur_intensity) == "number" then
+	fact.blur_intensity = saved.blur_intensity
+end
+if type(saved.blur_frost) == "number" then
+	fact.blur_frost = saved.blur_frost
+end
 if type(saved.clock_24h) == "boolean" then
 	fact.clock_24h = saved.clock_24h
 end
@@ -1644,6 +1653,9 @@ local function save_settings()
 		tint_b = fact.tint_b,
 		tint_intensity = fact.tint_intensity,
 		corner_override = fact.corner_override,
+		blur_enabled = fact.blur_enabled,
+		blur_intensity = fact.blur_intensity,
+		blur_frost = fact.blur_frost,
 		clock_24h = fact.clock_24h,
 	})
 end
@@ -1661,6 +1673,9 @@ on("fact:tint_g", save_settings)
 on("fact:tint_b", save_settings)
 on("fact:tint_intensity", save_settings)
 on("fact:corner_override", save_settings)
+on("fact:blur_enabled", save_settings)
+on("fact:blur_intensity", save_settings)
+on("fact:blur_frost", save_settings)
 on("fact:clock_24h", save_settings)
 
 ---------------------------------------------------------------------------

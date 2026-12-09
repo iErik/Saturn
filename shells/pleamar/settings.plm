@@ -112,10 +112,24 @@ scene SaturnSettings {
     fact gaps_norm = 0.3125
     fact border_size = 2
     fact border_norm = 0.3333
+    fact blur_enabled = true
+    fact blur_intensity = 50
+    fact blur_intensity_norm = 0.5
+    fact blur_noise = 8
+    fact blur_noise_norm = 0.08
+    fact blur_frost = 30
+    fact blur_frost_norm = 0.3
+    fact blur_advanced = false
+    fact blur_passes = 3
+    fact blur_passes_norm = 0.4
+    fact blur_offset_norm = 0.2632
+    fact blur_saturation = 120
+    fact blur_saturation_norm = 0.6
     fact comp_needs_include = false
 
     text accent_hex = "#9CC4FF"
     text dynamic_status = "Extract accent & tint from active wallpaper via matugen"
+    text blur_offset_label = "3.0 px"
     text font_family_label = "Geist"
     text cursor_theme_label = "Default"
     text icon_theme_label = "Default"
@@ -347,6 +361,14 @@ scene SaturnSettings {
     event set_corner_size(v) ->
     event set_gaps(v) ->
     event set_border_size(v) ->
+    event toggle_blur_enabled ->
+    event set_blur_intensity(v) ->
+    event set_blur_noise(v) ->
+    event set_blur_frost(v) ->
+    event toggle_blur_advanced ->
+    event set_blur_passes(v) ->
+    event set_blur_offset(v) ->
+    event set_blur_saturation(v) ->
     event open_picker(kind) ->
     event close_picker ->
     event pick_option(i) ->

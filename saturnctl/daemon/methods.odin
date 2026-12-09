@@ -149,10 +149,15 @@ param_id :: proc(params: json.Object) -> (string, Maybe(protocol.Error)) {
 @(private)
 param_appearance :: proc(params: json.Object) -> (model.Compositor_Appearance, Maybe(protocol.Error)) {
 	app := model.Compositor_Appearance{
-		gaps          = -1,
-		corner_radius = -1,
-		border_size   = -1,
-		cursor_size   = -1,
+		gaps            = -1,
+		corner_radius   = -1,
+		border_size     = -1,
+		cursor_size     = -1,
+		blur_enabled    = -1,
+		blur_passes     = -1,
+		blur_offset     = -1,
+		blur_noise      = -1,
+		blur_saturation = -1,
 	}
 	if v, ok := params["gaps"]; ok {
 		if n, valid := json_nonneg_int(v, 0, 128); valid {
@@ -194,6 +199,41 @@ param_appearance :: proc(params: json.Object) -> (model.Compositor_Appearance, M
 			app.cursor_size = n
 		} else {
 			return {}, protocol.make_error(.Invalid_Params, "params.cursor_size must be an integer between 8 and 128")
+		}
+	}
+	if v, ok := params["blur_enabled"]; ok {
+		if b, is_bool := v.(json.Boolean); is_bool {
+			app.blur_enabled = 1 if b else 0
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.blur_enabled must be a boolean")
+		}
+	}
+	if v, ok := params["blur_passes"]; ok {
+		if n, valid := json_nonneg_int(v, 1, 8); valid {
+			app.blur_passes = n
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.blur_passes must be an integer between 1 and 8")
+		}
+	}
+	if v, ok := params["blur_offset"]; ok {
+		if f, valid := json_float_range(v, 0.0, 20.0); valid {
+			app.blur_offset = f
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.blur_offset must be a number between 0 and 20")
+		}
+	}
+	if v, ok := params["blur_noise"]; ok {
+		if f, valid := json_float_range(v, 0.0, 1.0); valid {
+			app.blur_noise = f
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.blur_noise must be a number between 0 and 1")
+		}
+	}
+	if v, ok := params["blur_saturation"]; ok {
+		if f, valid := json_float_range(v, 0.0, 2.0); valid {
+			app.blur_saturation = f
+		} else {
+			return {}, protocol.make_error(.Invalid_Params, "params.blur_saturation must be a number between 0 and 2")
 		}
 	}
 	return app, nil
@@ -259,6 +299,24 @@ json_nonneg_int :: proc(v: json.Value, lo, hi: i64) -> (i64, bool) {
 			return 0, false
 		}
 		return iv, true
+	}
+	return 0, false
+}
+
+@(private)
+json_float_range :: proc(v: json.Value, lo, hi: f64) -> (f64, bool) {
+	#partial switch n in v {
+	case json.Float:
+		if n < lo || n > hi {
+			return 0, false
+		}
+		return n, true
+	case json.Integer:
+		fv := f64(n)
+		if fv < lo || fv > hi {
+			return 0, false
+		}
+		return fv, true
 	}
 	return 0, false
 }

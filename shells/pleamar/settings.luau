@@ -158,6 +158,12 @@ local SECTIONS: { SectionDef } = {
 			{ term = "rounded", label = "Corner Size" },
 			{ term = "gap", label = "Window Gaps" },
 			{ term = "border", label = "Border Size" },
+			{ term = "blur", label = "Blur Intensity" },
+			{ term = "noise", label = "Blur Noise Intensity" },
+			{ term = "passes", label = "Blur Passes" },
+			{ term = "offset", label = "Blur Offset" },
+			{ term = "saturation", label = "Blur Saturation" },
+			{ term = "frost", label = "Glass Frost" },
 		},
 	},
 	{
@@ -446,6 +452,14 @@ local state = {
 	corner_size = 22,
 	gaps = 10,
 	border_size = 2,
+	blur_enabled = true,
+	blur_intensity = 50,
+	blur_noise = 8,
+	blur_frost = 30,
+	blur_advanced = false,
+	blur_passes = 3,
+	blur_offset = 3.0,
+	blur_saturation = 120,
 }
 
 local about_summary = "System & hardware info"
@@ -772,6 +786,21 @@ local function sync_appearance_ui()
 
 	fact.border_size = state.border_size
 	fact.border_norm = clamp(state.border_size / 6, 0, 1)
+
+	fact.blur_enabled = state.blur_enabled
+	fact.blur_intensity = state.blur_intensity
+	fact.blur_intensity_norm = clamp(state.blur_intensity / 100, 0, 1)
+	fact.blur_noise = state.blur_noise
+	fact.blur_noise_norm = clamp(state.blur_noise / 100, 0, 1)
+	fact.blur_frost = state.blur_frost
+	fact.blur_frost_norm = clamp(state.blur_frost / 100, 0, 1)
+	fact.blur_advanced = state.blur_advanced
+	fact.blur_passes = state.blur_passes
+	fact.blur_passes_norm = clamp((state.blur_passes - 1) / 5, 0, 1)
+	fact.blur_offset_norm = clamp((state.blur_offset - 0.5) / 9.5, 0, 1)
+	text.blur_offset_label = string.format("%.1f px", state.blur_offset)
+	fact.blur_saturation = state.blur_saturation
+	fact.blur_saturation_norm = clamp(state.blur_saturation / 200, 0, 1)
 
 	text.font_family_label = if state.font_family ~= "" then state.font_family else "Geist"
 	text.cursor_theme_label = if state.cursor_theme ~= "" then state.cursor_theme else "System Default"
@@ -2696,6 +2725,74 @@ on("set_border_size", function(p)
 	end
 end)
 
+on("toggle_blur_enabled", function()
+	state.blur_enabled = not state.blur_enabled
+	schedule_apply(true)
+end)
+
+on("set_blur_intensity", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.5, 0, 1)
+	local next_i = round(v * 100)
+	if next_i ~= state.blur_intensity then
+		state.blur_intensity = next_i
+		if next_i > 0 then
+			state.blur_passes = clamp(1 + round((next_i / 100) * 4), 1, 6)
+			state.blur_offset = clamp(round((0.5 + (next_i / 100) * 5.0) * 2) / 2, 0.5, 10.0)
+		end
+		schedule_apply(false)
+	end
+end)
+
+on("set_blur_noise", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.08, 0, 1)
+	local next_n = round(v * 100)
+	if next_n ~= state.blur_noise then
+		state.blur_noise = next_n
+		schedule_apply(false)
+	end
+end)
+
+on("set_blur_frost", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.3, 0, 1)
+	local next_f = round(v * 100)
+	if next_f ~= state.blur_frost then
+		state.blur_frost = next_f
+		schedule_apply(false)
+	end
+end)
+
+on("toggle_blur_advanced", function()
+	state.blur_advanced = not state.blur_advanced
+	schedule_apply(true)
+end)
+
+on("set_blur_passes", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.4, 0, 1)
+	local next_p = clamp(1 + round(v * 5), 1, 6)
+	if next_p ~= state.blur_passes then
+		state.blur_passes = next_p
+		schedule_apply(false)
+	end
+end)
+
+on("set_blur_offset", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.2632, 0, 1)
+	local next_o = clamp(round((0.5 + v * 9.5) * 2) / 2, 0.5, 10.0)
+	if math.abs(next_o - state.blur_offset) > 0.001 then
+		state.blur_offset = next_o
+		schedule_apply(false)
+	end
+end)
+
+on("set_blur_saturation", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.6, 0, 1)
+	local next_s = clamp(round((v * 200) / 5) * 5, 0, 200)
+	if next_s ~= state.blur_saturation then
+		state.blur_saturation = next_s
+		schedule_apply(false)
+	end
+end)
+
 on("open_picker", function(p)
 	local kind = tonumber(arg(p, "kind", 1))
 	if kind == nil then
@@ -3034,6 +3131,30 @@ run("python3", { BACKEND, "load" }, function(out, code)
 				end
 				if type(a.border_size) == "number" then
 					state.border_size = clamp(round(a.border_size), 0, 6)
+				end
+				if type(a.blur_enabled) == "boolean" then
+					state.blur_enabled = a.blur_enabled
+				end
+				if type(a.blur_intensity) == "number" then
+					state.blur_intensity = clamp(round(a.blur_intensity), 0, 100)
+				end
+				if type(a.blur_noise) == "number" then
+					state.blur_noise = clamp(round(a.blur_noise), 0, 100)
+				end
+				if type(a.blur_frost) == "number" then
+					state.blur_frost = clamp(round(a.blur_frost), 0, 100)
+				end
+				if type(a.blur_advanced) == "boolean" then
+					state.blur_advanced = a.blur_advanced
+				end
+				if type(a.blur_passes) == "number" then
+					state.blur_passes = clamp(round(a.blur_passes), 1, 6)
+				end
+				if type(a.blur_offset) == "number" then
+					state.blur_offset = clamp(round(a.blur_offset * 2) / 2, 0.5, 10.0)
+				end
+				if type(a.blur_saturation) == "number" then
+					state.blur_saturation = clamp(round(a.blur_saturation / 5) * 5, 0, 200)
 				end
 			end
 			if type(s) == "table" and type(s.location) == "table" then

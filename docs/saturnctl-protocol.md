@@ -131,7 +131,7 @@ Sorted by `output`, then `index`.
 | `windows.focus` | `{"id": string\|number}` | `null` |
 | `windows.close` | `{"id": string\|number}` | `null` |
 | `workspaces.activate` | `{"id": string\|number}` | `null` |
-| `compositor.set_appearance` | `{"gaps"?, "corner_radius"?, "border_size"?, "border_color"?, "cursor_theme"?, "cursor_size"?}` | `{"config_file", "included"}` |
+| `compositor.set_appearance` | `{"gaps"?, "corner_radius"?, "border_size"?, "border_color"?, "cursor_theme"?, "cursor_size"?, "blur_enabled"?, "blur_passes"?, "blur_offset"?, "blur_noise"?, "blur_saturation"?}` | `{"config_file", "included"}` |
 | `system.host` | none | Host object, below |
 | `system.stats` | none | Stats object, below |
 | `subscribe` | `{"topics": ["compositor", "system"]}` (optional; default: all) | `{"topics": [...]}` |

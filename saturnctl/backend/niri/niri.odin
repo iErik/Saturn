@@ -433,6 +433,31 @@ format_appearance_kdl :: proc(app: model.Compositor_Appearance, allocator := con
 		if app.cursor_size > 0 {
 			fmt.sbprintf(&b, "    xcursor-size %d\n", app.cursor_size)
 		}
+		strings.write_string(&b, "}\n\n")
+	}
+
+	has_blur := app.blur_enabled >= 0 || app.blur_passes > 0 || app.blur_offset >= 0 || app.blur_noise >= 0 || app.blur_saturation >= 0
+	if has_blur {
+		strings.write_string(&b, "blur {\n")
+		if app.blur_enabled == 0 {
+			strings.write_string(&b, "    off\n")
+		} else {
+			if app.blur_enabled == 1 {
+				strings.write_string(&b, "    on\n")
+			}
+			if app.blur_passes > 0 {
+				fmt.sbprintf(&b, "    passes %d\n", app.blur_passes)
+			}
+			if app.blur_offset >= 0 {
+				fmt.sbprintf(&b, "    offset %.2f\n", app.blur_offset)
+			}
+			if app.blur_noise >= 0 {
+				fmt.sbprintf(&b, "    noise %.4f\n", app.blur_noise)
+			}
+			if app.blur_saturation >= 0 {
+				fmt.sbprintf(&b, "    saturation %.2f\n", app.blur_saturation)
+			}
+		}
 		strings.write_string(&b, "}\n")
 	}
 

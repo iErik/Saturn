@@ -189,6 +189,23 @@ set_appearance :: proc(h: ^Hyprland, app: model.Compositor_Appearance, allocator
 		cmd := fmt.tprintf("setcursor %s %d", app.cursor_theme, size)
 		_, _ = request(h, cmd, context.temp_allocator)
 	}
+	if app.blur_enabled >= 0 {
+		_ = send_keyword(h, "decoration:blur:enabled", "true" if app.blur_enabled == 1 else "false")
+	}
+	if app.blur_passes > 0 {
+		_ = send_keyword(h, "decoration:blur:passes", fmt.tprintf("%d", app.blur_passes))
+	}
+	if app.blur_offset >= 0 {
+		sz := max(i64(1), i64(app.blur_offset * 2.0 + 0.5))
+		_ = send_keyword(h, "decoration:blur:size", fmt.tprintf("%d", sz))
+	}
+	if app.blur_noise >= 0 {
+		_ = send_keyword(h, "decoration:blur:noise", fmt.tprintf("%.4f", app.blur_noise))
+	}
+	if app.blur_saturation >= 0 {
+		vib := clamp((app.blur_saturation - 1.0) * 0.5, 0.0, 1.0)
+		_ = send_keyword(h, "decoration:blur:vibrancy", fmt.tprintf("%.3f", vib))
+	}
 
 	dir := config_dir(context.temp_allocator)
 	if dir == "" {
@@ -383,9 +400,33 @@ format_appearance_conf :: proc(app: model.Compositor_Appearance, allocator := co
 		strings.write_string(&b, "}\n\n")
 	}
 
-	if app.corner_radius >= 0 {
+	has_blur := app.blur_enabled >= 0 || app.blur_passes > 0 || app.blur_offset >= 0 || app.blur_noise >= 0 || app.blur_saturation >= 0
+	if app.corner_radius >= 0 || has_blur {
 		strings.write_string(&b, "decoration {\n")
-		fmt.sbprintf(&b, "    rounding = %d\n", app.corner_radius)
+		if app.corner_radius >= 0 {
+			fmt.sbprintf(&b, "    rounding = %d\n", app.corner_radius)
+		}
+		if has_blur {
+			strings.write_string(&b, "    blur {\n")
+			if app.blur_enabled >= 0 {
+				fmt.sbprintf(&b, "        enabled = %s\n", "true" if app.blur_enabled == 1 else "false")
+			}
+			if app.blur_passes > 0 {
+				fmt.sbprintf(&b, "        passes = %d\n", app.blur_passes)
+			}
+			if app.blur_offset >= 0 {
+				sz := max(i64(1), i64(app.blur_offset * 2.0 + 0.5))
+				fmt.sbprintf(&b, "        size = %d\n", sz)
+			}
+			if app.blur_noise >= 0 {
+				fmt.sbprintf(&b, "        noise = %.4f\n", app.blur_noise)
+			}
+			if app.blur_saturation >= 0 {
+				vib := clamp((app.blur_saturation - 1.0) * 0.5, 0.0, 1.0)
+				fmt.sbprintf(&b, "        vibrancy = %.3f\n", vib)
+			}
+			strings.write_string(&b, "    }\n")
+		}
 		strings.write_string(&b, "}\n\n")
 	}
 

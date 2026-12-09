@@ -32,7 +32,7 @@ library Skins {
 
     // The material. Classic is an opaque plate: no glass at all.
     let glass_amt = pick(skin, 100%, 100%, 0%)
-    let frost_amt = pick(skin, 30%, 100%, 0%)
+    let frost_amt = if(not blur_enabled, 0%, pick(skin, clamp(blur_frost, 0, 100) / 100, clamp(blur_frost, 0, 100) / 100, 0%))
     let tint_amt = if(use_custom_tint, clamp(tint_intensity, 0, 90) / 100, if(light_mode, pick(skin, 20%, 40%, 0%), pick(skin, 6%, 24%, 0%)))
     let smoke_amt = if(light_mode, pick(skin, 6%, 10%, 0%), pick(skin, 18%, 28%, 0%))
     let refract = pick(skin, 130%, 70%, 0%)

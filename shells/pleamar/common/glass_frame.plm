@@ -58,7 +58,7 @@ part GlassFramePart {
             color: if(use_lens, plate, if(light_mode, #f2f5fc, #181c24))
             glass: glass_amt
             lens: use_lens
-            frost: if(use_lens, mix(frost_amt, max(frost_amt, 50%), panel_mode), 42%)
+            frost: frost_amt
             tint: tint_amt
             smoke: if(use_lens, smoke_amt, 0%)
             milk: if(light_mode, 14%, 0%)

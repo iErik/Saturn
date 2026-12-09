@@ -1,6 +1,7 @@
 // Appearance settings page:
 //   * Widget Style (Liquid Glass / Solid) & Color Scheme (Dark / Light)
 //   * Dynamic color (wallpaper via matugen), Accent color, Liquid Glass tint
+//   * Blur (Intensity, Noise, and Advanced Passes / Offset / Saturation)
 //   * Typography (Font Family, Font Size) & Themes (Cursor Theme, Cursor Size, Icon Theme)
 //   * Geometry & Compositor Layout (Corner Size, Gaps, Border Size)
 
@@ -381,7 +382,133 @@ part SettingsAppearance {
             }
 
             // =================================================================
-            // CARD 3: Typography & Themes (Font, Size, Cursor, Cursor Size, Icons)
+            // CARD 3: Blur (Enable, Simple/Advanced Swap, Noise & Glass Frost)
+            // =================================================================
+            let blur_card_h = if(not blur_enabled, 94, if(blur_advanced, 430, 318))
+            group {
+                size: card_w, blur_card_h
+                box { from: 0, 0; size: card_w, blur_card_h; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: card_w - 1, blur_card_h - 1; corner: card_corner; stroke: 1; color: card_border }
+
+                text "BLUR" {
+                    at: 18, 22
+                    anchor: left center
+                    size: 10.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                // Row 1: Enable Blur master switch
+                text "Enable Blur" { at: 18, 52; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Backdrop blur across windows and Shell surfaces" { at: 18, 70; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                group {
+                    move: card_w - 62, 48
+                    Switch(blur_enabled, toggle_blur_enabled, accent: accent)
+                }
+
+                // Blur parameters (shown when blur is enabled)
+                group {
+                    show: blur_enabled
+
+                    box { from: 18, 88; size: card_in, 1; color: sep }
+
+                    // Row 2: Advanced Settings toggle (stays anchored in place when toggled)
+                    text "Advanced Settings" { at: 18, 110; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                    text "Replace Blur Intensity with passes, offset, and saturation" { at: 18, 128; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                    group {
+                        move: card_w - 62, 106
+                        Switch(blur_advanced, toggle_blur_advanced, accent: accent)
+                    }
+
+                    box { from: 18, 146; size: card_in, 1; color: sep }
+
+                    // Simple mode: single Blur Intensity slider
+                    group {
+                        show: not blur_advanced
+
+                        text "Blur Intensity" { at: 18, 166; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                        text "Overall backdrop blur strength" { at: 18, 184; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                        group {
+                            move: card_w - 18 - 54 - 12 - slider_w, 161
+                            Slider(blur_intensity_norm, set_blur_intensity, w: slider_w, accent: accent)
+                        }
+                        box { at: card_w - 45, 175; size: 54, 24; corner: 8; color: veil }
+                        text "{blur_intensity}%" { at: card_w - 45, 175; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+                    }
+
+                    // Advanced mode: granular Passes, Offset & Saturation sliders
+                    group {
+                        show: blur_advanced
+
+                        // Blur Passes (1..6)
+                        text "Blur Passes" { at: 18, 166; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                        text "Kawase blur iterations (higher = smoother)" { at: 18, 184; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                        group {
+                            move: card_w - 18 - 54 - 12 - slider_w, 161
+                            Slider(blur_passes_norm, set_blur_passes, w: slider_w, accent: accent)
+                        }
+                        box { at: card_w - 45, 175; size: 54, 24; corner: 8; color: veil }
+                        text "{blur_passes}" { at: card_w - 45, 175; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                        box { from: 18, 202; size: card_in, 1; color: sep }
+
+                        // Blur Offset (0.5..10.0 px)
+                        text "Blur Offset" { at: 18, 222; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                        text "Sample spread radius per blur pass" { at: 18, 240; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                        group {
+                            move: card_w - 18 - 54 - 12 - slider_w, 217
+                            Slider(blur_offset_norm, set_blur_offset, w: slider_w, accent: accent)
+                        }
+                        box { at: card_w - 45, 231; size: 54, 24; corner: 8; color: veil }
+                        text blur_offset_label { at: card_w - 45, 231; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                        box { from: 18, 258; size: card_in, 1; color: sep }
+
+                        // Blur Saturation (0..200%)
+                        text "Blur Saturation" { at: 18, 278; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                        text "Color vibrancy preserved through blurred glass" { at: 18, 296; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                        group {
+                            move: card_w - 18 - 54 - 12 - slider_w, 273
+                            Slider(blur_saturation_norm, set_blur_saturation, w: slider_w, accent: accent)
+                        }
+                        box { at: card_w - 45, 287; size: 54, 24; corner: 8; color: veil }
+                        text "{blur_saturation}%" { at: card_w - 45, 287; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+                    }
+
+                    // Shared rows present in both Simple and Advanced modes
+                    group {
+                        move: 0, if(blur_advanced, 112, 0)
+
+                        box { from: 18, 202; size: card_in, 1; color: sep }
+
+                        // Noise Intensity (0..100%)
+                        text "Noise Intensity" { at: 18, 222; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                        text "Subtle grain texture over blurred glass" { at: 18, 240; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                        group {
+                            move: card_w - 18 - 54 - 12 - slider_w, 217
+                            Slider(blur_noise_norm, set_blur_noise, w: slider_w, accent: accent)
+                        }
+                        box { at: card_w - 45, 231; size: 54, 24; corner: 8; color: veil }
+                        text "{blur_noise}%" { at: card_w - 45, 231; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+
+                        box { from: 18, 258; size: card_in, 1; color: sep }
+
+                        // Glass Frost (0..100%)
+                        text "Glass Frost" { at: 18, 278; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                        text "Surface diffusion on Liquid Glass panels (0% = clear)" { at: 18, 296; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                        group {
+                            move: card_w - 18 - 54 - 12 - slider_w, 273
+                            Slider(blur_frost_norm, set_blur_frost, w: slider_w, accent: accent)
+                        }
+                        box { at: card_w - 45, 287; size: 54, 24; corner: 8; color: veil }
+                        text "{blur_frost}%" { at: card_w - 45, 287; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
+                    }
+                }
+            }
+
+            // =================================================================
+            // CARD 4: Typography & Themes (Font, Size, Cursor, Cursor Size, Icons)
             // =================================================================
             group {
                 size: card_w, 306

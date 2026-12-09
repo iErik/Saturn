@@ -82,7 +82,7 @@ part Glass {
     body {
         color: plate
         glass: glass_amt
-        frost: mix(frost_amt, max(frost_amt, 50%), max(grow, toolbar_k))
+        frost: frost_amt
         tint: tint_amt
         smoke: smoke_amt
         refraction: mix(min(refract, 72%), 22%, max(grow, toolbar_k))
