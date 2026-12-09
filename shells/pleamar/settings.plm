@@ -73,6 +73,12 @@ scene SaturnSettings {
     figure ic_code = file "settings/icons/code.svg"
     figure ic_scroll_text = file "settings/icons/scroll-text.svg"
     figure ic_ext_link = file "settings/icons/external-link.svg"
+    figure ic_mouse = file "settings/icons/mouse.svg"
+    figure ic_keyboard = file "settings/icons/keyboard.svg"
+    figure ic_wifi = file "icons/wifi.svg"
+    figure ic_bell = file "settings/icons/bell.svg"
+    figure ic_users = file "settings/icons/users.svg"
+    figure ic_bluetooth = file "icons/bluetooth.svg"
 
     // --- Navigation & search state ----------------------------------------
     fact page: home | appearance | wallpaper | display | apps | location | power | services | about = home
@@ -116,7 +122,7 @@ scene SaturnSettings {
     text comp_status_text = "Changes sync live to Pleamar Shell, GTK, and Compositor"
 
     // --- Tile Grid model --------------------------------------------------
-    model tiles max 8 {
+    model tiles max 14 {
         key: text
         icon_id: number
         title: text
@@ -126,7 +132,7 @@ scene SaturnSettings {
         cb: number
         upcoming: bool = false
     }
-    fact tile_count = 8
+    fact tile_count = 14
 
     // --- Appearance swatch models -----------------------------------------
     model accent_swatches max 9 {

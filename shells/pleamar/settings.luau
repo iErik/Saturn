@@ -288,6 +288,113 @@ local SECTIONS: { SectionDef } = {
 		},
 	},
 	{
+		id = 8,
+		page = "mouse",
+		title = "Mouse",
+		default_sub = "Pointer speed & scroll",
+		cr = 0.56, cg = 0.84, cb = 1.0,
+		upcoming = true,
+		phase_label = "Soon",
+		soon_desc = "",
+		keywords = {
+			{ term = "mouse", label = "Mouse & Pointer" },
+			{ term = "touchpad", label = "Touchpad" },
+			{ term = "pointer", label = "Pointer Speed" },
+			{ term = "scroll", label = "Natural Scroll" },
+			{ term = "sensitivity", label = "Sensitivity" },
+			{ term = "accel", label = "Acceleration" },
+		},
+	},
+	{
+		id = 9,
+		page = "keyboard",
+		title = "Keyboard",
+		default_sub = "Layouts, repeat & shortcuts",
+		cr = 0.78, cg = 0.70, cb = 1.0,
+		upcoming = true,
+		phase_label = "Soon",
+		soon_desc = "",
+		keywords = {
+			{ term = "keyboard", label = "Keyboard" },
+			{ term = "layout", label = "Keyboard Layout" },
+			{ term = "keymap", label = "Keymap" },
+			{ term = "repeat", label = "Key Repeat" },
+			{ term = "shortcut", label = "Shortcuts" },
+			{ term = "input", label = "Input Devices" },
+		},
+	},
+	{
+		id = 10,
+		page = "network",
+		title = "Network",
+		default_sub = "Wi-Fi, Ethernet & VPN",
+		cr = 0.38, cg = 0.82, cb = 0.96,
+		upcoming = true,
+		phase_label = "Soon",
+		soon_desc = "",
+		keywords = {
+			{ term = "network", label = "Network" },
+			{ term = "wifi", label = "Wi-Fi" },
+			{ term = "wi-fi", label = "Wi-Fi" },
+			{ term = "ethernet", label = "Ethernet" },
+			{ term = "vpn", label = "VPN" },
+			{ term = "internet", label = "Internet" },
+			{ term = "proxy", label = "Proxy" },
+			{ term = "dns", label = "DNS" },
+		},
+	},
+	{
+		id = 13,
+		page = "bluetooth",
+		title = "Bluetooth",
+		default_sub = "Paired devices & audio",
+		cr = 0.48, cg = 0.68, cb = 1.0,
+		upcoming = true,
+		phase_label = "Soon",
+		soon_desc = "",
+		keywords = {
+			{ term = "bluetooth", label = "Bluetooth" },
+			{ term = "wireless", label = "Wireless Devices" },
+			{ term = "pair", label = "Pairing" },
+			{ term = "headphones", label = "Audio Devices" },
+		},
+	},
+	{
+		id = 11,
+		page = "notifications",
+		title = "Notifications",
+		default_sub = "Alerts & Do Not Disturb",
+		cr = 1.0, cg = 0.68, cb = 0.48,
+		upcoming = true,
+		phase_label = "Soon",
+		soon_desc = "",
+		keywords = {
+			{ term = "notification", label = "Notifications" },
+			{ term = "alert", label = "Alerts" },
+			{ term = "dnd", label = "Do Not Disturb" },
+			{ term = "disturb", label = "Do Not Disturb" },
+			{ term = "banner", label = "Banners" },
+		},
+	},
+	{
+		id = 12,
+		page = "users",
+		title = "Users and Groups",
+		default_sub = "Accounts, roles & login",
+		cr = 0.96, cg = 0.56, cb = 0.74,
+		upcoming = true,
+		phase_label = "Soon",
+		soon_desc = "",
+		keywords = {
+			{ term = "user", label = "Users" },
+			{ term = "group", label = "Groups" },
+			{ term = "account", label = "Accounts" },
+			{ term = "password", label = "Password" },
+			{ term = "login", label = "Login" },
+			{ term = "admin", label = "Administrator" },
+		},
+	},
+	{
 		id = 6,
 		page = "about",
 		title = "About",
@@ -545,6 +652,9 @@ end
 local function open_section_by_id(id: number)
 	for _, sec in SECTIONS do
 		if sec.id == id then
+			if sec.upcoming then
+				return
+			end
 			fact.page = sec.page
 			text.header_title = sec.title
 			return

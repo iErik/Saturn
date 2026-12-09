@@ -3,29 +3,25 @@
 // icon medallion, title, and live status/search-match subtitle.
 
 part SettingsHome {
+    let home_top = header_h + 10
+    let home_h = max(h - home_top - 14, 120)
     let grid_pad_x = 28
-    let grid_top = header_h + 18
     let grid_avail_w = max(w - grid_pad_x * 2, 420)
     let cols = if(grid_avail_w >= 720, 4, if(grid_avail_w >= 520, 3, 2))
     let tile_gap = 14
     let tile_w = floor((grid_avail_w - tile_gap * (cols - 1)) / cols)
     let tile_h = 132
+    let grid_rows = if(tile_count > 0, floor((tile_count + cols - 1) / cols), 0)
+    let grid_content_h = if(grid_rows > 0, grid_rows * tile_h + max(grid_rows - 1, 0) * tile_gap, 0)
+
+    event seek_home(v)
+    on seek_home(v) { home_scroll.scroll: v }
 
     group {
         show: pg_home > 0.01
         opacity: pg_home
         pivot: w / 2, h / 2
         scale: 0.96 + 0.04 * pg_home
-
-        // Subtle section caption when not filtering, or match count when searching.
-        text home_eyebrow {
-            at: grid_pad_x + 2, grid_top + 6
-            anchor: left center
-            size: 11
-            weight: 600
-            family: "Geist"
-            color: ink_dim
-        }
 
         // Empty search state
         group {
@@ -38,7 +34,7 @@ part SettingsHome {
                 family: "Geist"
                 color: ink_dim
             }
-            text "Try searching for theme, font, gaps, display, gpu, or power" {
+            text "Try searching for theme, font, gaps, display, services, or power" {
                 at: w / 2, h / 2 + 18
                 anchor: center center
                 size: 12.5
@@ -47,116 +43,163 @@ part SettingsHome {
             }
         }
 
-        // Responsive liquid-glass tile grid
-        for t in tiles key t.key {
-            let col = t.index - floor(t.index / cols) * cols
-            let row_i = floor(t.index / cols)
-            let tx = grid_pad_x + col * (tile_w + tile_gap)
-            let ty = grid_top + 26 + row_i * (tile_h + tile_gap)
+        column home_scroll {
+            at: scrollbar_gutter, home_top
+            gap: 10
+            align: center
+            view: w - scrollbar_gutter * 2, home_h
+            step: scroll_step
 
+            // Subtle section caption when not filtering, or match count when searching.
             group {
-                prop th = 0 ~quick
-
-                // Tile surface
-                box {
-                    from: tx, ty
-                    size: tile_w, tile_h
-                    corner: tile_corner
-                    color: mix(card_bg, card_hover, th)
-                }
-                box {
-                    from: tx + 0.5, ty + 0.5
-                    size: tile_w - 1, tile_h - 1
-                    corner: tile_corner
-                    stroke: 1
-                    color: mix(card_border, accent, 0.55 * th)
-                }
-
-                // Tinted glass icon medallion (Mac OS X visual scannability in Liquid Glass)
-                let med_cx = tx + tile_w / 2
-                let med_cy = ty + 42
-                let med_col = rgb(t.cr, t.cg, t.cb)
-                box {
-                    at: med_cx, med_cy
-                    size: 48, 48
-                    corner: 14
-                    color: med_col
-                    opacity: 0.18 + 0.14 * th
-                }
-                box {
-                    at: med_cx, med_cy
-                    size: 48, 48
-                    corner: 14
-                    stroke: 1
-                    color: med_col
-                    opacity: 0.35 + 0.35 * th
-                }
-
-                // Section icon (picked by t.icon_id: 0=appear, 1=wall, 2=disp, 3=apps, 4=loc, 5=power, 6=about, 7=services)
-                figure ic_palette { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 0 }
-                figure ic_image { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 1 }
-                figure ic_monitor { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 2 }
-                figure ic_grid { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 3 }
-                figure ic_globe { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 4 }
-                figure ic_zap { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 5 }
-                figure ic_info { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 6 }
-                figure ic_server { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 7 }
-
-                // Subtle Phase badge on upcoming sections
-                group {
-                    show: t.upcoming
-                    box {
-                        at: tx + tile_w - 28, ty + 15
-                        size: 40, 16
-                        corner: 8
-                        color: veil
-                    }
-                    text "SOON" {
-                        at: tx + tile_w - 28, ty + 15
-                        anchor: center center
-                        size: 8.5
-                        weight: 600
-                        family: "Geist Mono"
-                        color: ink_dim
-                    }
-                }
-
-                // Tile title & live subtitle
-                text t.title {
-                    at: med_cx, ty + 86
-                    anchor: center center
-                    width: tile_w - 18
-                    lines: 1
-                    align: center
-                    size: 13.5
-                    weight: 600
-                    family: "Geist"
-                    color: ink
-                }
-                text t.subtitle {
-                    at: med_cx, ty + 106
-                    anchor: center center
-                    width: tile_w - 18
-                    lines: 1
-                    align: center
+                size: grid_avail_w, 20
+                text home_eyebrow {
+                    at: 2, 12
+                    anchor: left center
                     size: 11
+                    weight: 600
                     family: "Geist"
                     color: ink_dim
                 }
-
-                zone box tile_hit {
-                    from: tx, ty
-                    size: tile_w, tile_h
-                    corner: tile_corner
-                    cursor: pointer
-                    active: page == home and not modal_open
-                    label: t.title
-                    role: button
-                }
-                on enter tile_hit { th: 1 }
-                on leave tile_hit { th: 0 }
-                on press tile_hit { emit open_section(id: t.icon_id) }
             }
+
+            // Responsive liquid-glass tile grid
+            group {
+                show: tile_count > 0
+                size: grid_avail_w, grid_content_h
+
+                for t in tiles key t.key {
+                    let col = t.index - floor(t.index / cols) * cols
+                    let row_i = floor(t.index / cols)
+                    let tx = col * (tile_w + tile_gap)
+                    let ty = row_i * (tile_h + tile_gap)
+
+                    group {
+                        prop th = 0 ~quick
+                        opacity: if(t.upcoming, 86%, 100%)
+
+                        // Tile surface
+                        box {
+                            from: tx, ty
+                            size: tile_w, tile_h
+                            corner: tile_corner
+                            color: mix(card_bg, card_hover, th)
+                        }
+                        box {
+                            from: tx + 0.5, ty + 0.5
+                            size: tile_w - 1, tile_h - 1
+                            corner: tile_corner
+                            stroke: 1
+                            color: mix(card_border, accent, 0.55 * th)
+                        }
+
+                        // Tinted glass icon medallion (Mac OS X visual scannability in Liquid Glass)
+                        let med_cx = tx + tile_w / 2
+                        let med_cy = ty + 42
+                        let med_col = rgb(t.cr, t.cg, t.cb)
+                        box {
+                            at: med_cx, med_cy
+                            size: 48, 48
+                            corner: 14
+                            color: med_col
+                            opacity: 0.18 + 0.14 * th
+                        }
+                        box {
+                            at: med_cx, med_cy
+                            size: 48, 48
+                            corner: 14
+                            stroke: 1
+                            color: med_col
+                            opacity: 0.35 + 0.35 * th
+                        }
+
+                        // Section icon
+                        // 0=appear, 1=wall, 2=disp, 3=apps, 4=loc, 5=power, 6=about, 7=services,
+                        // 8=mouse, 9=keyboard, 10=network, 11=notifications, 12=users, 13=bluetooth
+                        figure ic_palette { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 0 }
+                        figure ic_image { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 1 }
+                        figure ic_monitor { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 2 }
+                        figure ic_grid { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 3 }
+                        figure ic_globe { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 4 }
+                        figure ic_zap { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 5 }
+                        figure ic_info { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 6 }
+                        figure ic_server { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 7 }
+                        figure ic_mouse { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 8 }
+                        figure ic_keyboard { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 9 }
+                        figure ic_wifi { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 10 }
+                        figure ic_bell { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 11 }
+                        figure ic_users { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 12 }
+                        figure ic_bluetooth { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 13 }
+
+                        // Subtle SOON badge on upcoming sections
+                        group {
+                            show: t.upcoming
+                            box {
+                                at: tx + tile_w - 28, ty + 15
+                                size: 40, 16
+                                corner: 8
+                                color: veil
+                            }
+                            text "SOON" {
+                                at: tx + tile_w - 28, ty + 15
+                                anchor: center center
+                                size: 8.5
+                                weight: 600
+                                family: "Geist Mono"
+                                color: ink
+                            }
+                        }
+
+                        // Tile title & live subtitle
+                        text t.title {
+                            at: med_cx, ty + 86
+                            anchor: center center
+                            width: tile_w - 18
+                            lines: 1
+                            align: center
+                            size: 13.5
+                            weight: 600
+                            family: "Geist"
+                            color: ink
+                        }
+                        text t.subtitle {
+                            at: med_cx, ty + 106
+                            anchor: center center
+                            width: tile_w - 18
+                            lines: 1
+                            align: center
+                            size: 11
+                            family: "Geist"
+                            color: ink_dim
+                        }
+
+                        zone box tile_hit {
+                            from: tx, ty
+                            size: tile_w, tile_h
+                            corner: tile_corner
+                            cursor: if(t.upcoming, default, pointer)
+                            active: page == home and not modal_open and not t.upcoming
+                            label: t.title
+                            role: button
+                        }
+                        on enter tile_hit { th: 1 }
+                        on leave tile_hit { th: 0 }
+                        on press tile_hit { emit open_section(id: t.icon_id) }
+                    }
+                }
+            }
+
+            space 10
         }
+
+        Scrollbar(
+            home_scroll.scroll,
+            home_scroll.content,
+            home_h,
+            w - scrollbar_inset,
+            home_top,
+            page == home and not modal_open,
+            seek_home
+        )
     }
 }
