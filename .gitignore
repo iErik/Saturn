@@ -1,0 +1,42 @@
+# Build outputs (saturnctl / Odin)
+saturnctl/build/
+*.o
+*.a
+*.so
+*.out
+
+# Python (settings backend, weather helper, pinboard scripts)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Quickshell / QML caches
+*.qmlc
+*.jsc
+
+# Pleamar & local runtime artifacts
+*.sock
+*.tmp
+*.log
+*.tsv
+pleamar-report*.json
+
+# Local environment & agent settings
+.env
+.env.local
+.direnv/
+.claude/settings.local.json
+
+# Editors & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
