@@ -173,14 +173,23 @@ local function publish_dock(by_name: { [string]: number }): { number }
 	end
 
 	local rows = {}
+	local has_settings_win = false
+	local settings_is_focused = false
 	for _, win in windows do
+		local app = win.app_id or ""
+		if app == "saturn.settings" then
+			has_settings_win = true
+			if win.is_focused == true then
+				settings_is_focused = true
+			end
+			continue
+		end
 		local scr = active_ws[win.workspace_id or ""]
 		if scr then
 			if not seen_order[win.id] then
 				seen_next += 1
 				seen_order[win.id] = seen_next
 			end
-			local app = win.app_id or ""
 			table.insert(rows, {
 				key = win.id,
 				id = win.id,
@@ -195,6 +204,8 @@ local function publish_dock(by_name: { [string]: number }): { number }
 			})
 		end
 	end
+	fact.settings_open_win = has_settings_win
+	fact.settings_focused = settings_is_focused
 	table.sort(rows, function(a, b)
 		if a.scr ~= b.scr then
 			return a.scr < b.scr
@@ -1629,6 +1640,389 @@ on("fact:tint_b", save_settings)
 on("fact:tint_intensity", save_settings)
 on("fact:corner_override", save_settings)
 on("fact:clock_24h", save_settings)
+
+---------------------------------------------------------------------------
+-- Calendar, Weather & Reminders (Clock popover)
+---------------------------------------------------------------------------
+
+local WEATHER_SCRIPT = "scripts/weather.py"
+local REMINDERS_FILE = "reminders.json"
+
+local MONTH_NAMES = {
+	"January", "February", "March", "April", "May", "June",
+	"July", "August", "September", "October", "November", "December",
+}
+local MONTH_SHORT = {
+	"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+	"JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+}
+local WEEKDAY_NAMES = {
+	"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+}
+
+local function is_leap(y: number): boolean
+	return (y % 4 == 0 and y % 100 ~= 0) or (y % 400 == 0)
+end
+
+local function days_in_month(y: number, m: number): number
+	local tbl = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+	if m == 2 and is_leap(y) then
+		return 29
+	end
+	return tbl[m] or 30
+end
+
+-- Sakamoto's algorithm: returns 0 = Sunday .. 6 = Saturday.
+local function weekday_of(y: number, m: number, d: number): number
+	local t = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 }
+	local yy = if m < 3 then y - 1 else y
+	return (yy + math.floor(yy / 4) - math.floor(yy / 100) + math.floor(yy / 400) + t[m] + d) % 7
+end
+
+local function iso_date(y: number, m: number, d: number): string
+	return string.format("%04d-%02d-%02d", y, m, d)
+end
+
+type Reminder = {
+	id: string,
+	time_lbl: string,
+	title: string,
+	done: boolean,
+}
+
+type CalCell = {
+	y: number,
+	m: number,
+	d: number,
+	iso: string,
+}
+
+local today_y, today_m, today_d = 2026, 1, 1
+do
+	local dt = os.date("*t")
+	if type(dt) == "table" and type(dt.year) == "number" then
+		today_y = dt.year
+		today_m = dt.month
+		today_d = dt.day
+	end
+end
+
+local cal_view_y, cal_view_m = today_y, today_m
+local cal_sel_y, cal_sel_m, cal_sel_d = today_y, today_m, today_d
+local cal_cells: { CalCell } = {}
+local reminders_by_date: { [string]: { Reminder } } = {}
+local rem_seq = 0
+
+do
+	local raw_rem = sys.ask("files.read", REMINDERS_FILE, "json")
+	if type(raw_rem) == "table" then
+		for k, list in raw_rem do
+			if type(k) == "string" and type(list) == "table" then
+				local cleaned: { Reminder } = {}
+				for _, item in list do
+					if type(item) == "table" and type(item.title) == "string" and item.title ~= "" then
+						rem_seq += 1
+						table.insert(cleaned, {
+							id = if type(item.id) == "string" and item.id ~= "" then item.id else ("r" .. tostring(rem_seq)),
+							time_lbl = if type(item.time_lbl) == "string" and item.time_lbl ~= "" then item.time_lbl else "all day",
+							title = item.title,
+							done = item.done == true,
+						})
+					end
+				end
+				if #cleaned > 0 then
+					reminders_by_date[k] = cleaned
+				end
+			end
+		end
+	end
+end
+
+local function save_reminders()
+	pcall(sys.call, "files.write", REMINDERS_FILE, reminders_by_date)
+end
+
+local function publish_reminders()
+	local iso = iso_date(cal_sel_y, cal_sel_m, cal_sel_d)
+	local wd = weekday_of(cal_sel_y, cal_sel_m, cal_sel_d)
+	text.cal_sel_title = (WEEKDAY_NAMES[wd + 1] or "") .. ", " .. (MONTH_NAMES[cal_sel_m] or "") .. " " .. tostring(cal_sel_d)
+
+	local list = reminders_by_date[iso] or {}
+	local rows = {}
+	for i, r in list do
+		if i > 24 then break end
+		table.insert(rows, {
+			key = r.id,
+			time_lbl = r.time_lbl,
+			title = r.title,
+			done = r.done,
+		})
+	end
+	model.cal_rems = rows
+	fact.cal_rem_n = #rows
+	if #rows == 0 then
+		text.cal_rem_sub = "No reminders"
+	elseif #rows == 1 then
+		text.cal_rem_sub = "1 reminder"
+	else
+		text.cal_rem_sub = tostring(#rows) .. " reminders"
+	end
+end
+
+local function publish_calendar()
+	text.cal_today_md = (MONTH_SHORT[today_m] or "") .. " " .. tostring(today_d)
+	text.cal_month_label = (MONTH_NAMES[cal_view_m] or "") .. " " .. tostring(cal_view_y)
+
+	local first_wd = weekday_of(cal_view_y, cal_view_m, 1) -- 0=Sun..6=Sat
+	local dim = days_in_month(cal_view_y, cal_view_m)
+	local prev_y = if cal_view_m == 1 then cal_view_y - 1 else cal_view_y
+	local prev_m = if cal_view_m == 1 then 12 else cal_view_m - 1
+	local prev_dim = days_in_month(prev_y, prev_m)
+	local next_y = if cal_view_m == 12 then cal_view_y + 1 else cal_view_y
+	local next_m = if cal_view_m == 12 then 1 else cal_view_m + 1
+
+	local rows = {}
+	cal_cells = {}
+	local today_iso = iso_date(today_y, today_m, today_d)
+	local sel_iso = iso_date(cal_sel_y, cal_sel_m, cal_sel_d)
+
+	for idx = 0, 41 do
+		local cy, cm, cd: number, number, number
+		local in_m = false
+		if idx < first_wd then
+			cy = prev_y
+			cm = prev_m
+			cd = prev_dim - first_wd + idx + 1
+		elseif idx < first_wd + dim then
+			cy = cal_view_y
+			cm = cal_view_m
+			cd = idx - first_wd + 1
+			in_m = true
+		else
+			cy = next_y
+			cm = next_m
+			cd = idx - (first_wd + dim) + 1
+		end
+		local iso = iso_date(cy, cm, cd)
+		local rems = reminders_by_date[iso]
+		table.insert(cal_cells, { y = cy, m = cm, d = cd, iso = iso })
+		table.insert(rows, {
+			key = "d" .. tostring(idx),
+			label = tostring(cd),
+			iso = iso,
+			in_month = in_m,
+			today = (iso == today_iso),
+			selected = (iso == sel_iso),
+			has_rem = (rems ~= nil and #rems > 0),
+		})
+	end
+	model.cal_days = rows
+	publish_reminders()
+end
+
+local function parse_reminder_text(raw: string): (string, string)
+	local s = string.match(raw or "", "^%s*(.-)%s*$") or ""
+	if s == "" then
+		return "all day", ""
+	end
+	-- Match leading 12h or 24h time like "3:30pm Call mom", "3:30 PM Call mom", "9am Standup", "14:00 Dentist"
+	local hh, mm, ap, rest = string.match(s, "^(%d%d?):(%d%d)%s*([aApP][mM])%s+(.+)$")
+	if hh and mm and ap and rest then
+		return hh .. ":" .. mm .. string.lower(ap), rest
+	end
+	local h2, ap2, rest2 = string.match(s, "^(%d%d?)%s*([aApP][mM])%s+(.+)$")
+	if h2 and ap2 and rest2 then
+		return h2 .. string.lower(ap2), rest2
+	end
+	local h24, m24, rest3 = string.match(s, "^(%d%d?):(%d%d)%s+(.+)$")
+	if h24 and m24 and rest3 then
+		return h24 .. ":" .. m24, rest3
+	end
+	return "all day", s
+end
+
+local function apply_weather_payload(res: any)
+	if type(res) ~= "table" or res.ok ~= true then
+		if text.wx_temp == "—" then
+			text.wx_cond = "Weather offline"
+		end
+		return
+	end
+	text.wx_temp = tostring(res.temp or "—")
+	text.wx_cond = tostring(res.condition or "")
+	fact.wx_icon = tonumber(res.icon) or 0
+	local days = {}
+	if type(res.days) == "table" then
+		for i, d in res.days do
+			if i > 7 then break end
+			if type(d) == "table" then
+				table.insert(days, {
+					key = "wx" .. tostring(i),
+					dow = tostring(d.dow or ""),
+					icon = tonumber(d.icon) or 0,
+					hi = tostring(d.hi or ""),
+					lo = tostring(d.lo or ""),
+				})
+			end
+		end
+	end
+	model.wx_days = days
+	fact.wx_days_n = #days
+end
+
+local function load_weather(force: boolean?)
+	local argv = { WEATHER_SCRIPT, "fetch" }
+	if force then
+		table.insert(argv, "--force")
+	end
+	run("python3", argv, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok then
+				apply_weather_payload(res)
+				return
+			end
+		end
+		if text.wx_temp == "—" then
+			text.wx_cond = "Weather offline"
+		end
+	end)
+end
+
+on("data:service:now", function(d)
+	if type(d) == "table" and type(d.year) == "number" and type(d.month) == "number" and type(d.day) == "number" then
+		if d.year ~= today_y or d.month ~= today_m or d.day ~= today_d then
+			local was_on_today = (cal_sel_y == today_y and cal_sel_m == today_m and cal_sel_d == today_d)
+			today_y, today_m, today_d = d.year, d.month, d.day
+			if was_on_today then
+				cal_view_y, cal_view_m = today_y, today_m
+				cal_sel_y, cal_sel_m, cal_sel_d = today_y, today_m, today_d
+			end
+			publish_calendar()
+		end
+	end
+end)
+
+on("cal_toggle", function(s)
+	local scr = arg(s, "s")
+	moving()
+	if fact.cc_open and fact.cc_page == "calendar" and fact.cc_screen == scr then
+		fact.cc_open = false
+		cc_closed()
+		return
+	end
+	picker_close()
+	fact.toolbar_open = false
+	fact.cc_page = "calendar"
+	fact.cc_screen = scr
+	fact.cc_open = true
+	publish_calendar()
+	load_weather(false)
+end)
+
+on("cal_prev_month", function()
+	if cal_view_m == 1 then
+		cal_view_y -= 1
+		cal_view_m = 12
+	else
+		cal_view_m -= 1
+	end
+	publish_calendar()
+end)
+
+on("cal_next_month", function()
+	if cal_view_m == 12 then
+		cal_view_y += 1
+		cal_view_m = 1
+	else
+		cal_view_m += 1
+	end
+	publish_calendar()
+end)
+
+on("cal_today", function()
+	cal_view_y, cal_view_m = today_y, today_m
+	cal_sel_y, cal_sel_m, cal_sel_d = today_y, today_m, today_d
+	publish_calendar()
+end)
+
+on("cal_pick_day", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local cell = cal_cells[i + 1]
+	if not cell then return end
+	cal_sel_y, cal_sel_m, cal_sel_d = cell.y, cell.m, cell.d
+	cal_view_y, cal_view_m = cell.y, cell.m
+	publish_calendar()
+end)
+
+on("cal_rem_add", function()
+	local time_lbl, title = parse_reminder_text(text.cal_rem_input or "")
+	if title == "" then return end
+	local iso = iso_date(cal_sel_y, cal_sel_m, cal_sel_d)
+	local list = reminders_by_date[iso]
+	if not list then
+		list = {}
+		reminders_by_date[iso] = list
+	end
+	rem_seq += 1
+	table.insert(list, {
+		id = "r" .. tostring(os.time()) .. "_" .. tostring(rem_seq),
+		time_lbl = time_lbl,
+		title = title,
+		done = false,
+	})
+	text.cal_rem_input = ""
+	save_reminders()
+	publish_calendar()
+end)
+
+on("cal_rem_toggle", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local iso = iso_date(cal_sel_y, cal_sel_m, cal_sel_d)
+	local list = reminders_by_date[iso]
+	if not list or not list[i + 1] then return end
+	list[i + 1].done = not list[i + 1].done
+	save_reminders()
+	publish_reminders()
+end)
+
+on("cal_rem_delete", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then return end
+	local iso = iso_date(cal_sel_y, cal_sel_m, cal_sel_d)
+	local list = reminders_by_date[iso]
+	if not list or not list[i + 1] then return end
+	table.remove(list, i + 1)
+	if #list == 0 then
+		reminders_by_date[iso] = nil
+	end
+	save_reminders()
+	publish_calendar()
+end)
+
+on("wx_toggle_unit", function()
+	run("python3", { WEATHER_SCRIPT, "toggle-unit" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok then
+				apply_weather_payload(res)
+			end
+		end
+	end)
+end)
+
+on("wx_refresh", function()
+	text.wx_cond = "Refreshing…"
+	load_weather(true)
+end)
+
+publish_calendar()
+load_weather(false)
+every(1800000, function()
+	load_weather(false)
+end)
 
 ---------------------------------------------------------------------------
 -- Start

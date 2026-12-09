@@ -42,7 +42,12 @@ library Skins {
 
     // Type: Geist for words, Geist Mono for numbers (the fonts travel with the
     // Shell, in fonts/).
-    // The clock: the hour and minutes, and the weekday and am/pm beside them.
+    // The clock: prominent hour, slightly smaller accent minutes, and compact
+    // stacked weekday + am/pm beside them.
+    let clock_hour_size = 25
+    let clock_min_size = 18
+    let clock_day_size = 8.5
+    let clock_ampm_size = 11
     let clock_size = 22
     let clock_small = 9.5
 }

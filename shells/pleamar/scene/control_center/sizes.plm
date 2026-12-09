@@ -61,5 +61,9 @@ part CcSizes {
     let clip_body_h = if(clip_n == 0, empty_h, clip_list_h)
     let clip_h = head_h + 14 + clip_body_h
 
-    let content_h = pick(cc_page, main_h, wifi_h, bt_h, sound_h, clip_h)
+    // --- The calendar & weather page -----------------------------------
+    // Weather strip (84) + gap (12) + middle row (254) + gap (12) + input (44).
+    let cal_h = 406
+
+    let content_h = pick(cc_page, main_h, wifi_h, bt_h, sound_h, clip_h, cal_h)
 }

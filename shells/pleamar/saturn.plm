@@ -20,18 +20,18 @@ scene Saturn {
     // part lets clicks through. While pinned, windows keep clear of the pill's
     // strip.
     surface {
-        size: 640, 400;
+        size: 1120, 560;
         anchor: bottom;
         screens: each;
         level: top;
         reserve: 62 while pinned
-        // Only while something is being typed: a Wi-Fi password, or a
-        // Bluetooth device's code.
-        keyboard: on_demand while cc_typing
+        // Only while something is being typed: a Wi-Fi password, Bluetooth
+        // pairing code, or a new Calendar reminder.
+        keyboard: on_demand while cc_typing or (cc_here and cc_page == calendar)
     }
 
     permissions {
-        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "pleamar", "wl-copy"
+        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "python3 scripts/weather.py", "pleamar", "wl-copy"
         services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
     }
 
@@ -50,7 +50,7 @@ scene Saturn {
     blur = file "shaders/frost.wgsl" {
         passes: wide 0.5, tall 1
         values: 36
-        reach: 360
+        reach: 520
     }
 
     // --- The Active Skin & live Appearance overrides (persisted by logic) -
@@ -71,7 +71,7 @@ scene Saturn {
     on next_skin { skin = if(skin == liquid, frosted, if(skin == frosted, classic, liquid)) }
 
     // --- Services ---------------------------------------------------------
-    service clock as now { hour: number; minute: number; weekday: number }
+    service clock as now { hour: number; minute: number; weekday: number; day: number; month: number; year: number }
     service audio { volume: number; muted: bool; input: number; input_muted: bool }
     service network { online: bool; kind: none | wired | wifi = none; name: text; strength: number; wifi: bool }
     model bt_devs max 8 { name: text; connected: bool; battery: number = -1 }
@@ -118,7 +118,7 @@ scene Saturn {
     // of its pages is shown (the logic goes back to `main` once it closes).
     fact cc_open = false
     fact cc_screen = -1
-    fact cc_page: main | wifi | bluetooth | sound | clipboard = main
+    fact cc_page: main | wifi | bluetooth | sound | clipboard | calendar = main
     let cc_here = cc_open and cc_screen == screen.index
     // The toolbar: a second level of the pill, above it, opened by the
     // toolbar button on one monitor (toolbar/toolbar.plm). It and the Control
@@ -168,6 +168,8 @@ scene Saturn {
     event clip_clear ->
     event pinboard_open ->
     event settings_open ->
+    fact settings_open_win = false
+    fact settings_focused = false
 
     // The glass bends what is behind it from screenshots of the surface,
     // with the scene in them: at most one every 50 ms, after every frame of
@@ -234,6 +236,31 @@ scene Saturn {
     fact audio_out_n = 0
     fact audio_in_n = 0
 
+    // --- Calendar, Weather & Reminders page -------------------------------
+    text wx_temp = "—"
+    text wx_cond = "Loading weather…"
+    fact wx_icon = 0
+    fact wx_days_n = 0
+    model wx_days max 7 { key: text; dow: text; icon: number; hi: text; lo: text }
+    text cal_today_md = ""
+    text cal_month_label = ""
+    text cal_sel_title = ""
+    text cal_rem_sub = "No reminders"
+    text cal_rem_input = ""
+    fact cal_rem_n = 0
+    model cal_days max 42 { key: text; label: text; iso: text; in_month: bool; today: bool; selected: bool; has_rem: bool }
+    model cal_rems max 24 { key: text; time_lbl: text; title: text; done: bool }
+    event cal_toggle(s) ->
+    event cal_prev_month ->
+    event cal_next_month ->
+    event cal_today ->
+    event cal_pick_day(i) ->
+    event cal_rem_add ->
+    event cal_rem_toggle(i) ->
+    event cal_rem_delete(i) ->
+    event wx_toggle_unit ->
+    event wx_refresh ->
+
     // --- Events the logic answers -----------------------------------------
     event activate(i) ->
     event set_volume(v) ->
@@ -261,41 +288,40 @@ scene Saturn {
     // from these numbers: Pleamar 0.8.11 does not hand a layout's measured
     // size to shapes in `screens: each` copies, so every piece of the pill has
     // a fixed width and this adds them up (keep it in step with scene/pill/).
-    let surf_h = 400
-    let cx = 320
+    let surf_w = 1120
+    let surf_h = 560
+    let screen_cx = surf_w / 2
     let cy = surf_h - 36
     let slot = 22
     // The clock: as wide as its texts measure (pill/clock.plm), the hour and
-    // the minutes 1 apart, then 5 and the wider of the weekday and am/pm. It
-    // changes a little with the time (9:11 is narrower than 9:58), so the
-    // pill glides to it.
+    // the minutes flush together, then 5 and the wider of the weekday and
+    // am/pm. It changes a little with the time (9:11 is narrower than 9:58),
+    // so the pill glides to it.
     measure clock_hour
     measure clock_min
     measure clock_day
     measure clock_ampm
-    let clock_text_w = clock_hour.width + 1 + clock_min.width + 5 + max(clock_day.width, if(clock_24h, 0, clock_ampm.width))
+    let clock_text_w = clock_hour.width + clock_min.width + 5 + max(clock_day.width, if(clock_24h, 0, clock_ampm.width))
     prop clock_w = 80 ~300ms
     follow clock_w = if(clock_hour.width > 0, ceil(clock_text_w), 80)
     let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
     let bat_w = if(battery.present, 72, 0)
-    // The pill's two sides. Left: the padding (10), pin and divider (45), the
-    // Workspaces and the space after them (14). Right: the battery, the gear
-    // button (34), the toolbar button (34), the settings button (34) right
-    // against the clock, the clock and the padding after it (14).
-    let side_l = 69 + ws_w
-    let side_r = 116 + bat_w + clock_w
-    // The dock sits between the two sides with the same space on each side
-    // of it as you see it: from the last Workspace dot (8 inside its slot,
-    // then the 14 after the Workspaces) to the first icon (6 inside its
-    // slot), and from the last icon to the tools icon (8 inside its button),
-    // 34 each. So it is not at the pill's exact centre when the sides differ,
-    // but it looks centred between them. `dock_wf` glides to the icons' width
-    // (pill/pill.plm), and the padding comes and goes with the first icon.
+    // The pill's two sides. Left: padding (10), pin (30), Settings gear (34),
+    // divider (15), Workspaces (ws_w) and space after them (14). Right: battery,
+    // toolbar button (34), Control Center button (34), clock and padding (14).
+    let side_l = 103 + ws_w
+    let side_r = 82 + bat_w + clock_w
+    // Equal, compact visual gaps (~28 px) on both sides of the dock whenever
+    // windows are open, while `cx` shifts each monitor copy's pill slightly so
+    // its dock stays dead-centre on the screen (`screen_cx`). Computed as a
+    // pure per-screen `let` so `glass.plm` and `pill.plm` always share the
+    // exact same center on every monitor.
     let dock_slot = 34
     prop dock_wf = 0 ~280ms
     let dock_k = clamp(dock_wf / dock_slot, 0, 1)
-    let pad_l = 6 * dock_k
-    let pad_r = 20 * dock_k
+    let pad_l = 0
+    let pad_r = 13 * dock_k
+    let cx = screen_cx + ((side_r + pad_r) - (side_l + pad_l)) / 2 * dock_k
     let pill_w = side_l + pad_l + dock_wf + pad_r + side_r
     // The Control Center: at least 300 wide. The pill stretches while it is
     // open to stay wider (glass.plm), so the two meet in two curves.
@@ -306,4 +332,58 @@ scene Saturn {
     include "scene/control_center/sizes.plm"
     include "scene/control_center/components.plm"
     include "scene/autohide.plm"
+
+    // Full-screen transparent click-outside backdrop opened ONLY while the
+    // Control Center or Toolbar is open (and NOT while the Color Picker is
+    // open). Cuts out the exact bottom-center `surf_w x surf_h` main surface
+    // rectangle on the active monitor so clicks on the Pill/Toolbar/Control
+    // Center pass straight through, while any click outside closes the panel.
+    surface dismiss {
+        size: full, full
+        anchor: top_left
+        screens: each
+        level: top
+        reserve: -1
+        open: (cc_open or toolbar_open) and not picker_open
+        let dm_w = dismiss.width
+        let dm_h = dismiss.height
+        let dm_hole_w = min(surf_w, dm_w)
+        let dm_hole_h = min(surf_h, dm_h)
+        let dm_side_w = max((dm_w - dm_hole_w) / 2, 0)
+        let dm_top_h = max(dm_h - dm_hole_h, 0)
+        let dm_on_this = cc_here or toolbar_here
+
+        zone box dm_other {
+            from: 0, 0
+            size: dm_w, dm_h
+            active: not dm_on_this
+            label: "Close panel"
+            agent: hidden
+        }
+        zone box dm_top {
+            from: 0, 0
+            size: dm_w, dm_top_h
+            active: dm_on_this and dm_top_h > 0
+            label: "Close panel"
+            agent: hidden
+        }
+        zone box dm_left {
+            from: 0, dm_top_h
+            size: dm_side_w, dm_hole_h
+            active: dm_on_this and dm_side_w > 0
+            label: "Close panel"
+            agent: hidden
+        }
+        zone box dm_right {
+            from: dm_w - dm_side_w, dm_top_h
+            size: dm_side_w, dm_hole_h
+            active: dm_on_this and dm_side_w > 0
+            label: "Close panel"
+            agent: hidden
+        }
+        on press dm_other { cc_moving = true; cc_open = false; toolbar_open = false }
+        on press dm_top { cc_moving = true; cc_open = false; toolbar_open = false }
+        on press dm_left { cc_moving = true; cc_open = false; toolbar_open = false }
+        on press dm_right { cc_moving = true; cc_open = false; toolbar_open = false }
+    }
 }

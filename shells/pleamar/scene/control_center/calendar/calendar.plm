@@ -1,0 +1,492 @@
+// Calendar, Weather & Reminders page: opened by clicking the Clock on the
+// Control Bar. Grows upwards out of the pill as one piece of Liquid Glass
+// (glass.plm, panel_w_cur = 596, cal_h = 406).
+
+part CalendarPanel {
+    let cal_w = 560
+    let wx_sun_col = #f5d58c
+
+    // =========================================================================
+    // ROW 1: Current Weather + 7-Day Forecast Strip (560 x 84)
+    // =========================================================================
+    group {
+        size: cal_w, 84
+        box { from: 0, 0; size: cal_w, 84; corner: 18; color: veil }
+        box { from: 0.5, 0.5; size: cal_w - 1, 83; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
+
+        // Left: current weather icon + temperature + condition (click toggles °C/°F)
+        prop wx_unit_h = 0 ~quick
+        box { from: 6, 6; size: 176, 72; corner: 13; color: veil; opacity: wx_unit_h }
+
+        figure sun { at: 36, 42; size: 30, 30; color: wx_sun_col; show: wx_icon == 0 }
+        figure wx_moon { at: 36, 42; size: 28, 28; color: accent; show: wx_icon == 1 }
+        figure wx_cloud_sun { at: 36, 42; size: 30, 30; color: wx_sun_col; show: wx_icon == 2 }
+        figure wx_cloud { at: 36, 42; size: 30, 30; color: ink; show: wx_icon == 3 }
+        figure wx_rain { at: 36, 42; size: 30, 30; color: accent; show: wx_icon == 4 }
+        figure wx_snow { at: 36, 42; size: 30, 30; color: ink; show: wx_icon == 5 }
+        figure wx_storm { at: 36, 42; size: 30, 30; color: warn; show: wx_icon == 6 }
+        figure wx_fog { at: 36, 42; size: 30, 30; color: ink_dim; show: wx_icon == 7 }
+
+        text wx_temp {
+            at: 64, 30
+            anchor: left center
+            width: 112
+            lines: 1
+            size: 21
+            weight: 600
+            family: "Geist"
+            color: ink
+        }
+        text wx_cond {
+            at: 64, 53
+            anchor: left center
+            width: 114
+            lines: 1
+            size: 11.5
+            family: "Geist"
+            color: ink_dim
+        }
+        zone box wx_unit_hit {
+            from: 6, 6; size: 176, 72; corner: 13; cursor: pointer
+            active: cc_here and cc_page == calendar
+            label: "Toggle Celsius / Fahrenheit"
+            role: button
+        }
+        on enter wx_unit_hit { wx_unit_h: 1 }
+        on leave wx_unit_hit { wx_unit_h: 0 }
+        on press wx_unit_hit { emit wx_toggle_unit }
+
+        // Vertical hairline divider
+        box { from: 188, 15; size: 1, 54; color: ink_faint }
+
+        // Right: 7-day forecast columns (click to refresh)
+        prop wx_ref_h = 0 ~quick
+        box { from: 194, 6; size: 360, 72; corner: 13; color: veil; opacity: 50% * wx_ref_h }
+
+        for d in wx_days key d.key {
+            let fx = 199 + d.index * 50
+            group {
+                text d.dow {
+                    at: fx + 25, 18
+                    anchor: center center
+                    size: 10.5
+                    weight: 500
+                    family: "Geist"
+                    color: ink_dim
+                }
+                figure sun { at: fx + 25, 42; size: 19, 19; color: wx_sun_col; show: d.icon == 0 }
+                figure wx_moon { at: fx + 25, 42; size: 18, 18; color: accent; show: d.icon == 1 }
+                figure wx_cloud_sun { at: fx + 25, 42; size: 19, 19; color: wx_sun_col; show: d.icon == 2 }
+                figure wx_cloud { at: fx + 25, 42; size: 19, 19; color: ink; show: d.icon == 3 }
+                figure wx_rain { at: fx + 25, 42; size: 19, 19; color: accent; show: d.icon == 4 }
+                figure wx_snow { at: fx + 25, 42; size: 19, 19; color: ink; show: d.icon == 5 }
+                figure wx_storm { at: fx + 25, 42; size: 19, 19; color: warn; show: d.icon == 6 }
+                figure wx_fog { at: fx + 25, 42; size: 19, 19; color: ink_dim; show: d.icon == 7 }
+
+                text d.hi {
+                    at: fx + 23, 66
+                    anchor: right center
+                    size: 11
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text d.lo {
+                    at: fx + 27, 66
+                    anchor: left center
+                    size: 10.5
+                    family: "Geist"
+                    color: ink_dim
+                }
+            }
+        }
+
+        text "Click to retry weather" {
+            at: 374, 42
+            anchor: center center
+            size: 12
+            family: "Geist"
+            color: ink_dim
+            show: wx_days_n == 0
+        }
+
+        zone box wx_ref_hit {
+            from: 194, 6; size: 360, 72; corner: 13; cursor: pointer
+            active: cc_here and cc_page == calendar
+            label: "Refresh weather forecast"
+            role: button
+        }
+        on enter wx_ref_hit { wx_ref_h: 1 }
+        on leave wx_ref_hit { wx_ref_h: 0 }
+        on press wx_ref_hit { emit wx_refresh }
+    }
+
+    // =========================================================================
+    // ROW 2: Left (Big Clock + Reminders) & Right (Month Calendar) (560 x 254)
+    // =========================================================================
+    row {
+        gap: 12
+
+        // --- Left Column (232 x 254) -----------------------------------------
+        column {
+            gap: 12
+
+            // Clock & Date Card (232 x 94)
+            group {
+                size: 232, 94
+                box { from: 0, 0; size: 232, 94; corner: 18; color: veil }
+                box { from: 0.5, 0.5; size: 231, 93; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
+
+                let cal_h12 = if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))
+                row {
+                    at: 18, 36
+                    anchor: left middle
+                    align: center
+                    gap: 10
+                    text if(clock_24h, "{floor(now.hour / 10)}{mod(now.hour, 10)}:{floor(now.minute / 10)}{mod(now.minute, 10)}", "{cal_h12}:{floor(now.minute / 10)}{mod(now.minute, 10)}") {
+                        size: 38
+                        weight: 600
+                        family: "Geist"
+                        color: ink
+                        tight: true
+                    }
+                    group {
+                        size: 34, 21
+                        show: not clock_24h
+                        box { from: 0, 0; size: 34, 21; corner: 10.5; color: veil }
+                        text pick(if(now.hour >= 12, 1, 0), "AM", "PM") {
+                            at: 17, 10.5
+                            anchor: center center
+                            size: 10
+                            weight: 600
+                            family: "Geist"
+                            color: ink
+                        }
+                    }
+                }
+
+                // Bottom-right date stamp: TUESDAY | SEP 29
+                row {
+                    at: 214, 76
+                    anchor: right middle
+                    align: center
+                    gap: 7
+                    text pick(now.weekday, "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY") {
+                        size: 10
+                        weight: 600
+                        family: "Geist"
+                        color: ink_dim
+                        tight: true
+                    }
+                    box { size: 1, 11; color: ink_faint }
+                    text cal_today_md {
+                        size: 10.5
+                        weight: 600
+                        family: "Geist"
+                        color: ink
+                        tight: true
+                    }
+                }
+            }
+
+            // Reminders Card for Selected Date (232 x 148)
+            group {
+                size: 232, 148
+                box { from: 0, 0; size: 232, 148; corner: 18; color: veil }
+                box { from: 0.5, 0.5; size: 231, 147; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
+
+                text cal_sel_title {
+                    at: 16, 20
+                    anchor: left center
+                    width: 200
+                    lines: 1
+                    size: 12.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text cal_rem_sub {
+                    at: 16, 37
+                    anchor: left center
+                    width: 200
+                    lines: 1
+                    size: 11
+                    family: "Geist"
+                    color: ink_dim
+                }
+
+                text "Nothing scheduled" {
+                    at: 116, 94
+                    anchor: center center
+                    size: 11.5
+                    family: "Geist"
+                    color: ink_faint
+                    show: cal_rem_n == 0
+                }
+
+                group {
+                    show: cal_rem_n > 0
+                    column cal_rem_list {
+                        at: 12, 50
+                        gap: 6
+                        view: 208, 86
+                        step: 60
+                        for r in cal_rems key r.key {
+                            group {
+                                size: 204, 30
+                                prop rm_h = 0 ~quick
+                                prop rm_del_h = 0 ~quick
+                                box { from: 0, 0; size: 204, 30; corner: 10; color: veil; opacity: 80% + 20% * rm_h }
+
+                                // Completion toggle circle
+                                ellipse {
+                                    at: 14, 15; radius: 6.5
+                                    color: accent
+                                    show: r.done
+                                }
+                                ellipse {
+                                    at: 14, 15; radius: 6.5
+                                    stroke: 1.4
+                                    color: ink_dim
+                                    show: not r.done
+                                }
+                                figure ic_check {
+                                    at: 14, 15; size: 9, 9
+                                    color: if(light_mode, #ffffff, #141820)
+                                    show: r.done
+                                }
+
+                                text r.time_lbl {
+                                    at: 26, 15
+                                    anchor: left center
+                                    width: 38
+                                    lines: 1
+                                    size: 9.5
+                                    weight: 500
+                                    family: "Geist"
+                                    color: ink_dim
+                                }
+                                text r.title {
+                                    at: 67, 15
+                                    anchor: left center
+                                    width: 112
+                                    lines: 1
+                                    size: 11.5
+                                    family: "Geist"
+                                    color: if(r.done, ink_dim, ink)
+                                }
+
+                                // Toggle done hit zone (left + text)
+                                zone box rm_tog_hit {
+                                    from: 0, 0; size: 178, 30; corner: 10; cursor: pointer
+                                    active: cc_here and cc_page == calendar
+                                    label: r.title
+                                    role: toggle
+                                    checked: r.done
+                                }
+                                on enter rm_tog_hit { rm_h: 1 }
+                                on leave rm_tog_hit { rm_h: 0 }
+                                on press rm_tog_hit { emit cal_rem_toggle(i: r.index) }
+
+                                // Delete X button
+                                line { from: 187.5, 11.5; to: 194.5, 18.5; width: 1.4; color: mix(ink_dim, warn, rm_del_h) }
+                                line { from: 194.5, 11.5; to: 187.5, 18.5; width: 1.4; color: mix(ink_dim, warn, rm_del_h) }
+                                zone box rm_del_hit {
+                                    at: 191, 15; size: 22, 24; corner: 8; cursor: pointer
+                                    active: cc_here and cc_page == calendar
+                                    label: "Delete reminder"
+                                    role: button
+                                }
+                                on enter rm_del_hit { rm_del_h: 1 }
+                                on leave rm_del_hit { rm_del_h: 0 }
+                                on press rm_del_hit { emit cal_rem_delete(i: r.index) }
+                            }
+                        }
+                    }
+
+                    // Slim scrollbar for reminders list
+                    box {
+                        from: 223, 50 + 86 * cal_rem_list.scroll / max(cal_rem_list.content, 1)
+                        size: 3, 86 * 86 / max(cal_rem_list.content, 86)
+                        corner: 1.5
+                        color: ink
+                        opacity: if(cal_rem_list.content > 87, 28%, 0%)
+                    }
+                }
+            }
+        }
+
+        // --- Right Column: Interactive Month Calendar (316 x 254) ------------
+        group {
+            size: 316, 254
+            box { from: 0, 0; size: 316, 254; corner: 18; color: veil }
+            box { from: 0.5, 0.5; size: 315, 253; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
+
+            // Month & Year title
+            text cal_month_label {
+                at: 18, 24
+                anchor: left center
+                width: 170
+                lines: 1
+                size: 14
+                weight: 600
+                family: "Geist"
+                color: ink
+            }
+
+            // Month navigation: <  Today  >
+            prop cal_prev_h = 0 ~quick
+            box { at: 204, 24; size: 24, 24; corner: 12; color: veil; opacity: cal_prev_h }
+            figure back { at: 204, 24; size: 13, 13; color: mix(ink_dim, ink, cal_prev_h) }
+            zone box cal_prev_hit {
+                at: 204, 24; size: 26, 26; corner: 13; cursor: pointer
+                active: cc_here and cc_page == calendar; label: "Previous month"; role: button
+            }
+            on enter cal_prev_hit { cal_prev_h: 1 }
+            on leave cal_prev_hit { cal_prev_h: 0 }
+            on press cal_prev_hit { emit cal_prev_month }
+
+            prop cal_tod_h = 0 ~quick
+            box { at: 244, 24; size: 48, 22; corner: 11; color: veil; opacity: 75% + 25% * cal_tod_h }
+            text "Today" { at: 244, 24; anchor: center center; size: 11; weight: 500; family: "Geist"; color: ink }
+            zone box cal_tod_hit {
+                at: 244, 24; size: 50, 24; corner: 12; cursor: pointer
+                active: cc_here and cc_page == calendar; label: "Jump to today"; role: button
+            }
+            on enter cal_tod_hit { cal_tod_h: 1 }
+            on leave cal_tod_hit { cal_tod_h: 0 }
+            on press cal_tod_hit { emit cal_today }
+
+            prop cal_next_h = 0 ~quick
+            box { at: 284, 24; size: 24, 24; corner: 12; color: veil; opacity: cal_next_h }
+            figure more { at: 284, 24; size: 13, 13; color: mix(ink_dim, ink, cal_next_h) }
+            zone box cal_next_hit {
+                at: 284, 24; size: 26, 26; corner: 13; cursor: pointer
+                active: cc_here and cc_page == calendar; label: "Next month"; role: button
+            }
+            on enter cal_next_hit { cal_next_h: 1 }
+            on leave cal_next_hit { cal_next_h: 0 }
+            on press cal_next_hit { emit cal_next_month }
+
+            // Weekday headers: S M T W T F S
+            repeat wi in 0..7 {
+                text pick(wi, "S", "M", "T", "W", "T", "F", "S") {
+                    at: 18 + wi * 40 + 20, 50
+                    anchor: center center
+                    size: 10
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+            }
+
+            // 6x7 day grid (42 cells)
+            for d in cal_days key d.key {
+                let col = d.index - floor(d.index / 7) * 7
+                let row_i = floor(d.index / 7)
+                let dx = 18 + col * 40 + 20
+                let dy = 76 + row_i * 30
+                group {
+                    prop dh = 0 ~quick
+
+                    // Selected halo + solid accent disc
+                    ellipse {
+                        at: dx, dy; radius: 16.5
+                        color: accent; opacity: 22%
+                        show: d.selected
+                    }
+                    ellipse {
+                        at: dx, dy; radius: 14
+                        color: accent
+                        show: d.selected
+                    }
+                    // Today outline ring when not selected
+                    ellipse {
+                        at: dx, dy; radius: 13.5
+                        stroke: 1.4; color: accent
+                        show: d.today and not d.selected
+                    }
+                    // Hover plate
+                    ellipse {
+                        at: dx, dy; radius: 13.5
+                        color: veil
+                        opacity: if(d.selected, 0, dh)
+                    }
+
+                    text d.label {
+                        at: dx, dy - if(d.has_rem, 1.5, 0)
+                        anchor: center center
+                        size: 12
+                        weight: if(d.selected or d.today, 600, 500)
+                        family: "Geist"
+                        color: if(d.selected, if(light_mode, #ffffff, #141820), if(d.in_month, ink, ink_faint))
+                    }
+
+                    // Reminder dot underneath day number
+                    ellipse {
+                        at: dx, dy + 8.5; radius: 2
+                        color: if(d.selected, if(light_mode, #ffffff, #141820), accent)
+                        show: d.has_rem
+                    }
+
+                    zone box cal_day_hit {
+                        at: dx, dy; size: 36, 28; corner: 14; cursor: pointer
+                        active: cc_here and cc_page == calendar
+                        label: d.iso
+                        role: button
+                    }
+                    on enter cal_day_hit { dh: 1 }
+                    on leave cal_day_hit { dh: 0 }
+                    on press cal_day_hit { emit cal_pick_day(i: d.index) }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // ROW 3: Quick Add Reminder Bar (560 x 44)
+    // =========================================================================
+    group {
+        size: cal_w, 44
+        box { from: 0, 0; size: cal_w, 44; corner: 18; color: veil }
+        box { from: 0.5, 0.5; size: cal_w - 1, 43; corner: 18; stroke: 1; color: rim_line; opacity: 50% }
+
+        ellipse { at: 20, 22; radius: 4; color: accent }
+
+        input cal_rem_input {
+            at: 34, 13
+            width: 440
+            placeholder: "New reminder: 3:30pm Call mom"
+            size: 12.5
+            family: "Geist"
+            color: ink
+            show: cc_here and cc_page == calendar
+            label: "New reminder"
+        }
+        on submit cal_rem_input { emit cal_rem_add }
+
+        prop cal_add_h = 0 ~quick
+        box {
+            from: 486, 7; size: 64, 30; corner: 15
+            color: accent
+            opacity: 86% + 14% * cal_add_h
+        }
+        text "Add" {
+            at: 518, 22
+            anchor: center center
+            size: 12
+            weight: 600
+            family: "Geist"
+            color: if(light_mode, #ffffff, #141820)
+        }
+        zone box cal_add_hit {
+            from: 486, 7; size: 64, 30; corner: 15; cursor: pointer
+            active: cc_here and cc_page == calendar
+            label: "Add reminder"
+            role: button
+        }
+        on enter cal_add_hit { cal_add_h: 1 }
+        on leave cal_add_hit { cal_add_h: 0 }
+        on press cal_add_hit { emit cal_rem_add }
+    }
+}

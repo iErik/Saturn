@@ -9,7 +9,7 @@ part ToolbarButton {
         prop toolbar_lit = 0 ~quick
         follow toolbar_lit = if(toolbar_here, 1, 0)
         box { at: 17, pill_h / 2; size: 32, 32; corner: 16; color: veil; opacity: max(toolbar_hover, toolbar_lit) }
-        figure tools { at: 17, pill_h / 2; size: icon, icon; color: ink }
+        figure tools { at: 17, pill_h / 2; size: icon, icon; color: mix(ink, accent, toolbar_lit) }
         zone box toolbar_hit { at: 17, pill_h / 2; size: 34, 34; corner: 17; cursor: pointer; label: "Toolbar"; role: toggle; checked: toolbar_lit > 0.5 }
         on enter toolbar_hit { toolbar_hover: 1 }
         on leave toolbar_hit { toolbar_hover: 0 }

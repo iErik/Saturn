@@ -13,24 +13,43 @@ part Autohide {
 
     // The bottom edge. `charge` fills while the pointer stays on it; the rule
     // below reveals the pill when it is full (keep the two times equal).
-    zone box edge { from: 0, surf_h - 6; size: 640, 6; active: not pinned }
+    zone box edge { from: 0, surf_h - 6; size: surf_w, 6; active: not pinned }
     prop charge = 0 ~450ms
     follow charge = if(edge.hover > 0.5, 1, 0)
     on hover edge for 450ms while not pinned { revealed = screen.index }
-    on away edge, pill, toolbar, picker_area, cc_area, cc_main, cc_wifi, cc_bt, cc_clip for 800ms while revealed == screen.index { revealed = -1 }
+    on away edge, pill, toolbar, picker_area, cc_area, cc_main, cc_wifi, cc_bt, cc_clip, cc_cal for 800ms while revealed == screen.index { revealed = -1 }
 
     // The line: a faint track, and the part already charged drawn over it,
     // growing from the middle and rising a little, like something being pushed.
     group {
         opacity: slide
-        box { at: cx, surf_h - 4; size: 36 + 44 * charge, 4; corner: 2; color: ink_faint }
-        box { at: cx, surf_h - 4 - 2 * charge; size: (36 + 44 * charge) * charge, 4; corner: 2; color: ink; opacity: charge }
+        box { at: screen_cx, surf_h - 4; size: 36 + 44 * charge, 4; corner: 2; color: ink_faint }
+        box { at: screen_cx, surf_h - 4 - 2 * charge; size: (36 + 44 * charge) * charge, 4; corner: 2; color: ink; opacity: charge }
     }
 
     group {
         move: 0, 90 * slide
         show: slide < 0.99
+        // Catch clicks on the empty area of the surface around the glass while
+        // Control Center or Toolbar is open (disabled while Color Picker is open).
+        zone box outside_close {
+            from: 0, 0
+            size: surf_w, surf_h
+            active: (cc_here or toolbar_here) and not picker_open
+            label: "Close panel"
+            agent: hidden
+        }
+        on press outside_close { cc_moving = true; cc_open = false; toolbar_open = false }
         include "glass.plm"
+        // Absorb clicks on the pill's own glass body so clicking an empty gap
+        // on the pill doesn't fall through to `outside_close`.
+        zone box pill_body_hit {
+            from: g_l, cy - pill_h / 2
+            size: g_r - g_l, pill_h
+            corner: pill_r
+            active: (cc_here or toolbar_here) and not picker_open
+            agent: hidden
+        }
         include "pill/pill.plm"
         include "toolbar/toolbar.plm"
         include "toolbar/picker.plm"

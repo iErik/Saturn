@@ -7,13 +7,19 @@ part SettingsButton {
         size: 34, pill_h
         prop cc_hover = 0 ~quick
         prop cc_lit = 0 ~quick
-        follow cc_lit = if(cc_here and cc_page != clipboard, 1, 0)
+        follow cc_lit = if(cc_here and cc_page != clipboard and cc_page != calendar, 1, 0)
         box { at: 17, pill_h / 2; size: 32, 32; corner: 16; color: veil; opacity: max(cc_hover, cc_lit) }
-        figure settings { at: 17, pill_h / 2; size: icon, icon; color: ink; rotate: 180deg * cc_lit }
+        figure settings { at: 17, pill_h / 2; size: icon, icon; color: mix(ink, accent, cc_lit); rotate: 180deg * cc_lit }
         zone box cc_hit { at: 17, pill_h / 2; size: 34, 34; corner: 17; cursor: pointer; label: "Control Center"; role: toggle; checked: cc_lit > 0.5 }
         on enter cc_hit { cc_hover: 1 }
         on leave cc_hit { cc_hover: 0 }
-        on press cc_hit { cc_moving = true; cc_open = if(cc_here, false, true); cc_screen = screen.index; toolbar_open = false }
+        on press cc_hit {
+            cc_moving = true
+            cc_open = if(cc_here and cc_page != clipboard and cc_page != calendar, false, true)
+            cc_page = main
+            cc_screen = screen.index
+            toolbar_open = false
+        }
         on scroll cc_hit while key.ctrl == 0 { emit volume_wheel(wheel) }
         on scroll cc_hit while key.ctrl > 0 { emit light_wheel(screen.index, wheel) }
     }

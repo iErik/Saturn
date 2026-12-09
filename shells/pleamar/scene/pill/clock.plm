@@ -1,52 +1,89 @@
-// The clock, 12-hour: the hour large and bright, the colon and the minutes
-// large in the accent colour, and beside them, small and stacked, the
-// weekday over am or pm. In the pill's right corner, as wide as its texts
-// measure (`clock_w`, saturn.plm), so the settings button stays the same
-// distance from it.
+// The clock: prominent bold hour in ink, slightly smaller colon + minutes in
+// the accent colour aligned along the bottom baseline, and beside them a
+// compact stacked weekday (uppercase) over lowercase am/pm (hidden in 24h mode).
+// As wide as its texts measure (`clock_w`, saturn.plm), so the buttons stay at
+// a constant distance from it.
 
 part Clock {
     group {
         size: clock_w, pill_h
+        prop clock_hover = 0 ~quick
+        prop clock_lit = 0 ~quick
+        follow clock_lit = if(cc_here and cc_page == calendar, 1, 0)
+
+        box {
+            at: clock_w / 2, pill_h / 2
+            size: clock_w + 12, 34
+            corner: 17
+            color: veil
+            opacity: max(clock_hover, clock_lit)
+        }
         row {
             at: clock_w, pill_h / 2
             anchor: right middle
+            align: center
             gap: 5
             row {
-                gap: 1
+                align: end
+                gap: 0
                 let h12 = if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))
                 text if(clock_24h, "{floor(now.hour / 10)}{mod(now.hour, 10)}", "{h12}") {
                     measure: clock_hour
-                    size: clock_size
+                    size: clock_hour_size
                     weight: 600
                     family: "Geist"
                     color: ink
+                    tight: true
                 }
-                text ":{floor(now.minute / 10)}{mod(now.minute, 10)}" {
-                    measure: clock_min
-                    size: clock_size
-                    weight: 600
-                    family: "Geist"
-                    color: accent
+                group {
+                    size: clock_min.width, clock_min.height
+                    move: 0, -1
+                    text ":{floor(now.minute / 10)}{mod(now.minute, 10)}" {
+                        at: 0, 0
+                        measure: clock_min
+                        size: clock_min_size
+                        weight: 600
+                        family: "Geist"
+                        color: accent
+                        tight: true
+                    }
                 }
             }
             column {
-                gap: 0
+                align: start
+                gap: -1
                 text pick(now.weekday, "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT") {
                     measure: clock_day
-                    size: clock_small
+                    size: clock_day_size
                     weight: 600
                     family: "Geist"
                     color: ink
+                    opacity: 82%
+                    tight: true
                 }
                 text pick(if(now.hour >= 12, 1, 0), "am", "pm") {
                     measure: clock_ampm
-                    size: clock_small
+                    size: clock_ampm_size
                     weight: 600
                     family: "Geist"
                     color: ink
+                    opacity: 82%
+                    tight: true
                     show: not clock_24h
                 }
             }
         }
+        zone box clock_hit {
+            at: clock_w / 2, pill_h / 2
+            size: clock_w + 12, 36
+            corner: 18
+            cursor: pointer
+            label: "Calendar and weather"
+            role: toggle
+            checked: clock_lit > 0.5
+        }
+        on enter clock_hit { clock_hover: 1 }
+        on leave clock_hit { clock_hover: 0 }
+        on press clock_hit { cc_moving = true; emit cal_toggle(screen.index) }
     }
 }

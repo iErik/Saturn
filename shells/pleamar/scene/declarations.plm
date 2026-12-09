@@ -36,6 +36,15 @@ part Declarations {
     figure bat_mid = file "../icons/battery-medium.svg"
     figure bat_full = file "../icons/battery-full.svg"
     figure bat_chg = file "../icons/battery-charging.svg"
+    // Weather & Calendar icons (control_center/calendar/).
+    figure wx_moon = file "../icons/moon.svg"
+    figure wx_cloud_sun = file "../icons/cloud-sun.svg"
+    figure wx_cloud = file "../icons/cloud.svg"
+    figure wx_rain = file "../icons/cloud-rain.svg"
+    figure wx_snow = file "../icons/cloud-snow.svg"
+    figure wx_storm = file "../icons/cloud-lightning.svg"
+    figure wx_fog = file "../icons/cloud-fog.svg"
+    figure ic_check = file "../icons/check.svg"
 
     let icon = 18
 }
