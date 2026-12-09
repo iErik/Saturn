@@ -16,10 +16,15 @@ part ContextMenu {
         label: "Dismiss menu"
     }
     on press menu_backdrop { menu_open = false; menu_page = ctx }
-    on press right menu_backdrop { emit open_menu(px: pointer.x, py: pointer.y) }
+    on press right menu_backdrop { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
 
+    let ctx_has_copy = sel_count > 0
+    let ctx_has_paste = not canvas_locked
+    let clip_rows = if(ctx_has_copy, 1, 0) + if(ctx_has_paste, 1, 0)
+    let clip_off = if(clip_rows > 0, clip_rows * menu_row_h + 9, 0)
+    let ctx_h = menu_h + clip_off
     let target_mw = pick(menu_page, menu_w, file_w, settings_w, appear_w)
-    let target_mh = pick(menu_page, menu_h, file_h, settings_h, appear_h)
+    let target_mh = pick(menu_page, ctx_h, file_h, settings_h, appear_h)
     let target_mr = if(menu_page == ctx, menu_corner, settings_corner)
 
     prop card_w = 196 ~260ms
@@ -115,10 +120,142 @@ part ContextMenu {
 
                 let row_x = mx + menu_pad
                 let row_w = menu_w - menu_pad * 2
-                let row1_y = my + menu_pad
+                let copy_y = my + menu_pad
+                let paste_y = my + menu_pad + if(ctx_has_copy, menu_row_h, 0)
+                let row1_y = my + menu_pad + clip_off
                 let row2_y = row1_y + menu_row_h
                 let sep_y = row2_y + menu_row_h + 4
                 let row3_y = sep_y + 5
+
+                // Item 0a (contextual): Copy selected image(s) to clipboard
+                group {
+                    show: ctx_has_copy
+                    prop m_copy_h = 0 ~quick
+                    box {
+                        from: row_x, copy_y
+                        size: row_w, menu_row_h
+                        corner: 10
+                        color: glass_veil_hi
+                        opacity: m_copy_h
+                    }
+                    let copy_cy = copy_y + menu_row_h / 2
+                    let copy_col = mix(ink_dim, ink, m_copy_h)
+                    // Clean overlapping-sheets Copy glyph
+                    box {
+                        at: row_x + 15.5, copy_cy - 1.5
+                        size: 9, 10
+                        corner: 2
+                        stroke: 1.35
+                        color: copy_col
+                    }
+                    box {
+                        at: row_x + 19, copy_cy + 1.5
+                        size: 9, 10
+                        corner: 2
+                        color: glass_plate
+                    }
+                    box {
+                        at: row_x + 19, copy_cy + 1.5
+                        size: 9, 10
+                        corner: 2
+                        stroke: 1.35
+                        color: copy_col
+                    }
+                    text if(sel_count > 1, "Copy ({sel_count})", "Copy") {
+                        at: row_x + 34, copy_cy
+                        anchor: left center
+                        size: 13
+                        weight: 500
+                        color: ink
+                    }
+                    text "Ctrl+C" {
+                        at: row_x + row_w - 10, copy_cy
+                        anchor: right center
+                        size: 10.5
+                        color: ink_faint
+                    }
+                    zone box m_copy_hit {
+                        from: row_x, copy_y
+                        size: row_w, menu_row_h
+                        corner: 10
+                        cursor: pointer
+                        active: menu_open and menu_page == ctx and ctx_has_copy
+                        label: "Copy"
+                        role: item
+                    }
+                    on enter m_copy_hit { m_copy_h: 1 }
+                    on leave m_copy_hit { m_copy_h: 0 }
+                    on press m_copy_hit { menu_open = false; menu_page = ctx; emit copy_selected }
+                }
+
+                // Item 0b: Paste image / media from clipboard (hidden while locked)
+                group {
+                    show: ctx_has_paste
+                    prop m_paste_h = 0 ~quick
+                    box {
+                        from: row_x, paste_y
+                        size: row_w, menu_row_h
+                        corner: 10
+                        color: glass_veil_hi
+                        opacity: m_paste_h
+                    }
+                    let paste_cy = paste_y + menu_row_h / 2
+                    let paste_col = mix(ink_dim, ink, m_paste_h)
+                    // Clean clipboard Paste glyph
+                    box {
+                        at: row_x + 17, paste_cy + 1
+                        size: 11, 12
+                        corner: 2
+                        stroke: 1.35
+                        color: paste_col
+                    }
+                    box {
+                        at: row_x + 17, paste_cy - 5
+                        size: 6, 3.2
+                        corner: 1.2
+                        color: glass_plate
+                    }
+                    box {
+                        at: row_x + 17, paste_cy - 5
+                        size: 6, 3.2
+                        corner: 1.2
+                        stroke: 1.3
+                        color: paste_col
+                    }
+                    text "Paste" {
+                        at: row_x + 34, paste_cy
+                        anchor: left center
+                        size: 13
+                        weight: 500
+                        color: ink
+                    }
+                    text "Ctrl+V" {
+                        at: row_x + row_w - 10, paste_cy
+                        anchor: right center
+                        size: 10.5
+                        color: ink_faint
+                    }
+                    zone box m_paste_hit {
+                        from: row_x, paste_y
+                        size: row_w, menu_row_h
+                        corner: 10
+                        cursor: pointer
+                        active: menu_open and menu_page == ctx and ctx_has_paste
+                        label: "Paste"
+                        role: item
+                    }
+                    on enter m_paste_hit { m_paste_h: 1 }
+                    on leave m_paste_hit { m_paste_h: 0 }
+                    on press m_paste_hit { menu_open = false; menu_page = ctx; emit paste_cmd(w: w, h: h) }
+                }
+
+                // Hairline separator below clipboard actions
+                box {
+                    from: row_x + 8, my + menu_pad + clip_rows * menu_row_h + 4
+                    size: row_w - 16, 1
+                    color: glass_sep
+                    show: clip_rows > 0
+                }
 
                 // Item 1: File (morphs into File submenu: New, Open…, Save, Save as…)
                 prop m_file_h = 0 ~quick

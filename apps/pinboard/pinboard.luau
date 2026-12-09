@@ -53,16 +53,22 @@ type ScrubState = {
 	last_seek_at: number,
 }
 
+type DragItemOrigin = {
+	id: string,
+	start_x: number,
+	start_y: number,
+}
+
 type DragState = {
-	mode: "pan" | "item" | "zooming",
+	mode: "pan" | "item" | "zooming" | "marquee",
 	start_px: number,
 	start_py: number,
 	start_pan_x: number,
 	start_pan_y: number,
 	start_zoom: number,
-	item_id: string?,
-	start_ix: number?,
-	start_iy: number?,
+	drag_items: { DragItemOrigin }?,
+	collapse_to_id: string?,
+	marquee_base: { [string]: boolean }?,
 	moved: boolean,
 }
 
@@ -99,7 +105,8 @@ local VALID_APPEARANCE: { [string]: boolean } = {
 }
 
 local items: { BoardItem } = {}
-local selected_id: string? = nil
+local selected_ids: { [string]: boolean } = {}
+local selected_id: string? = nil -- non-nil only when exactly 1 item is selected (drives video HUD)
 local canvas_locked = false
 local global_appearance: AppearanceMode = "matte"
 local global_show_grid = true
@@ -244,6 +251,46 @@ local function find_item_index(id: string?): number?
 		end
 	end
 	return nil
+end
+
+local function selected_count(): number
+	local n = 0
+	for _, it in items do
+		if selected_ids[it.id] then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function sync_selection_facts()
+	local n = 0
+	local single_id: string? = nil
+	local valid: { [string]: boolean } = {}
+	for _, it in items do
+		if selected_ids[it.id] then
+			valid[it.id] = true
+			n += 1
+			single_id = it.id
+		end
+	end
+	selected_ids = valid
+	selected_id = if n == 1 then single_id else nil
+	fact.sel_count = n
+end
+
+local function clear_all_selection()
+	selected_ids = {}
+	selected_id = nil
+	fact.sel_count = 0
+end
+
+local function set_single_selection(id: string?)
+	selected_ids = {}
+	if id then
+		selected_ids[id] = true
+	end
+	sync_selection_facts()
 end
 
 ---------------------------------------------------------------------------
@@ -625,6 +672,7 @@ local function show_video_still(it: BoardItem, at_pos: number)
 end
 
 publish_items = function()
+	sync_selection_facts()
 	local rows = {}
 	for _, it in items do
 		local pic_src = it.abs
@@ -644,7 +692,7 @@ publish_items = function()
 			y = it.y,
 			w = it.w,
 			h = it.h,
-			selected = (selected_id == it.id),
+			selected = (selected_ids[it.id] == true),
 			is_video = (it.is_video == true),
 		})
 	end
@@ -652,7 +700,7 @@ publish_items = function()
 	sync_video_hud()
 end
 
-local function set_drag_mode(mode: "none" | "pan" | "item" | "zooming")
+local function set_drag_mode(mode: "none" | "pan" | "item" | "zooming" | "marquee")
 	fact.drag_mode = mode
 end
 
@@ -793,9 +841,10 @@ end
 local function apply_board_state(board: any)
 	close_all_video_streams()
 	board_gen += 1
-	selected_id = nil
+	clear_all_selection()
 	drag = nil
 	scrub = nil
+	fact.marquee_active = false
 	frames_open = false
 	film_item_id = nil
 	film_scroll_px = 0
@@ -1099,7 +1148,7 @@ local function add_item(item: BoardItem, announce: string?)
 		start_video_play(item, 0)
 	end
 	table.insert(items, item)
-	selected_id = item.id
+	set_single_selection(item.id)
 	publish_items()
 	write_board_now()
 	if announce then
@@ -1320,34 +1369,83 @@ local function paste_from_clipboard(w: number, h: number)
 	end)
 end
 
+local function copy_selected()
+	local paths: { string } = {}
+	local vid_count = 0
+	for _, it in items do
+		if selected_ids[it.id] and it.abs ~= "" then
+			table.insert(paths, it.abs)
+			if it.is_video then
+				vid_count += 1
+			end
+		end
+	end
+	if #paths == 0 then
+		return
+	end
+	local count = #paths
+	run("python3", helper_args("copy-clipboard"), function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok_j, res = pcall(json.decode, out)
+			if ok_j and type(res) == "table" and res.ok == true then
+				if count == 1 then
+					show_hud(if vid_count == 1 then "Copied video" else "Copied image")
+				elseif vid_count == count then
+					show_hud("Copied " .. count .. " videos")
+				elseif vid_count == 0 then
+					show_hud("Copied " .. count .. " images")
+				else
+					show_hud("Copied " .. count .. " items")
+				end
+				return
+			end
+		end
+		show_hud("Could not copy to clipboard")
+	end, { input = json.encode(paths) })
+end
+
 local function delete_selected()
 	if canvas_locked then
 		show_hud("Canvas is locked")
 		return
 	end
-	local idx = find_item_index(selected_id)
-	if not idx then
-		return
-	end
-	local removed = table.remove(items, idx)
-	selected_id = nil
-	if removed and removed.is_video then
-		close_video_stream(removed)
-		if scrub and scrub.item_id == removed.id then
-			scrub = nil
-			fact.vid_scrubbing = false
+	local removed_list: { BoardItem } = {}
+	local kept: { BoardItem } = {}
+	for _, it in items do
+		if selected_ids[it.id] then
+			table.insert(removed_list, it)
+		else
+			table.insert(kept, it)
 		end
 	end
-	if drag and drag.mode == "item" and removed and drag.item_id == removed.id then
+	if #removed_list == 0 then
+		return
+	end
+	items = kept
+	clear_all_selection()
+	for _, removed in removed_list do
+		if removed.is_video then
+			close_video_stream(removed)
+			if scrub and scrub.item_id == removed.id then
+				scrub = nil
+				fact.vid_scrubbing = false
+			end
+		end
+	end
+	if drag and drag.mode == "item" then
 		drag = nil
 		set_drag_mode("none")
 	end
 	publish_items()
 	write_board_now()
-	if removed then
+	for _, removed in removed_list do
 		run("python3", helper_args("delete-file", removed.file), nil, { output = false })
 	end
-	show_hud("Deleted")
+	if #removed_list == 1 then
+		show_hud("Deleted")
+	else
+		show_hud("Deleted " .. #removed_list .. " items")
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -1380,17 +1478,53 @@ local function start_zoom_drag(px: number, py: number)
 	set_drag_mode("zooming")
 end
 
+local function start_marquee(px: number, py: number, additive: boolean)
+	local base: { [string]: boolean } = {}
+	if additive then
+		for id, v in selected_ids do
+			if v then
+				base[id] = true
+			end
+		end
+	else
+		clear_all_selection()
+		publish_items()
+	end
+	fact.marquee_active = true
+	fact.marquee_x = px
+	fact.marquee_y = py
+	fact.marquee_w = 0
+	fact.marquee_h = 0
+	drag = {
+		mode = "marquee",
+		start_px = px,
+		start_py = py,
+		start_pan_x = camera.pan_x,
+		start_pan_y = camera.pan_y,
+		start_zoom = camera.zoom,
+		marquee_base = base,
+		moved = false,
+	}
+	set_drag_mode("marquee")
+end
+
 on("canvas_press", function(p)
 	local px = tonumber(arg(p, "px", 1)) or 0
 	local py = tonumber(arg(p, "py", 2)) or 0
-	local ctrl = (tonumber(arg(p, "ctrl", 3)) or 0) > 0
+	local alt = (tonumber(arg(p, "alt", 3)) or 0) > 0
+	local shift = (tonumber(arg(p, "shift", 4)) or 0) > 0
+	local ctrl = (tonumber(arg(p, "ctrl", 5)) or 0) > 0
 
-	if ctrl then
+	if alt then
 		start_zoom_drag(px, py)
 		return
 	end
-	if selected_id ~= nil then
-		selected_id = nil
+	if (shift or ctrl) and not canvas_locked then
+		start_marquee(px, py, shift or ctrl)
+		return
+	end
+	if selected_count() > 0 then
+		clear_all_selection()
 		publish_items()
 	end
 	start_pan(px, py)
@@ -1412,9 +1546,11 @@ on("item_press", function(p)
 	local idx0 = tonumber(arg(p, "i", 1))
 	local px = tonumber(arg(p, "px", 2)) or 0
 	local py = tonumber(arg(p, "py", 3)) or 0
-	local ctrl = (tonumber(arg(p, "ctrl", 4)) or 0) > 0
+	local alt = (tonumber(arg(p, "alt", 4)) or 0) > 0
+	local shift = (tonumber(arg(p, "shift", 5)) or 0) > 0
+	local ctrl = (tonumber(arg(p, "ctrl", 6)) or 0) > 0
 
-	if ctrl then
+	if alt then
 		start_zoom_drag(px, py)
 		return
 	end
@@ -1434,13 +1570,13 @@ on("item_press", function(p)
 		-- While locked, clicking a video still selects it so its playback HUD
 		-- appears, without moving, reordering, or allowing edits.
 		if it.is_video then
-			if selected_id ~= it.id then
-				selected_id = it.id
+			if selected_id ~= it.id or selected_count() ~= 1 then
+				set_single_selection(it.id)
 				publish_items()
 			end
 		else
-			if selected_id ~= nil then
-				selected_id = nil
+			if selected_count() > 0 then
+				clear_all_selection()
 				publish_items()
 			end
 			start_pan(px, py)
@@ -1448,13 +1584,41 @@ on("item_press", function(p)
 		return
 	end
 
-	-- Bring clicked item to front of z-order and select it.
-	if idx < #items then
-		table.remove(items, idx)
-		table.insert(items, it)
+	local collapse_to_id: string? = nil
+
+	if shift or ctrl then
+		if selected_ids[it.id] then
+			selected_ids[it.id] = nil
+			publish_items()
+			return
+		else
+			selected_ids[it.id] = true
+			publish_items()
+		end
+	elseif selected_ids[it.id] and selected_count() > 1 then
+		-- Clicking an already-selected item in a multi-selection keeps the group
+		-- intact for dragging; if released without moving, collapse to this item.
+		collapse_to_id = it.id
+	else
+		-- Bring clicked item to front of z-order and select it.
+		if idx < #items then
+			table.remove(items, idx)
+			table.insert(items, it)
+		end
+		set_single_selection(it.id)
+		publish_items()
 	end
-	selected_id = it.id
-	publish_items()
+
+	local origins: { DragItemOrigin } = {}
+	for _, item in items do
+		if selected_ids[item.id] then
+			table.insert(origins, {
+				id = item.id,
+				start_x = item.x,
+				start_y = item.y,
+			})
+		end
+	end
 
 	drag = {
 		mode = "item",
@@ -1463,9 +1627,8 @@ on("item_press", function(p)
 		start_pan_x = camera.pan_x,
 		start_pan_y = camera.pan_y,
 		start_zoom = camera.zoom,
-		item_id = it.id,
-		start_ix = it.x,
-		start_iy = it.y,
+		drag_items = origins,
+		collapse_to_id = collapse_to_id,
 		moved = false,
 	}
 	set_drag_mode("item")
@@ -1497,16 +1660,56 @@ on("pointer_drag", function(p)
 		publish_camera()
 		show_hud(format_zoom(camera.zoom))
 		schedule_save()
-	elseif d.mode == "item" and d.item_id and d.start_ix and d.start_iy then
-		local idx = find_item_index(d.item_id)
-		if idx then
-			local it = items[idx]
-			it.x = d.start_ix + (px - d.start_px) / camera.zoom
-			it.y = d.start_iy + (py - d.start_py) / camera.zoom
+	elseif d.mode == "item" and d.drag_items then
+		local dx = (px - d.start_px) / camera.zoom
+		local dy = (py - d.start_py) / camera.zoom
+		if math.abs(px - d.start_px) > 1.5 or math.abs(py - d.start_py) > 1.5 then
 			d.moved = true
+		end
+		if d.moved then
+			local by_id: { [string]: DragItemOrigin } = {}
+			for _, o in d.drag_items do
+				by_id[o.id] = o
+			end
+			for _, it in items do
+				local o = by_id[it.id]
+				if o then
+					it.x = o.start_x + dx
+					it.y = o.start_y + dy
+				end
+			end
 			publish_items()
 			schedule_save()
 		end
+	elseif d.mode == "marquee" then
+		local x0 = math.min(d.start_px, px)
+		local y0 = math.min(d.start_py, py)
+		local x1 = math.max(d.start_px, px)
+		local y1 = math.max(d.start_py, py)
+		fact.marquee_active = true
+		fact.marquee_x = x0
+		fact.marquee_y = y0
+		fact.marquee_w = x1 - x0
+		fact.marquee_h = y1 - y0
+		d.moved = true
+
+		local wx0, wy0 = screen_to_world(x0, y0)
+		local wx1, wy1 = screen_to_world(x1, y1)
+		local next_sel: { [string]: boolean } = {}
+		if d.marquee_base then
+			for id, v in d.marquee_base do
+				if v then
+					next_sel[id] = true
+				end
+			end
+		end
+		for _, it in items do
+			if it.x + it.w >= wx0 and it.x <= wx1 and it.y + it.h >= wy0 and it.y <= wy1 then
+				next_sel[it.id] = true
+			end
+		end
+		selected_ids = next_sel
+		publish_items()
 	end
 end)
 
@@ -1534,8 +1737,14 @@ local function end_drag()
 	finish_scrub()
 	local d = drag
 	drag = nil
+	fact.marquee_active = false
 	set_drag_mode("none")
-	if d and d.moved then
+	if d and d.mode == "item" and not d.moved and d.collapse_to_id then
+		set_single_selection(d.collapse_to_id)
+		publish_items()
+		return
+	end
+	if d and d.moved and d.mode ~= "marquee" then
 		write_board_now()
 	end
 end
@@ -1823,11 +2032,29 @@ on("paste_cmd", function(p)
 	paste_from_clipboard(w, h)
 end)
 
+on("copy_selected", copy_selected)
+
+on("select_all", function()
+	if #items == 0 then
+		return
+	end
+	selected_ids = {}
+	for _, it in items do
+		selected_ids[it.id] = true
+	end
+	publish_items()
+	if #items == 1 then
+		show_hud("Selected 1 item")
+	else
+		show_hud("Selected " .. #items .. " items")
+	end
+end)
+
 on("delete_selected", delete_selected)
 
 on("clear_selection", function()
-	if selected_id ~= nil then
-		selected_id = nil
+	if selected_count() > 0 then
+		clear_all_selection()
 		publish_items()
 	end
 end)
@@ -1865,8 +2092,18 @@ end)
 on("open_menu", function(p)
 	local px = tonumber(arg(p, "px", 1)) or (view_w / 2)
 	local py = tonumber(arg(p, "py", 2)) or (view_h / 2)
+	local item_i = tonumber(arg(p, "item_i", 3))
+	if item_i ~= nil and item_i >= 0 then
+		local it = items[item_i + 1]
+		if it and not selected_ids[it.id] then
+			set_single_selection(it.id)
+			publish_items()
+		end
+	end
+	local clip_rows = (if selected_count() > 0 then 1 else 0) + (if not canvas_locked then 1 else 0)
+	local ctx_h = MENU_H + (if clip_rows > 0 then (clip_rows * 34 + 9) else 0)
 	local max_x = math.max(MENU_MARGIN, view_w - MENU_W - MENU_MARGIN)
-	local max_y = math.max(MENU_MARGIN, view_h - MENU_H - MENU_MARGIN)
+	local max_y = math.max(MENU_MARGIN, view_h - ctx_h - MENU_MARGIN)
 	fact.menu_x = clamp(px, MENU_MARGIN, max_x)
 	fact.menu_y = clamp(py, MENU_MARGIN, max_y)
 	fact.menu_page = "ctx"
@@ -1921,12 +2158,13 @@ on("menu_toggle_lock", function()
 	if canvas_locked then
 		local idx = find_item_index(selected_id)
 		local sel = if idx then items[idx] else nil
-		if selected_id ~= nil and (not sel or not sel.is_video) then
-			selected_id = nil
+		if selected_count() > 0 and (selected_count() > 1 or not sel or not sel.is_video) then
+			clear_all_selection()
 			publish_items()
 		end
-		if drag and drag.mode == "item" then
+		if drag and (drag.mode == "item" or drag.mode == "marquee") then
 			drag = nil
+			fact.marquee_active = false
 			set_drag_mode("none")
 		end
 	else

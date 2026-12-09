@@ -44,7 +44,13 @@ scene Pinboard {
     fact zoom = 1
     fact space_held = false
     fact canvas_locked = false
-    fact drag_mode: none | pan | item | zooming = none
+    fact drag_mode: none | pan | item | zooming | marquee = none
+    fact sel_count = 0
+    fact marquee_active = false
+    fact marquee_x = 0
+    fact marquee_y = 0
+    fact marquee_w = 0
+    fact marquee_h = 0
 
     // Appearance (global setting in settings.json, optional per-board override).
     fact appearance: matte | liquid | clear = matte
@@ -109,22 +115,24 @@ scene Pinboard {
     }
 
     // --- Events to logic ---------------------------------------------------
-    event canvas_press(px, py, ctrl) ->
+    event canvas_press(px, py, alt, shift, ctrl) ->
     event pan_press(px, py) ->
     event zoom_press(px, py) ->
-    event item_press(i, px, py, ctrl) ->
+    event item_press(i, px, py, alt, shift, ctrl) ->
     event pointer_drag(px, py) ->
     event pointer_release ->
     event canvas_scroll(wy, wx, px, py) ->
     event canvas_pinch(s, px, py) ->
     event paste_cmd(w, h) ->
+    event copy_selected ->
+    event select_all ->
     event delete_selected ->
     event clear_selection ->
     event reset_view(w, h) ->
     event fit_view(w, h) ->
     event view_sized(w, h) ->
     event window_blur ->
-    event open_menu(px, py) ->
+    event open_menu(px, py, item_i) ->
     event menu_new ->
     event menu_open_file ->
     event menu_save ->
@@ -171,10 +179,14 @@ scene Pinboard {
     on change screen.height { emit view_sized(w: screen.width, h: screen.height) }
 
     // --- Keyboard bindings -------------------------------------------------
+    on key Ctrl+c { emit copy_selected }
+    on key Ctrl+C { emit copy_selected }
     on key Ctrl+v { emit paste_cmd(w: screen.width, h: screen.height) }
     on key Ctrl+V { emit paste_cmd(w: screen.width, h: screen.height) }
     on key Ctrl+Shift+v { emit paste_cmd(w: screen.width, h: screen.height) }
     on key Shift+Insert { emit paste_cmd(w: screen.width, h: screen.height) }
+    on key Ctrl+a { emit select_all }
+    on key Ctrl+A { emit select_all }
     on key Delete { emit delete_selected }
     on key BackSpace { emit delete_selected }
     on key Escape while menu_open { menu_open = false; menu_page = ctx }
@@ -293,7 +305,7 @@ scene Pinboard {
             weight: 500
             color: ink_dim
         }
-        text "Drag or Space+drag to pan · Scroll or Ctrl+drag to zoom · 0 to reset" {
+        text "Drag or Space+drag to pan · Scroll or Alt+drag to zoom · 0 to reset" {
             at: w / 2, h / 2 + 16
             anchor: center center
             size: 12
@@ -301,15 +313,15 @@ scene Pinboard {
         }
     }
 
-    // 3. Base canvas zone (pan on empty space, scroll/pinch zoom, drop).
+    // 3. Base canvas zone (pan on empty space, Shift/Ctrl+drag marquee, scroll/pinch zoom, drop).
     zone box canvas {
         from: 0, 0
         size: w, h
-        cursor: if(drag_mode == pan, grabbing, if(drag_mode == zooming, zoom_in, if(space_held, grab, default)))
+        cursor: if(drag_mode == pan, grabbing, if(drag_mode == zooming, zoom_in, if(drag_mode == marquee, crosshair, if(space_held, grab, default))))
         label: "Canvas"
     }
-    on press canvas { emit canvas_press(px: pointer.x, py: pointer.y, ctrl: key.ctrl) }
-    on press right canvas { emit open_menu(px: pointer.x, py: pointer.y) }
+    on press canvas { emit canvas_press(px: pointer.x, py: pointer.y, alt: key.alt, shift: key.shift, ctrl: key.ctrl) }
+    on press right canvas { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
     on drag canvas { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release canvas { emit pointer_release }
     on scroll canvas { emit canvas_scroll(wy: wheel.y, wx: wheel.x, px: pointer.x, py: pointer.y) }
@@ -344,17 +356,35 @@ scene Pinboard {
                 role: item
                 selected: img.selected
             }
-            on press hit { emit item_press(i: img.index, px: pointer.x, py: pointer.y, ctrl: key.ctrl) }
-            on press right hit { emit open_menu(px: pointer.x, py: pointer.y) }
+            on press hit { emit item_press(i: img.index, px: pointer.x, py: pointer.y, alt: key.alt, shift: key.shift, ctrl: key.ctrl) }
+            on press right hit { emit open_menu(px: pointer.x, py: pointer.y, item_i: img.index) }
             on drag hit { emit pointer_drag(px: pointer.x, py: pointer.y) }
             on release hit { emit pointer_release }
+        }
+    }
+
+    // 4a. Marquee rubber-band selection rectangle (Shift+drag or Ctrl+drag on canvas).
+    group {
+        show: marquee_active and marquee_w > 1 and marquee_h > 1
+        box {
+            from: marquee_x, marquee_y
+            size: marquee_w, marquee_h
+            corner: 4
+            color: accent_veil
+        }
+        box {
+            from: marquee_x + 0.5, marquee_y + 0.5
+            size: max(marquee_w - 1, 0), max(marquee_h - 1, 0)
+            corner: 4
+            stroke: 1.5
+            color: accent
         }
     }
 
     // 4b. Translucent liquid-glass video HUD pill & virtualized filmstrip.
     include "scene/video_hud.plm"
 
-    // 5. Modifier overlays above images so Space+drag, Ctrl+drag, Super+drag,
+    // 5. Modifier overlays above images so Space+drag, Alt+drag, Super+drag,
     //    and dropping onto existing images always work anywhere on the window.
     zone box pan_overlay {
         from: 0, 0
@@ -364,19 +394,19 @@ scene Pinboard {
         label: "Pan canvas"
     }
     on press pan_overlay { emit pan_press(px: pointer.x, py: pointer.y) }
-    on press right pan_overlay { emit open_menu(px: pointer.x, py: pointer.y) }
+    on press right pan_overlay { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
     on drag pan_overlay { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release pan_overlay { emit pointer_release }
 
     zone box zoom_overlay {
         from: 0, 0
         size: w, h
-        active: (key.ctrl > 0 and key.super == 0 and not space_held) or drag_mode == zooming
+        active: (key.alt > 0 and key.super == 0 and not space_held) or drag_mode == zooming
         cursor: zoom_in
         label: "Zoom canvas"
     }
     on press zoom_overlay { emit zoom_press(px: pointer.x, py: pointer.y) }
-    on press right zoom_overlay { emit open_menu(px: pointer.x, py: pointer.y) }
+    on press right zoom_overlay { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
     on drag zoom_overlay { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release zoom_overlay { emit pointer_release }
 

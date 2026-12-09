@@ -21,6 +21,8 @@ Subcommands:
   import-file <src> <id>     Losslessly copy <src> (path or file:// URI) into
                              images/<id>.<ext> and print JSON metadata.
   paste-clipboard <id>       Read Wayland clipboard via wl-paste into images/.
+  copy-clipboard             Read JSON array of file paths from stdin and copy
+                             image bytes (single image) or URI list via wl-copy.
   delete-file <rel_path>     Delete an image file inside <work_dir>/images/.
 
 Optional environment variables:
@@ -951,6 +953,83 @@ def cmd_paste_clipboard(base_id: str, work_dir: str | None = None):
     print(json.dumps({"ok": False, "reason": "no_image", "types": offered}))
 
 
+EXT_TO_IMAGE_MIME = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+    ".avif": "image/avif",
+    ".svg": "image/svg+xml",
+}
+
+
+def cmd_copy_clipboard():
+    wl_copy = shutil.which("wl-copy")
+    if not wl_copy or not os.environ.get("WAYLAND_DISPLAY"):
+        print(json.dumps({"ok": False, "reason": "no_wl_copy"}))
+        return
+
+    raw = sys.stdin.read().strip()
+    try:
+        paths = json.loads(raw) if raw else []
+    except Exception as exc:
+        print(json.dumps({"ok": False, "reason": "bad_json", "detail": str(exc)}))
+        return
+
+    if not isinstance(paths, list):
+        print(json.dumps({"ok": False, "reason": "bad_input"}))
+        return
+
+    valid: list[Path] = []
+    for p in paths:
+        if isinstance(p, str) and p.strip():
+            path = Path(p).expanduser()
+            if path.is_file():
+                valid.append(path)
+
+    if not valid:
+        print(json.dumps({"ok": False, "reason": "no_files"}))
+        return
+
+    try:
+        if len(valid) == 1 and valid[0].suffix.lower() in EXT_TO_IMAGE_MIME:
+            mime = EXT_TO_IMAGE_MIME[valid[0].suffix.lower()]
+            with valid[0].open("rb") as fp:
+                res = subprocess.run(
+                    [wl_copy, "--type", mime],
+                    stdin=fp,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                    check=False,
+                )
+            if res.returncode != 0:
+                print(json.dumps({"ok": False, "reason": "wl_copy_failed"}))
+                return
+            print(json.dumps({"ok": True, "count": 1, "mode": "image", "mime": mime}))
+            return
+
+        uri_list = "\r\n".join(p.resolve().as_uri() for p in valid) + "\r\n"
+        res = subprocess.run(
+            [wl_copy, "--type", "text/uri-list"],
+            input=uri_list.encode("utf-8"),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+        if res.returncode != 0:
+            print(json.dumps({"ok": False, "reason": "wl_copy_failed"}))
+            return
+        print(json.dumps({"ok": True, "count": len(valid), "mode": "uris"}))
+    except Exception as exc:
+        print(json.dumps({"ok": False, "reason": "error", "detail": str(exc)}))
+
+
 def cmd_delete_file(rel: str, work_dir: str | None = None):
     root = autosave_dir(work_dir).resolve()
     images = (root / "images").resolve()
@@ -995,6 +1074,8 @@ def main():
         cmd_import_file(args[1], args[2], work_dir)
     elif cmd == "paste-clipboard" and len(args) >= 2:
         cmd_paste_clipboard(args[1], work_dir)
+    elif cmd == "copy-clipboard":
+        cmd_copy_clipboard()
     elif cmd == "delete-file" and len(args) >= 2:
         cmd_delete_file(args[1], work_dir)
     else:

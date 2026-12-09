@@ -14,20 +14,22 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 
 | Action | Input |
 |---|---|
-| Paste image / copied media files | `Ctrl+V` |
+| Copy selected image(s) to clipboard | `Ctrl+C` or Context menu → **Copy** |
+| Paste image / copied media files | `Ctrl+V` or Context menu → **Paste** |
 | Drop images, videos (`.mp4`/`.webm`/`.mkv`/`.mov`, animated `.webp`), or `.pin` boards | Drag & drop onto the window |
 | Select & bring to front | Left-click item (videos remain clickable to control playback while locked) |
+| Multi-select items | `Shift`/`Ctrl` + click item, `Shift`/`Ctrl` + drag marquee on empty canvas, or `Ctrl+A` |
 | Play / pause selected video | Video HUD button or `K` |
 | Cycle playback speed (`x1`, `x0.5`, `x0.25`, `x2`) | Video HUD speed button |
 | Step selected video frame-by-frame | Video HUD Prev/Next buttons or `,` / `.` |
 | Scrub selected video timeline | Click or drag the video HUD scrubber bar |
 | Show frame-by-frame thumbnail strip | Video HUD `gallery-horizontal-end` toggle button (scroll with wheel or scrollbar, click any frame to jump) |
-| Move image | Left-drag image |
+| Move selected image(s) | Left-drag selected item |
 | Deselect | Left-click empty canvas or `Escape` |
-| Delete selected image | `Delete` or `Backspace` |
+| Delete selected image(s) | `Delete` or `Backspace` |
 | Pan canvas | Left-drag empty canvas, or `Space` + left-drag anywhere |
 | Zoom toward cursor | Scroll wheel or touchpad pinch |
-| Smooth zoom | `Ctrl` + left-drag anywhere (up/right zooms in, down/left zooms out) |
+| Smooth zoom | `Alt` + left-drag anywhere (up/right zooms in, down/left zooms out) |
 | Reset view (100% at origin) | `0` or `Home` |
 | Fit all images in view | `F` |
 | New window | `Ctrl+N` or Context menu → **File → New** |

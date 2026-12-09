@@ -1,5 +1,5 @@
 // The clock: prominent bold hour in ink, slightly smaller colon + minutes in
-// the accent colour aligned along the bottom baseline, and beside them a
+// the accent colour anchored along the top cap-line, and beside them a
 // compact stacked weekday (uppercase) over lowercase am/pm (hidden in 24h mode).
 // As wide as its texts measure (`clock_w`, saturn.plm), so the buttons stay at
 // a constant distance from it.
@@ -24,7 +24,7 @@ part Clock {
             align: center
             gap: 5
             row {
-                align: end
+                align: start
                 gap: 0
                 let h12 = if(mod(now.hour, 12) == 0, 12, mod(now.hour, 12))
                 text if(clock_24h, "{floor(now.hour / 10)}{mod(now.hour, 10)}", "{h12}") {
@@ -37,7 +37,7 @@ part Clock {
                 }
                 group {
                     size: clock_min.width, clock_min.height
-                    move: 0, -1
+                    move: 0, 1
                     text ":{floor(now.minute / 10)}{mod(now.minute, 10)}" {
                         at: 0, 0
                         measure: clock_min
