@@ -56,6 +56,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "blur_intensity": 50,
         "blur_noise": 8,
         "blur_frost": 30,
+        "refraction_intensity": 50,
         "blur_advanced": False,
         "blur_passes": 3,
         "blur_offset": 3.0,
@@ -305,16 +306,22 @@ def push_shell_appearance(app: dict[str, Any]) -> None:
     blur_enabled = bool(app.get("blur_enabled", True))
     blur_advanced = bool(app.get("blur_advanced", False))
     blur_intensity = max(0, min(100, int(app.get("blur_intensity", 50))))
+    blur_noise = max(0, min(100, int(app.get("blur_noise", 8))))
     blur_passes = max(1, min(6, int(app.get("blur_passes", 3))))
     blur_offset = max(0.5, min(10.0, float(app.get("blur_offset", 3.0))))
+    blur_saturation = max(0, min(200, int(app.get("blur_saturation", 120))))
     blur_frost = max(0, min(100, int(app.get("blur_frost", 30))))
+    refraction_intensity = max(0, min(100, int(app.get("refraction_intensity", 50))))
 
     if not blur_enabled:
         eff_blur_intensity = 0
+        eff_blur_saturation = 100
     elif blur_advanced:
         eff_blur_intensity = max(1, min(100, round(((blur_passes * blur_offset) / 18.0) * 100.0)))
+        eff_blur_saturation = blur_saturation
     else:
         eff_blur_intensity = blur_intensity
+        eff_blur_saturation = 120
 
     cmds: list[str] = [
         f"fact skin {skin}",
@@ -325,7 +332,10 @@ def push_shell_appearance(app: dict[str, Any]) -> None:
         f"fact corner_override {corner}",
         f"fact blur_enabled {'true' if blur_enabled else 'false'}",
         f"fact blur_intensity {eff_blur_intensity}",
+        f"fact blur_noise {blur_noise}",
+        f"fact blur_saturation {eff_blur_saturation}",
         f"fact blur_frost {blur_frost}",
+        f"fact refraction_intensity {refraction_intensity}",
     ]
     acc = parse_hex_rgb(str(app.get("accent_color", "#9cc4ff")))
     if acc:
@@ -454,6 +464,7 @@ def cmd_apply_appearance() -> None:
     app["blur_intensity"] = max(0, min(100, int(app.get("blur_intensity", 50))))
     app["blur_noise"] = max(0, min(100, int(app.get("blur_noise", 8))))
     app["blur_frost"] = max(0, min(100, int(app.get("blur_frost", 30))))
+    app["refraction_intensity"] = max(0, min(100, int(app.get("refraction_intensity", 50))))
     app["blur_advanced"] = bool(app.get("blur_advanced", False))
     app["blur_passes"] = max(1, min(6, int(app.get("blur_passes", 3))))
     app["blur_offset"] = round(max(0.5, min(10.0, float(app.get("blur_offset", 3.0)))), 1)

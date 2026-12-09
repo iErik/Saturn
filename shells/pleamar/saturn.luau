@@ -1631,8 +1631,17 @@ end
 if type(saved.blur_intensity) == "number" then
 	fact.blur_intensity = saved.blur_intensity
 end
+if type(saved.blur_noise) == "number" then
+	fact.blur_noise = saved.blur_noise
+end
+if type(saved.blur_saturation) == "number" then
+	fact.blur_saturation = saved.blur_saturation
+end
 if type(saved.blur_frost) == "number" then
 	fact.blur_frost = saved.blur_frost
+end
+if type(saved.refraction_intensity) == "number" then
+	fact.refraction_intensity = saved.refraction_intensity
 end
 if type(saved.clock_24h) == "boolean" then
 	fact.clock_24h = saved.clock_24h
@@ -1655,7 +1664,10 @@ local function save_settings()
 		corner_override = fact.corner_override,
 		blur_enabled = fact.blur_enabled,
 		blur_intensity = fact.blur_intensity,
+		blur_noise = fact.blur_noise,
+		blur_saturation = fact.blur_saturation,
 		blur_frost = fact.blur_frost,
+		refraction_intensity = fact.refraction_intensity,
 		clock_24h = fact.clock_24h,
 	})
 end
@@ -1675,7 +1687,10 @@ on("fact:tint_intensity", save_settings)
 on("fact:corner_override", save_settings)
 on("fact:blur_enabled", save_settings)
 on("fact:blur_intensity", save_settings)
+on("fact:blur_noise", save_settings)
+on("fact:blur_saturation", save_settings)
 on("fact:blur_frost", save_settings)
+on("fact:refraction_intensity", save_settings)
 on("fact:clock_24h", save_settings)
 
 ---------------------------------------------------------------------------

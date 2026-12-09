@@ -164,6 +164,9 @@ local SECTIONS: { SectionDef } = {
 			{ term = "offset", label = "Blur Offset" },
 			{ term = "saturation", label = "Blur Saturation" },
 			{ term = "frost", label = "Glass Frost" },
+			{ term = "refraction", label = "Liquid Glass Refraction" },
+			{ term = "dispersion", label = "Liquid Glass Refraction" },
+			{ term = "optics", label = "Liquid Glass Refraction" },
 		},
 	},
 	{
@@ -456,6 +459,7 @@ local state = {
 	blur_intensity = 50,
 	blur_noise = 8,
 	blur_frost = 30,
+	refraction_intensity = 50,
 	blur_advanced = false,
 	blur_passes = 3,
 	blur_offset = 3.0,
@@ -794,6 +798,8 @@ local function sync_appearance_ui()
 	fact.blur_noise_norm = clamp(state.blur_noise / 100, 0, 1)
 	fact.blur_frost = state.blur_frost
 	fact.blur_frost_norm = clamp(state.blur_frost / 100, 0, 1)
+	fact.refraction_intensity = state.refraction_intensity
+	fact.refraction_norm = clamp(state.refraction_intensity / 100, 0, 1)
 	fact.blur_advanced = state.blur_advanced
 	fact.blur_passes = state.blur_passes
 	fact.blur_passes_norm = clamp((state.blur_passes - 1) / 5, 0, 1)
@@ -2761,6 +2767,15 @@ on("set_blur_frost", function(p)
 	end
 end)
 
+on("set_refraction_intensity", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.5, 0, 1)
+	local next_r = round(v * 100)
+	if next_r ~= state.refraction_intensity then
+		state.refraction_intensity = next_r
+		schedule_apply(false)
+	end
+end)
+
 on("toggle_blur_advanced", function()
 	state.blur_advanced = not state.blur_advanced
 	schedule_apply(true)
@@ -3143,6 +3158,9 @@ run("python3", { BACKEND, "load" }, function(out, code)
 				end
 				if type(a.blur_frost) == "number" then
 					state.blur_frost = clamp(round(a.blur_frost), 0, 100)
+				end
+				if type(a.refraction_intensity) == "number" then
+					state.refraction_intensity = clamp(round(a.refraction_intensity), 0, 100)
 				end
 				if type(a.blur_advanced) == "boolean" then
 					state.blur_advanced = a.blur_advanced

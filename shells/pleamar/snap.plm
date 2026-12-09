@@ -46,7 +46,11 @@ scene Snap {
     fact tint_intensity = 24
     fact corner_override = -1
     fact blur_enabled = true
+    fact blur_intensity = 50
+    fact blur_noise = 8
+    fact blur_saturation = 120
     fact blur_frost = 30
+    fact refraction_intensity = 50
 
     let hud_ink = #f5f7fa
 

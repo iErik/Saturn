@@ -35,12 +35,15 @@ library Skins {
     let frost_amt = if(not blur_enabled, 0%, pick(skin, clamp(blur_frost, 0, 100) / 100, clamp(blur_frost, 0, 100) / 100, 0%))
     let tint_amt = if(use_custom_tint, clamp(tint_intensity, 0, 90) / 100, if(light_mode, pick(skin, 20%, 40%, 0%), pick(skin, 6%, 24%, 0%)))
     let smoke_amt = if(light_mode, pick(skin, 6%, 10%, 0%), pick(skin, 18%, 28%, 0%))
-    let refract = pick(skin, 130%, 70%, 0%)
-    let disperse = pick(skin, 70%, 25%, 0%)
+    let refract_k = clamp(refraction_intensity, 0, 100) / 100
+    let refract = pick(skin, refract_k * 200%, refract_k * 120%, 0%)
+    let disperse = pick(skin, refract_k * 180%, refract_k * 90%, 0%)
+    let dome_amt = pick(skin, refract_k * 36%, refract_k * 18%, 0%)
+    let mirror_amt = pick(skin, refract_k * 75%, refract_k * 35%, 0%)
     let shine_amt = pick(skin, 100%, 70%, 0%)
     let shadow_a = if(light_mode, pick(skin, 16%, 18%, 22%), pick(skin, 28%, 30%, 45%))
-    // The open Control Center's edge light (shaders/rim_light.wgsl), 0 to 1.
-    let edge_amt = pick(skin, 1.0, 0.8, 0)
+    // The open Control Center's edge light (shaders/rim_light.wgsl), 0 to ~1.4.
+    let edge_amt = pick(skin, 0.15 + 1.25 * refract_k, 0.15 + 0.95 * refract_k, 0)
 
     // Shapes.
     let pill_h = 44

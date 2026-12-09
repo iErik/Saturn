@@ -119,6 +119,8 @@ scene SaturnSettings {
     fact blur_noise_norm = 0.08
     fact blur_frost = 30
     fact blur_frost_norm = 0.3
+    fact refraction_intensity = 50
+    fact refraction_norm = 0.5
     fact blur_advanced = false
     fact blur_passes = 3
     fact blur_passes_norm = 0.4
@@ -365,6 +367,7 @@ scene SaturnSettings {
     event set_blur_intensity(v) ->
     event set_blur_noise(v) ->
     event set_blur_frost(v) ->
+    event set_refraction_intensity(v) ->
     event toggle_blur_advanced ->
     event set_blur_passes(v) ->
     event set_blur_offset(v) ->

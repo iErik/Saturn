@@ -82,14 +82,19 @@ part Glass {
     body {
         color: plate
         glass: glass_amt
-        frost: frost_amt
+        // `frost: 100%` routes the backdrop through `shaders/frost.wgsl` so
+        // Blur Intensity / Passes / Offset / Noise directly blur the Shell;
+        // the tiny `(blur_intensity + blur_noise)` term ensures Pleamar marks
+        // the frame dirty and re-runs `frost.wgsl` live on every slider change.
+        frost: if(blur_enabled and blur_intensity > 0, clamp(100% - 0.00001 * (blur_intensity + blur_noise), 99%, 100%), 0%)
         tint: tint_amt
-        smoke: smoke_amt
-        refraction: mix(min(refract, 72%), 22%, max(grow, toolbar_k))
-        dispersion: mix(min(disperse, 50%), 12%, max(grow, toolbar_k))
-        mirror: pick(skin, 30%, 15%, 0%) * (1 - max(grow, toolbar_k))
-        vivid: mix(pick(skin, 114%, 108%, 100%), 104%, max(grow, toolbar_k))
-        dome: 0%
+        smoke: smoke_amt + if(light_mode, 0%, frost_amt * 30%)
+        milk: if(light_mode, frost_amt * 48%, frost_amt * 10%)
+        refraction: mix(refract, refract * 0.65, max(grow, toolbar_k))
+        dispersion: mix(disperse, disperse * 0.55, max(grow, toolbar_k))
+        mirror: mirror_amt * mix(1, 0.45, max(grow, toolbar_k))
+        vivid: if(blur_enabled and blur_intensity > 0, clamp(blur_saturation, 0, 200) / 100, 100%)
+        dome: mix(dome_amt, dome_amt * 0.35, max(grow, toolbar_k))
         highlight: 0
         shine: cx - 200, cy - 420
         border: if(glass_amt > 0, 0, 1), rim_line

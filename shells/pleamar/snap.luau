@@ -29,7 +29,11 @@ do
 		if type(saved.tint_intensity) == "number" then fact.tint_intensity = saved.tint_intensity end
 		if type(saved.corner_override) == "number" then fact.corner_override = saved.corner_override end
 		if type(saved.blur_enabled) == "boolean" then fact.blur_enabled = saved.blur_enabled end
+		if type(saved.blur_intensity) == "number" then fact.blur_intensity = saved.blur_intensity end
+		if type(saved.blur_noise) == "number" then fact.blur_noise = saved.blur_noise end
+		if type(saved.blur_saturation) == "number" then fact.blur_saturation = saved.blur_saturation end
 		if type(saved.blur_frost) == "number" then fact.blur_frost = saved.blur_frost end
+		if type(saved.refraction_intensity) == "number" then fact.refraction_intensity = saved.refraction_intensity end
 	end
 end
 

@@ -47,10 +47,12 @@ fn shade(s: Shader) -> vec4<f32> {
     let hover_k = clamp(s.a.w, 0.0, 1.0);
     let ptr_local = s.b.xy;
     let accent = unpack_accent(s.b.z);
-    let disp_amt = clamp(s.b.w, 0.0, 1.0);
+    let disp_amt = clamp(s.b.w, 0.0, 1.8);
 
-    // Slim, precision-cut glass chamfer (avoids a puffy "bubble" rim).
-    let bevel_w = mix(4.2, 4.8, grow);
+    // Sculpted glass chamfer thickness scales smoothly with refraction intensity
+    // (razor-thin flat edge at low intensity, luscious bevel at high intensity).
+    let ref_t = clamp((k - 0.15) / 1.25, 0.0, 1.0);
+    let bevel_w = mix(2.6, mix(5.4, 6.2, grow), ref_t);
 
     // Barely-there interior glass clarity (no pillowy bubble wash).
     let y_norm = clamp(s.pos.y / max(s.size.y, 1.0), 0.0, 1.0);
@@ -82,7 +84,7 @@ fn shade(s: Shader) -> vec4<f32> {
     // -------------------------------------------------------------------------
     // Pass 1: Coarse outward normal & tight radial bracket for the boundary
     // -------------------------------------------------------------------------
-    var radii = array<f32, 4>(1.0, 2.0, 3.4, 5.2);
+    var radii = array<f32, 4>(bevel_w * 0.22, bevel_w * 0.44, bevel_w * 0.72, bevel_w * 1.05);
     var r_lo = 0.0;
     var r_hi = bevel_w;
     var found_ring = false;

@@ -58,15 +58,15 @@ part GlassFramePart {
             color: if(use_lens, plate, if(light_mode, #f2f5fc, #181c24))
             glass: glass_amt
             lens: use_lens
-            frost: frost_amt
+            frost: if(use_lens, if(blur_enabled and blur_intensity > 0, clamp(blur_intensity / 100, 0%, 100%), 0%), frost_amt)
             tint: tint_amt
-            smoke: if(use_lens, smoke_amt, 0%)
-            milk: if(light_mode, 14%, 0%)
-            refraction: if(use_lens, mix(min(refract, 72%), 22%, panel_mode), 0%)
-            dispersion: if(use_lens, mix(min(disperse, 50%), 12%, panel_mode), 0%)
-            mirror: if(use_lens, pick(skin, 30%, 15%, 0%) * (1 - panel_mode), 0%)
-            vivid: if(use_lens, mix(pick(skin, 114%, 108%, 100%), 104%, panel_mode), 100%)
-            dome: 0%
+            smoke: if(use_lens, smoke_amt + if(light_mode, 0%, frost_amt * 26%), 0%)
+            milk: if(use_lens, if(light_mode, 14% + frost_amt * 36%, frost_amt * 10%), if(light_mode, 14%, 0%))
+            refraction: if(use_lens, mix(refract, refract * 0.65, panel_mode), 0%)
+            dispersion: if(use_lens, mix(disperse, disperse * 0.55, panel_mode), 0%)
+            mirror: if(use_lens, mirror_amt * mix(1, 0.45, panel_mode), 0%)
+            vivid: if(use_lens and blur_enabled and blur_intensity > 0, clamp(blur_saturation, 0, 200) / 100, 100%)
+            dome: if(use_lens, mix(dome_amt, dome_amt * 0.35, panel_mode), 0%)
             highlight: 0
             shine: fx + fw * 0.18, fy - fh * 0.35
             border: 0, #00000000
@@ -74,8 +74,25 @@ part GlassFramePart {
             box { from: fx, fy; size: fw, fh; corner: fr }
         }
 
-        // `body` with `lens: false` renders a fixed base alpha and ignores
-        // `tint:`, so apply the user's custom tint + intensity explicitly.
+        // `body` with `lens: false` delegates blur to the compositor and ignores
+        // `frost:` and `tint:`, so apply smooth frosted-glass diffusion/scatter
+        // and the user's custom tint explicitly.
+        box {
+            from: fx, fy
+            size: fw, fh
+            corner: fr
+            color: if(light_mode, #eef2f9, #161a23)
+            opacity: frost_amt * if(light_mode, 54%, 46%) * opacity_k
+            show: glass_amt > 0 and not use_lens and frost_amt > 0.005 and opacity_k > 0.01
+        }
+        box {
+            from: fx, fy
+            size: fw, fh
+            corner: fr
+            color: if(light_mode, #ffffff, #dce8fc)
+            opacity: frost_amt * if(light_mode, 16%, 9%) * opacity_k
+            show: glass_amt > 0 and not use_lens and frost_amt > 0.005 and opacity_k > 0.01
+        }
         box {
             from: fx, fy
             size: fw, fh
