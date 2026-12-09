@@ -6,11 +6,12 @@ part SettingsAbout {
     let ab_pad_x = 28
     let ab_top = header_h + 10
     let ab_h = max(h - ab_top - 14, 120)
-    let ab_w = min(w - ab_pad_x * 2, 780)
-    let ab_x = (w - ab_w) / 2
-    let ab_card_w = ab_w - 12
+    let ab_card_w = min(w - ab_pad_x * 2, 780)
     let ab_card_in = ab_card_w - 36
     let val_w = max(ab_card_in - 190, 180)
+
+    event seek_about(v)
+    on seek_about(v) { about_scroll.scroll: v }
 
     group {
         show: pg_about > 0.01
@@ -18,9 +19,11 @@ part SettingsAbout {
         move: (1 - pg_about) * 20, 0
 
         column about_scroll {
-            at: ab_x, ab_top
+            at: scrollbar_gutter, ab_top
             gap: 14
-            view: ab_w, ab_h
+            align: center
+            view: w - scrollbar_gutter * 2, ab_h
+            step: scroll_step
 
             // =================================================================
             // HERO CARD: OS Identity & Kernel
@@ -187,12 +190,14 @@ part SettingsAbout {
         }
 
         // Scrollbar
-        box {
-            from: ab_x + ab_w - 4, ab_top + ab_h * about_scroll.scroll / max(about_scroll.content, 1)
-            size: 3, ab_h * ab_h / max(about_scroll.content, ab_h)
-            corner: 1.5
-            color: ink
-            opacity: if(about_scroll.content > ab_h + 1, 28%, 0%)
-        }
+        Scrollbar(
+            about_scroll.scroll,
+            about_scroll.content,
+            ab_h,
+            w - scrollbar_inset,
+            ab_top,
+            page == about and not modal_open,
+            seek_about
+        )
     }
 }

@@ -1,0 +1,399 @@
+// Services settings page (systemd User & System units):
+//   * Scope segmented toggle (User / System) + summary counts + refresh
+//   * Instant search + unit type pills (All, Service, Timer, Socket, Mount, Path)
+//     + state filter pills (All, Active, Enabled, Failed)
+//   * Virtualized full-width unit list with inline Enable/Disable switches
+//     and click-to-inspect modal (`SettingsServiceInspector`)
+
+part SettingsServices {
+    let sv_pad_x = 28
+    let sv_top = header_h + 10
+    let sv_card_w = min(w - sv_pad_x * 2, 780)
+    let sv_card_x = (w - sv_card_w) / 2
+    let sv_ctrl_h = 136
+    let sv_list_top = sv_top + sv_ctrl_h + 12
+    let sv_list_h = max(h - sv_list_top - 14, 120)
+
+    event seek_svc(v)
+    on seek_svc(v) { svc_list.scroll: v }
+
+    on change svc_scroll_rev { svc_list.scroll: 0 }
+
+    group {
+        show: pg_svc > 0.01
+        opacity: pg_svc
+        move: (1 - pg_svc) * 20, 0
+
+        // =================================================================
+        // TOP CONTROLS CARD: Scope, Search & Filter Pills
+        // =================================================================
+        group {
+            move: sv_card_x, sv_top
+
+            box { from: 0, 0; size: sv_card_w, sv_ctrl_h; corner: card_corner; color: card_bg }
+            box { from: 0.5, 0.5; size: sv_card_w - 1, sv_ctrl_h - 1; corner: card_corner; stroke: 1; color: card_border }
+
+            // Row 1: User / System segmented pill + summary counts + Refresh
+            let sc_w = 156
+            let sc_h = 30
+            box { from: 16, 14; size: sc_w, sc_h; corner: 15; color: veil }
+            box { from: 16.5, 14.5; size: sc_w - 1, sc_h - 1; corner: 15; stroke: 1; color: card_border }
+
+            prop svc_scope_slide = 0 ~200ms
+            follow svc_scope_slide = if(svc_scope_sys, 1, 0)
+            box {
+                from: 19 + svc_scope_slide * (sc_w / 2 - 3), 17
+                size: sc_w / 2 - 3, sc_h - 6
+                corner: 12
+                color: accent
+                opacity: 28%
+            }
+            box {
+                from: 19.5 + svc_scope_slide * (sc_w / 2 - 3), 17.5
+                size: sc_w / 2 - 4, sc_h - 7
+                corner: 12
+                stroke: 1
+                color: accent
+                opacity: 75%
+            }
+            text "User" {
+                at: 16 + sc_w / 4, 29
+                anchor: center center; size: 12; weight: if(not svc_scope_sys, 600, 500)
+                family: "Geist"; color: if(not svc_scope_sys, ink, ink_dim)
+            }
+            zone box svc_sc_user {
+                from: 16, 14; size: sc_w / 2, sc_h; corner: 15; cursor: pointer
+                active: page == services and not modal_open; label: "User services"; role: tab; selected: not svc_scope_sys
+            }
+            on press svc_sc_user { emit svc_set_scope(scope: 0) }
+
+            text "System" {
+                at: 16 + sc_w * 3 / 4, 29
+                anchor: center center; size: 12; weight: if(svc_scope_sys, 600, 500)
+                family: "Geist"; color: if(svc_scope_sys, ink, ink_dim)
+            }
+            zone box svc_sc_sys {
+                from: 16 + sc_w / 2, 14; size: sc_w / 2, sc_h; corner: 15; cursor: pointer
+                active: page == services and not modal_open; label: "System services"; role: tab; selected: svc_scope_sys
+            }
+            on press svc_sc_sys { emit svc_set_scope(scope: 1) }
+
+            text svc_summary {
+                at: sv_card_w - 52, 29
+                anchor: right center
+                width: max(sv_card_w - sc_w - 92, 120)
+                lines: 1
+                align: right
+                size: 11.5
+                family: "Geist Mono"
+                color: ink_dim
+            }
+
+            prop svc_ref_h = 0 ~quick
+            box { at: sv_card_w - 30, 29; size: 28, 28; corner: 14; color: mix(veil, veil_hi, svc_ref_h) }
+            box { at: sv_card_w - 30, 29; size: 27, 27; corner: 14; stroke: 1; color: card_border }
+            figure ic_refresh { at: sv_card_w - 30, 29; size: 13, 13; color: mix(ink_dim, ink, svc_ref_h) }
+            zone box svc_ref_hit {
+                at: sv_card_w - 30, 29; size: 30, 30; corner: 15; cursor: pointer
+                active: page == services and not modal_open; label: "Reload services"; role: button
+            }
+            on enter svc_ref_hit { svc_ref_h: 1 }
+            on leave svc_ref_hit { svc_ref_h: 0 }
+            on press svc_ref_hit { emit svc_reload }
+
+            // Row 2: Search input
+            let q_w = sv_card_w - 32
+            box { from: 16, 54; size: q_w, 32; corner: 10; color: veil }
+            box { from: 16.5, 54.5; size: q_w - 1, 31; corner: 10; stroke: 1; color: card_border }
+            figure ic_search { at: 32, 70; size: 13.5, 13.5; color: ink_dim }
+            input svc_query {
+                at: 46, 61
+                width: q_w - 64
+                placeholder: "Filter units by name or description…"
+                size: 12.5
+                family: "Geist"
+                color: ink
+                show: page == services and not modal_open
+                label: "Filter systemd units"
+            }
+            group {
+                show: svc_has_query
+                prop svc_clr_h = 0 ~quick
+                box { at: 16 + q_w - 18, 70; size: 20, 20; corner: 10; color: veil_hi; opacity: 50% + 50% * svc_clr_h }
+                line { from: 16 + q_w - 21.5, 66.5; to: 16 + q_w - 14.5, 73.5; width: 1.4; color: ink_dim }
+                line { from: 16 + q_w - 14.5, 66.5; to: 16 + q_w - 21.5, 73.5; width: 1.4; color: ink_dim }
+                zone box svc_clr_hit {
+                    at: 16 + q_w - 18, 70; size: 24, 24; corner: 12; cursor: pointer
+                    active: page == services and svc_has_query and not modal_open
+                    label: "Clear search"; role: button
+                }
+                on enter svc_clr_hit { svc_clr_h: 1 }
+                on leave svc_clr_hit { svc_clr_h: 0 }
+                on press svc_clr_hit { emit svc_clear_search }
+            }
+
+            // Row 3 Left: Unit Type filter pills (0=All, 1=Service, 2=Timer, 3=Socket, 4=Mount, 5=Path)
+            row {
+                at: 16, 96
+                gap: 4
+                repeat ti in 0..6 {
+                    group {
+                        size: pick(ti, 34, 54, 46, 50, 48, 40), 26
+                        let t_w.$ti = pick(ti, 34, 54, 46, 50, 48, 40)
+                        let t_sel.$ti = (svc_type_filter == ti)
+                        prop th.$ti = 0 ~quick
+                        box {
+                            from: 0, 0; size: t_w.$ti, 26; corner: 13
+                            color: if(t_sel.$ti, accent_soft, mix(veil, veil_hi, th.$ti))
+                        }
+                        box {
+                            from: 0.5, 0.5; size: t_w.$ti - 1, 25; corner: 13
+                            stroke: if(t_sel.$ti, 1.4, 1)
+                            color: if(t_sel.$ti, accent, card_border)
+                        }
+                        text pick(ti, "All", "Service", "Timer", "Socket", "Mount", "Path") {
+                            at: t_w.$ti / 2, 13; anchor: center center
+                            size: 11; weight: if(t_sel.$ti, 600, 500); family: "Geist"
+                            color: if(t_sel.$ti, accent, ink_dim)
+                        }
+                        zone box svc_tf_hit.$ti {
+                            from: 0, 0; size: t_w.$ti, 26; corner: 13; cursor: pointer
+                            active: page == services and not modal_open
+                            label: pick(ti, "All unit types", "Service units", "Timer units", "Socket units", "Mount units", "Path units")
+                            role: tab; selected: t_sel.$ti
+                        }
+                        on enter svc_tf_hit.$ti { th.$ti: 1 }
+                        on leave svc_tf_hit.$ti { th.$ti: 0 }
+                        on press svc_tf_hit.$ti { emit svc_set_type(kind: ti) }
+                    }
+                }
+            }
+
+            // Row 3 Right: State filter pills (0=All, 1=Active, 2=Enabled, 3=Disabled, 4=Failed)
+            row {
+                at: sv_card_w - 16, 96
+                anchor: right top
+                gap: 4
+                repeat si in 0..5 {
+                    group {
+                        size: pick(si, 32, 46, 54, 58, 46), 26
+                        let s_w.$si = pick(si, 32, 46, 54, 58, 46)
+                        let s_sel.$si = (svc_state_filter == si)
+                        let s_col.$si = pick(si, accent, ok_col, accent, ink, danger_ink)
+                        let s_bg.$si = pick(si, accent_soft, ok_bg, accent_soft, veil_hi, danger_bg)
+                        prop sh.$si = 0 ~quick
+                        box {
+                            from: 0, 0; size: s_w.$si, 26; corner: 13
+                            color: if(s_sel.$si, s_bg.$si, mix(veil, veil_hi, sh.$si))
+                        }
+                        box {
+                            from: 0.5, 0.5; size: s_w.$si - 1, 25; corner: 13
+                            stroke: if(s_sel.$si, 1.4, 1)
+                            color: if(s_sel.$si, s_col.$si, card_border)
+                        }
+                        text pick(si, "All", "Active", "Enabled", "Disabled", "Failed") {
+                            at: s_w.$si / 2, 13; anchor: center center
+                            size: 11; weight: if(s_sel.$si, 600, 500); family: "Geist"
+                            color: if(s_sel.$si, s_col.$si, ink_dim)
+                        }
+                        zone box svc_sf_hit.$si {
+                            from: 0, 0; size: s_w.$si, 26; corner: 13; cursor: pointer
+                            active: page == services and not modal_open
+                            label: pick(si, "All states", "Active units", "Enabled units", "Disabled and inactive units", "Failed units")
+                            role: tab; selected: s_sel.$si
+                        }
+                        on enter svc_sf_hit.$si { sh.$si: 1 }
+                        on leave svc_sf_hit.$si { sh.$si: 0 }
+                        on press svc_sf_hit.$si { emit svc_set_state(kind: si) }
+                    }
+                }
+            }
+        }
+
+        // =================================================================
+        // EMPTY / LOADING STATE
+        // =================================================================
+        group {
+            show: svc_loading or svc_filtered_count == 0
+            text if(svc_loading, "Loading systemd units…", svc_empty_msg) {
+                at: w / 2, sv_list_top + 64
+                anchor: center center
+                width: sv_card_w - 32
+                align: center
+                size: 13.5
+                weight: 500
+                family: "Geist"
+                color: ink_dim
+            }
+            text svc_empty_hint {
+                at: w / 2, sv_list_top + 90
+                anchor: center center
+                width: sv_card_w - 32
+                align: center
+                size: 11.5
+                family: "Geist"
+                color: ink_faint
+                show: not svc_loading
+            }
+        }
+
+        // =================================================================
+        // VIRTUALIZED FULL-WIDTH UNIT LIST (only child is `for`)
+        // =================================================================
+        group {
+            show: not svc_loading and svc_filtered_count > 0
+
+            column svc_list {
+                at: scrollbar_gutter, sv_list_top
+                gap: 6
+                align: center
+                view: w - scrollbar_gutter * 2, sv_list_h
+                step: scroll_step
+
+                for u in svc_items {
+                    group {
+                        size: sv_card_w, 58
+                        prop rh = 0 ~quick
+                        let dot_col = pick(u.state_code, ink_faint, ok_col, danger_ink, warn)
+
+                        box {
+                            from: 0, 0; size: sv_card_w, 58; corner: 13
+                            color: mix(card_bg, card_hover, rh)
+                        }
+                        box {
+                            from: 0.5, 0.5; size: sv_card_w - 1, 57; corner: 13
+                            stroke: 1
+                            color: if(u.state_code == 2, danger_ink, mix(card_border, accent, 0.45 * rh))
+                            opacity: if(u.state_code == 2, 55%, 100%)
+                        }
+
+                        // Status indicator dot
+                        ellipse {
+                            at: 20, 29
+                            radius: 4.5
+                            color: dot_col
+                        }
+
+                        // Unit name + type tag + subtitle
+                        text u.short_name {
+                            at: 36, 20
+                            anchor: left center
+                            width: sv_card_w - 220
+                            lines: 1
+                            size: 13
+                            weight: 600
+                            family: "Geist"
+                            color: ink
+                        }
+                        text u.subtitle {
+                            at: 36, 39
+                            anchor: left center
+                            width: sv_card_w - 170
+                            lines: 1
+                            size: 11.5
+                            family: "Geist"
+                            color: if(u.state_code == 2, danger_ink, ink_dim)
+                        }
+
+                        // Unit type pill
+                        box {
+                            at: sv_card_w - 134, 29
+                            size: 48, 20
+                            corner: 6
+                            color: veil
+                        }
+                        text u.type_tag {
+                            at: sv_card_w - 134, 29
+                            anchor: center center
+                            size: 10
+                            weight: 600
+                            family: "Geist Mono"
+                            color: ink_dim
+                        }
+
+                        // Chevron indicator (rightmost)
+                        figure ic_chev_r {
+                            at: sv_card_w - 18, 29
+                            size: 14, 14
+                            color: mix(ink_faint, ink_dim, rh)
+                        }
+
+                        // Whole-row hit zone (opens Unit Inspector)
+                        zone box svc_row_hit {
+                            from: 0, 0; size: sv_card_w, 58; corner: 13; cursor: pointer
+                            active: page == services and not modal_open
+                            label: u.name
+                            role: item
+                        }
+                        on enter svc_row_hit { rh: 1 }
+                        on leave svc_row_hit { rh: 0 }
+                        on press svc_row_hit { emit svc_open_detail(i: u.index) }
+
+                        // Non-toggleable boot state badge (static / indirect / masked / generated / transient)
+                        group {
+                            show: not u.can_toggle
+                            box {
+                                at: sv_card_w - 66, 29
+                                size: 62, 22
+                                corner: 11
+                                color: veil
+                            }
+                            text u.file_state {
+                                at: sv_card_w - 66, 29
+                                anchor: center center
+                                width: 56
+                                lines: 1
+                                align: center
+                                size: 10
+                                weight: 500
+                                family: "Geist Mono"
+                                color: ink_dim
+                            }
+                        }
+
+                        // Inline Enable/Disable switch (drawn AFTER row zone so clicks toggle directly)
+                        group {
+                            show: u.can_toggle
+                            let sw_x = sv_card_w - 86
+                            let sw_y = 18
+                            box {
+                                from: sw_x, sw_y; size: 40, 22; corner: 11
+                                color: if(u.enabled, accent, veil_hi)
+                                opacity: if(u.enabled, 88%, 100%)
+                            }
+                            box {
+                                from: sw_x + 0.5, sw_y + 0.5; size: 39, 21; corner: 11
+                                stroke: 1
+                                color: if(u.enabled, accent, card_border)
+                            }
+                            ellipse {
+                                at: sw_x + if(u.enabled, 29, 11), sw_y + 11
+                                radius: 8
+                                color: #ffffff
+                            }
+                            zone box svc_tog_hit {
+                                from: sw_x - 4, sw_y - 6; size: 48, 34; corner: 14; cursor: pointer
+                                active: page == services and u.can_toggle and not modal_open
+                                label: u.toggle_label
+                                role: toggle
+                                checked: u.enabled
+                            }
+                            on press svc_tog_hit { emit svc_toggle_enable(i: u.index) }
+                        }
+                    }
+                }
+            }
+
+            // Interactive edge-hugging scrollbar
+            Scrollbar(
+                svc_list.scroll,
+                svc_list.content,
+                sv_list_h,
+                w - scrollbar_inset,
+                sv_list_top,
+                page == services and not modal_open,
+                seek_svc
+            )
+        }
+    }
+}

@@ -92,7 +92,7 @@ part SettingsHome {
                     opacity: 0.35 + 0.35 * th
                 }
 
-                // Section icon (picked by t.icon_id: 0=appear, 1=wall, 2=disp, 3=apps, 4=loc, 5=power, 6=about)
+                // Section icon (picked by t.icon_id: 0=appear, 1=wall, 2=disp, 3=apps, 4=loc, 5=power, 6=about, 7=services)
                 figure ic_palette { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 0 }
                 figure ic_image { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 1 }
                 figure ic_monitor { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 2 }
@@ -100,6 +100,7 @@ part SettingsHome {
                 figure ic_globe { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 4 }
                 figure ic_zap { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 5 }
                 figure ic_info { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 6 }
+                figure ic_server { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 7 }
 
                 // Subtle Phase badge on upcoming sections
                 group {
@@ -148,7 +149,7 @@ part SettingsHome {
                     size: tile_w, tile_h
                     corner: tile_corner
                     cursor: pointer
-                    active: page == home and not picker_open
+                    active: page == home and not modal_open
                     label: t.title
                     role: button
                 }

@@ -8,11 +8,12 @@ part SettingsAppearance {
     let ap_pad_x = 28
     let ap_top = header_h + 10
     let ap_h = max(h - ap_top - 14, 120)
-    let ap_w = min(w - ap_pad_x * 2, 780)
-    let ap_x = (w - ap_w) / 2
-    let card_w = ap_w - 12
+    let card_w = min(w - ap_pad_x * 2, 780)
     let card_in = card_w - 36
     let slider_w = clamp(card_in - 270, 140, 260)
+
+    event seek_appear(v)
+    on seek_appear(v) { appear_scroll.scroll: v }
 
     group {
         show: pg_appear > 0.01
@@ -20,9 +21,11 @@ part SettingsAppearance {
         move: (1 - pg_appear) * 20, 0
 
         column appear_scroll {
-            at: ap_x, ap_top
+            at: scrollbar_gutter, ap_top
             gap: 14
-            view: ap_w, ap_h
+            align: center
+            view: w - scrollbar_gutter * 2, ap_h
+            step: scroll_step
 
             // =================================================================
             // CARD 1: Widget Style & Color Scheme
@@ -547,12 +550,14 @@ part SettingsAppearance {
         }
 
         // Scrollbar
-        box {
-            from: ap_x + ap_w - 4, ap_top + ap_h * appear_scroll.scroll / max(appear_scroll.content, 1)
-            size: 3, ap_h * ap_h / max(appear_scroll.content, ap_h)
-            corner: 1.5
-            color: ink
-            opacity: if(appear_scroll.content > ap_h + 1, 28%, 0%)
-        }
+        Scrollbar(
+            appear_scroll.scroll,
+            appear_scroll.content,
+            ap_h,
+            w - scrollbar_inset,
+            ap_top,
+            page == appearance and not modal_open,
+            seek_appear
+        )
     }
 }

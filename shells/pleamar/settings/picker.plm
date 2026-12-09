@@ -4,6 +4,9 @@ part SettingsPicker {
     prop pk_k = 0 ~180ms
     follow pk_k = if(picker_open, 1, 0)
 
+    event seek_picker(v)
+    on seek_picker(v) { picker_list.scroll: v }
+
     group {
         show: pk_k > 0.01
         opacity: pk_k
@@ -137,21 +140,22 @@ part SettingsPicker {
                 column picker_list {
                     at: mx + 16, my + 94
                     gap: 4
-                    view: list_w, list_h
+                    view: list_w - 14, list_h
+                    step: scroll_step
                     for opt in picker_items key opt.key {
                         group {
-                            size: list_w - 8, 36
+                            size: list_w - 16, 36
                             prop oh = 0 ~quick
                             box {
                                 from: 0, 0
-                                size: list_w - 8, 36
+                                size: list_w - 16, 36
                                 corner: 10
                                 color: if(opt.active, accent_soft, veil)
                                 opacity: if(opt.active, 100%, 40% + 60% * oh)
                             }
                             box {
                                 from: 0.5, 0.5
-                                size: list_w - 9, 35
+                                size: list_w - 17, 35
                                 corner: 10
                                 stroke: 1
                                 color: accent
@@ -160,7 +164,7 @@ part SettingsPicker {
                             text opt.label {
                                 at: 14, 18
                                 anchor: left center
-                                width: list_w - 52
+                                width: list_w - 60
                                 lines: 1
                                 size: 13
                                 weight: if(opt.active, 600, 400)
@@ -168,14 +172,14 @@ part SettingsPicker {
                                 color: if(opt.active, accent, ink)
                             }
                             figure ic_check {
-                                at: list_w - 24, 18
+                                at: list_w - 32, 18
                                 size: 14, 14
                                 color: accent
                                 show: opt.active
                             }
                             zone box opt_hit {
                                 from: 0, 0
-                                size: list_w - 8, 36
+                                size: list_w - 16, 36
                                 corner: 10
                                 cursor: pointer
                                 active: picker_open
@@ -190,13 +194,15 @@ part SettingsPicker {
                     }
                 }
                 // Scrollbar
-                box {
-                    from: mx + 16 + list_w - 4, my + 94 + list_h * picker_list.scroll / max(picker_list.content, 1)
-                    size: 3, list_h * list_h / max(picker_list.content, list_h)
-                    corner: 1.5
-                    color: ink
-                    opacity: if(picker_list.content > list_h + 1, 30%, 0%)
-                }
+                Scrollbar(
+                    picker_list.scroll,
+                    picker_list.content,
+                    list_h,
+                    mx + mw - 8,
+                    my + 94,
+                    picker_open and picker_count > 0,
+                    seek_picker
+                )
             }
         }
     }

@@ -6,10 +6,11 @@ part SettingsPower {
     let pw_pad_x = 28
     let pw_top = header_h + 10
     let pw_h = max(h - pw_top - 14, 120)
-    let pw_w = min(w - pw_pad_x * 2, 780)
-    let pw_x = (w - pw_w) / 2
-    let pw_cw = pw_w - 12
+    let pw_cw = min(w - pw_pad_x * 2, 780)
     let pw_in = pw_cw - 36
+
+    event seek_power(v)
+    on seek_power(v) { power_scroll.scroll: v }
 
     group {
         show: pg_power > 0.01
@@ -17,9 +18,11 @@ part SettingsPower {
         move: (1 - pg_power) * 20, 0
 
         column power_scroll {
-            at: pw_x, pw_top
+            at: scrollbar_gutter, pw_top
             gap: 14
-            view: pw_w, pw_h
+            align: center
+            view: w - scrollbar_gutter * 2, pw_h
+            step: scroll_step
 
             // =================================================================
             // CARD 1: Power Profile (`powerprofilesctl`)
@@ -315,12 +318,14 @@ part SettingsPower {
         }
 
         // Scrollbar
-        box {
-            from: pw_x + pw_w - 4, pw_top + pw_h * power_scroll.scroll / max(power_scroll.content, 1)
-            size: 3, pw_h * pw_h / max(power_scroll.content, pw_h)
-            corner: 1.5
-            color: ink
-            opacity: if(power_scroll.content > pw_h + 1, 28%, 0%)
-        }
+        Scrollbar(
+            power_scroll.scroll,
+            power_scroll.content,
+            pw_h,
+            w - scrollbar_inset,
+            pw_top,
+            page == power and not modal_open,
+            seek_power
+        )
     }
 }

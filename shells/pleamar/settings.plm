@@ -67,9 +67,15 @@ scene SaturnSettings {
     figure ic_cloud_sun = file "settings/icons/cloud-sun.svg"
     figure ic_leaf = file "settings/icons/leaf.svg"
     figure ic_gauge = file "settings/icons/gauge.svg"
+    figure ic_server = file "settings/icons/server.svg"
+    figure ic_play = file "settings/icons/play.svg"
+    figure ic_square = file "settings/icons/square.svg"
+    figure ic_code = file "settings/icons/code.svg"
+    figure ic_scroll_text = file "settings/icons/scroll-text.svg"
+    figure ic_ext_link = file "settings/icons/external-link.svg"
 
     // --- Navigation & search state ----------------------------------------
-    fact page: home | appearance | wallpaper | display | apps | location | power | about = home
+    fact page: home | appearance | wallpaper | display | apps | location | power | services | about = home
     text header_title = "Settings"
     text home_eyebrow = "ALL SETTINGS"
     text search_q = ""
@@ -110,7 +116,7 @@ scene SaturnSettings {
     text comp_status_text = "Changes sync live to Pleamar Shell, GTK, and Compositor"
 
     // --- Tile Grid model --------------------------------------------------
-    model tiles max 7 {
+    model tiles max 8 {
         key: text
         icon_id: number
         title: text
@@ -120,7 +126,7 @@ scene SaturnSettings {
         cb: number
         upcoming: bool = false
     }
-    fact tile_count = 7
+    fact tile_count = 8
 
     // --- Appearance swatch models -----------------------------------------
     model accent_swatches max 9 {
@@ -266,6 +272,55 @@ scene SaturnSettings {
     model pwr_hib_opts max 6 { key: text; label: text; pw: number = 46; active: bool = false }
     model pwr_lid_opts max 4 { key: text; label: text; pw: number = 68; active: bool = false }
 
+    // --- Services (systemd) page state ------------------------------------
+    fact svc_scope_sys = false
+    fact svc_type_filter = 0
+    fact svc_state_filter = 0
+    fact svc_loading = false
+    fact svc_filtered_count = 0
+    fact svc_has_query = false
+    fact svc_scroll_rev = 0
+    text svc_query = ""
+    text svc_summary = "Loading units…"
+    text svc_empty_msg = "No matching units"
+    text svc_empty_hint = "Try clearing the search query or switching filters"
+    model svc_items max 28 {
+        name: text
+        short_name: text
+        type_tag: text
+        subtitle: text
+        file_state: text
+        toggle_label: text
+        state_code: number = 0
+        enabled: bool = false
+        can_toggle: bool = false
+    }
+
+    // --- Services Unit Inspector modal state ------------------------------
+    fact svc_detail_open = false
+    fact svc_detail_rev = 0
+    fact svc_d_loading = false
+    fact svc_d_busy = false
+    fact svc_d_tab = 0
+    fact svc_d_state_code = 0
+    fact svc_d_enabled = false
+    fact svc_d_can_toggle = false
+    fact svc_d_has_fragment = false
+    text svc_d_name = ""
+    text svc_d_scope_label = "User"
+    text svc_d_desc = ""
+    text svc_d_active_text = "inactive"
+    text svc_d_file_state = "disabled"
+    text svc_d_pid = "—"
+    text svc_d_mem = "—"
+    text svc_d_since = "—"
+    text svc_d_exec = "—"
+    text svc_d_path = "—"
+    text svc_d_dropins = "—"
+    text svc_d_deps = "—"
+    text svc_d_code = ""
+    text svc_d_logs = ""
+
     // --- Toast HUD pill ---------------------------------------------------
     fact hud_open = false
     text hud_text = ""
@@ -320,12 +375,26 @@ scene SaturnSettings {
     event pwr_pick_suspend(i) ->
     event pwr_pick_hibernate(i) ->
     event pwr_pick_lid(i) ->
+    event svc_reload ->
+    event svc_set_scope(scope) ->
+    event svc_set_type(kind) ->
+    event svc_set_state(kind) ->
+    event svc_clear_search ->
+    event svc_toggle_enable(i) ->
+    event svc_open_detail(i) ->
+    event svc_close_detail ->
+    event svc_set_tab(tab) ->
+    event svc_action(act) ->
+    event svc_refresh_detail ->
+    event svc_open_file ->
+    event svc_edit_override ->
 
     // --- Geometry & transition springs ------------------------------------
     let w = screen.width
     let h = screen.height
     let full = self.maximized or self.fullscreen
     let win_r = if(full, 0, win_corner)
+    let modal_open = picker_open or svc_detail_open
 
     include "common/glass_frame.plm"
 
@@ -336,6 +405,7 @@ scene SaturnSettings {
     prop pg_apps = 0 ~220ms
     prop pg_loc = 0 ~220ms
     prop pg_power = 0 ~220ms
+    prop pg_svc = 0 ~220ms
     prop pg_about = 0 ~220ms
     follow pg_home = if(page == home, 1, 0)
     follow pg_appear = if(page == appearance, 1, 0)
@@ -344,6 +414,7 @@ scene SaturnSettings {
     follow pg_apps = if(page == apps, 1, 0)
     follow pg_loc = if(page == location, 1, 0)
     follow pg_power = if(page == power, 1, 0)
+    follow pg_svc = if(page == services, 1, 0)
     follow pg_about = if(page == about, 1, 0)
 
     on change screen.width { emit view_sized(w: screen.width, h: screen.height) }
@@ -356,9 +427,10 @@ scene SaturnSettings {
     follow hud_k = if(hud_open, 1, 0)
 
     // --- Keyboard shortcuts -----------------------------------------------
-    on key Escape while picker_open { emit close_picker }
-    on key Escape while not picker_open and page != home { emit go_home }
-    on key Escape while not picker_open and page == home { quit }
+    on key Escape while svc_detail_open { emit svc_close_detail }
+    on key Escape while picker_open and not svc_detail_open { emit close_picker }
+    on key Escape while not modal_open and page != home { emit go_home }
+    on key Escape while not modal_open and page == home { quit }
     on key Ctrl+q { quit }
     on key F11 { toggle fullscreen self }
     on submit search_q { emit search_submit }
@@ -384,7 +456,7 @@ scene SaturnSettings {
             from: 0, 0
             size: max(w - 116, 0), header_h
             handle: self
-            active: not picker_open
+            active: not modal_open
             label: "Move Saturn Settings"
         }
         on double hdr_drag { toggle maximize self }
@@ -424,7 +496,7 @@ scene SaturnSettings {
                 size: 116, 30
                 corner: 15
                 cursor: pointer
-                active: page != home and not picker_open
+                active: page != home and not modal_open
                 label: "All Settings"
                 role: button
             }
@@ -469,7 +541,7 @@ scene SaturnSettings {
                 size: 12.5
                 family: "Geist"
                 color: ink
-                show: page == home and not picker_open
+                show: page == home and not modal_open
                 label: "Search settings"
             }
         }
@@ -487,7 +559,7 @@ scene SaturnSettings {
             line { from: min_x - 5, btn_y + 1; to: min_x + 5, btn_y + 1; width: 1.4; color: ink_dim }
             zone box btn_min {
                 at: min_x, btn_y; size: 28, 24; corner: 7; cursor: pointer
-                active: not picker_open and self.can_minimize; label: "Minimize"; role: button
+                active: not modal_open and self.can_minimize; label: "Minimize"; role: button
             }
             on enter btn_min { min_h: 1 }
             on leave btn_min { min_h: 0 }
@@ -505,7 +577,7 @@ scene SaturnSettings {
             }
             zone box btn_max {
                 at: max_x, btn_y; size: 28, 24; corner: 7; cursor: pointer
-                active: not picker_open and self.can_maximize
+                active: not modal_open and self.can_maximize
                 label: if(self.maximized, "Restore", "Maximize"); role: button
             }
             on enter btn_max { max_h: 1 }
@@ -520,7 +592,7 @@ scene SaturnSettings {
             line { from: close_x + 4.5, btn_y - 4.5; to: close_x - 4.5, btn_y + 4.5; width: 1.5; color: mix(ink_dim, danger_ink, close_h) }
             zone box btn_close {
                 at: close_x, btn_y; size: 28, 24; corner: 7; cursor: pointer
-                active: not picker_open; label: "Close"; role: button
+                active: not modal_open; label: "Close"; role: button
             }
             on enter btn_close { close_h: 1 }
             on leave btn_close { close_h: 0 }
@@ -535,24 +607,26 @@ scene SaturnSettings {
         include "settings/apps.plm"
         include "settings/location.plm"
         include "settings/power.plm"
+        include "settings/services.plm"
         include "settings/about.plm"
 
-        // 4. Floating Searchable Picker Modal (Fonts / Cursors / Icons)
+        // 4. Floating Modals (Searchable Picker & Unit Inspector)
         include "settings/picker.plm"
+        include "settings/service_inspector.plm"
 
         // 5. Native compositor Super+drag overlay anywhere on the window
         zone box super_drag {
             from: 0, 0
             size: w, h
             handle: self
-            active: key.super > 0 and not picker_open
+            active: key.super > 0 and not modal_open
             cursor: move
             label: "Move Saturn Settings"
         }
 
         // 6. Invisible edge & corner resize handles when unmaximized
         group {
-            show: not full and not picker_open
+            show: not full and not modal_open
             zone box edge_n { from: resize_corner, 0; size: max(w - 2 * resize_corner, 0), resize_edge; handle: self, top; cursor: ns_resize }
             zone box edge_s { from: resize_corner, h - resize_edge; size: max(w - 2 * resize_corner, 0), resize_edge; handle: self, bottom; cursor: ns_resize }
             zone box edge_w { from: 0, resize_corner; size: resize_edge, max(h - 2 * resize_corner, 0); handle: self, left; cursor: ew_resize }

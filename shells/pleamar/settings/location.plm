@@ -7,10 +7,11 @@ part SettingsLocation {
     let loc_pad_x = 28
     let loc_top = header_h + 10
     let loc_h = max(h - loc_top - 14, 120)
-    let loc_w = min(w - loc_pad_x * 2, 780)
-    let loc_x = (w - loc_w) / 2
-    let loc_cw = loc_w - 12
+    let loc_cw = min(w - loc_pad_x * 2, 780)
     let loc_in = loc_cw - 36
+
+    event seek_loc(v)
+    on seek_loc(v) { loc_scroll.scroll: v }
 
     group {
         show: pg_loc > 0.01
@@ -18,9 +19,11 @@ part SettingsLocation {
         move: (1 - pg_loc) * 20, 0
 
         column loc_scroll {
-            at: loc_x, loc_top
+            at: scrollbar_gutter, loc_top
             gap: 14
-            view: loc_w, loc_h
+            align: center
+            view: w - scrollbar_gutter * 2, loc_h
+            step: scroll_step
 
             // =================================================================
             // CARD 1: Live Clock & Timezone
@@ -233,12 +236,14 @@ part SettingsLocation {
         }
 
         // Scrollbar
-        box {
-            from: loc_x + loc_w - 4, loc_top + loc_h * loc_scroll.scroll / max(loc_scroll.content, 1)
-            size: 3, loc_h * loc_h / max(loc_scroll.content, loc_h)
-            corner: 1.5
-            color: ink
-            opacity: if(loc_scroll.content > loc_h + 1, 28%, 0%)
-        }
+        Scrollbar(
+            loc_scroll.scroll,
+            loc_scroll.content,
+            loc_h,
+            w - scrollbar_inset,
+            loc_top,
+            page == location and not modal_open,
+            seek_loc
+        )
     }
 }

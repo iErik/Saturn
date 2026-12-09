@@ -7,9 +7,7 @@ part SettingsWallpaper {
     let wp_pad_x = 28
     let wp_top = header_h + 10
     let wp_h = max(h - wp_top - 14, 120)
-    let wp_w = min(w - wp_pad_x * 2, 780)
-    let wp_x = (w - wp_w) / 2
-    let wp_card_w = wp_w - 12
+    let wp_card_w = min(w - wp_pad_x * 2, 780)
     let wp_card_in = wp_card_w - 36
     let wp_cols = if(wp_card_in >= 620, 4, 3)
     let wp_gap = 10
@@ -18,15 +16,20 @@ part SettingsWallpaper {
     let wp_rows = if(wp_item_count > 0, floor((wp_item_count + wp_cols - 1) / wp_cols), 1)
     let wp_grid_h = if(wp_item_count > 0, wp_rows * wp_th + max(wp_rows - 1, 0) * wp_gap, 110)
 
+    event seek_wp(v)
+    on seek_wp(v) { wp_scroll.scroll: v }
+
     group {
         show: pg_wall > 0.01
         opacity: pg_wall
         move: (1 - pg_wall) * 20, 0
 
         column wp_scroll {
-            at: wp_x, wp_top
+            at: scrollbar_gutter, wp_top
             gap: 14
-            view: wp_w, wp_h
+            align: center
+            view: w - scrollbar_gutter * 2, wp_h
+            step: scroll_step
 
             // =================================================================
             // CARD 1: Active Wallpaper Hero & Location Picker
@@ -341,12 +344,14 @@ part SettingsWallpaper {
         }
 
         // Scrollbar
-        box {
-            from: wp_x + wp_w - 4, wp_top + wp_h * wp_scroll.scroll / max(wp_scroll.content, 1)
-            size: 3, wp_h * wp_h / max(wp_scroll.content, wp_h)
-            corner: 1.5
-            color: ink
-            opacity: if(wp_scroll.content > wp_h + 1, 28%, 0%)
-        }
+        Scrollbar(
+            wp_scroll.scroll,
+            wp_scroll.content,
+            wp_h,
+            w - scrollbar_inset,
+            wp_top,
+            page == wallpaper and not modal_open,
+            seek_wp
+        )
     }
 }

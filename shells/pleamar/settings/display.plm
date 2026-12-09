@@ -9,12 +9,13 @@ part SettingsDisplay {
     let dp_pad_x = 28
     let dp_top = header_h + 10
     let dp_h = max(h - dp_top - 14, 120)
-    let dp_w = min(w - dp_pad_x * 2, 780)
-    let dp_x = (w - dp_w) / 2
-    let dp_card_w = dp_w - 12
+    let dp_card_w = min(w - dp_pad_x * 2, 780)
     let dp_card_in = dp_card_w - 36
     let canvas_w = dp_card_in
     let canvas_h = 164
+
+    event seek_disp(v)
+    on seek_disp(v) { disp_scroll.scroll: v }
 
     group {
         show: pg_disp > 0.01
@@ -22,9 +23,11 @@ part SettingsDisplay {
         move: (1 - pg_disp) * 20, 0
 
         column disp_scroll {
-            at: dp_x, dp_top
+            at: scrollbar_gutter, dp_top
             gap: 14
-            view: dp_w, dp_h
+            align: center
+            view: w - scrollbar_gutter * 2, dp_h
+            step: scroll_step
 
             // =================================================================
             // CARD 1: Visual Output Arrangement Canvas
@@ -389,12 +392,14 @@ part SettingsDisplay {
         }
 
         // Scrollbar
-        box {
-            from: dp_x + dp_w - 4, dp_top + dp_h * disp_scroll.scroll / max(disp_scroll.content, 1)
-            size: 3, dp_h * dp_h / max(disp_scroll.content, dp_h)
-            corner: 1.5
-            color: ink
-            opacity: if(disp_scroll.content > dp_h + 1, 28%, 0%)
-        }
+        Scrollbar(
+            disp_scroll.scroll,
+            disp_scroll.content,
+            dp_h,
+            w - scrollbar_inset,
+            dp_top,
+            page == display and not modal_open,
+            seek_disp
+        )
     }
 }

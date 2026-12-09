@@ -1,0 +1,576 @@
+// Floating liquid-glass Unit Inspector modal for systemd Services:
+//   * Header with live state dot, full unit name, scope/type pills, description
+//   * Lifecycle actions: Start / Stop / Restart + Enable/Disable + Edit / Open File
+//   * Tabbed view: Overview metadata · Unit File source (`systemctl cat`) · Recent Logs (`journalctl`)
+
+part SettingsServiceInspector {
+    prop svd_k = 0 ~180ms
+    follow svd_k = if(svc_detail_open, 1, 0)
+
+    event seek_svd_ov(v)
+    event seek_svd_code(v)
+    event seek_svd_logs(v)
+    on seek_svd_ov(v) { svc_ov_scroll.scroll: v }
+    on seek_svd_code(v) { svc_code_scroll.scroll: v }
+    on seek_svd_logs(v) { svc_logs_scroll.scroll: v }
+
+    on change svc_detail_rev {
+        svc_ov_scroll.scroll: 0
+        svc_code_scroll.scroll: 0
+        svc_logs_scroll.scroll: 0
+    }
+
+    group {
+        show: svd_k > 0.01
+        opacity: svd_k
+
+        // Dim scrim + click-outside dismissal
+        box {
+            from: 0, 0
+            size: w, h
+            corner: win_r
+            color: #0000008c
+        }
+        zone box svd_scrim {
+            from: 0, 0
+            size: w, h
+            active: svc_detail_open
+            label: "Close unit inspector"
+        }
+        on press svd_scrim { emit svc_close_detail }
+
+        let svd_w = min(w - 48, 720)
+        let svd_h = min(h - 56, 560)
+        let svd_x = (w - svd_w) / 2
+        let svd_y = (h - svd_h) / 2
+        let svd_in_w = svd_w - 36
+
+        group {
+            pivot: w / 2, h / 2
+            scale: 0.95 + 0.05 * svd_k
+
+            // Solid modal sheet (100% opaque so background controls never ghost through)
+            box {
+                from: svd_x, svd_y; size: svd_w, svd_h; corner: 20
+                color: solid_bg
+            }
+            box {
+                from: svd_x + 0.5, svd_y + 0.5; size: svd_w - 1, svd_h - 1; corner: 20
+                stroke: 1; color: rim_line
+            }
+
+            // Absorb clicks inside sheet
+            zone box svd_sheet {
+                from: svd_x, svd_y; size: svd_w, svd_h; corner: 20
+                active: svc_detail_open
+                label: "Unit inspector dialog"
+            }
+
+            // =============================================================
+            // HEADER: Status dot + Unit Name + Scope/Type pills + Close
+            // =============================================================
+            let d_dot = pick(svc_d_state_code, ink_faint, ok_col, danger_ink, warn)
+            ellipse {
+                at: svd_x + 24, svd_y + 26
+                radius: 5
+                color: d_dot
+            }
+            text svc_d_name {
+                at: svd_x + 38, svd_y + 26
+                anchor: left center
+                width: svd_in_w - 172
+                lines: 1
+                size: 15.5
+                weight: 600
+                family: "Geist"
+                color: ink
+                selectable: true
+            }
+
+            // Scope badge (User / System)
+            box {
+                at: svd_x + svd_w - 104, svd_y + 26
+                size: 56, 20; corner: 10
+                color: accent_soft
+            }
+            text svc_d_scope_label {
+                at: svd_x + svd_w - 104, svd_y + 26
+                anchor: center center
+                size: 10; weight: 600; family: "Geist Mono"; color: accent
+            }
+
+            // Close button
+            prop svd_cl_h = 0 ~quick
+            box {
+                at: svd_x + svd_w - 28, svd_y + 26
+                size: 28, 28; corner: 14
+                color: veil_hi; opacity: svd_cl_h
+            }
+            line { from: svd_x + svd_w - 32.5, svd_y + 21.5; to: svd_x + svd_w - 23.5, svd_y + 30.5; width: 1.5; color: mix(ink_dim, ink, svd_cl_h) }
+            line { from: svd_x + svd_w - 23.5, svd_y + 21.5; to: svd_x + svd_w - 32.5, svd_y + 30.5; width: 1.5; color: mix(ink_dim, ink, svd_cl_h) }
+            zone box svd_cl_hit {
+                at: svd_x + svd_w - 28, svd_y + 26; size: 30, 30; corner: 15; cursor: pointer
+                active: svc_detail_open; label: "Close"; role: button
+            }
+            on enter svd_cl_hit { svd_cl_h: 1 }
+            on leave svd_cl_hit { svd_cl_h: 0 }
+            on press svd_cl_hit { emit svc_close_detail }
+
+            // Description subtitle
+            text svc_d_desc {
+                at: svd_x + 38, svd_y + 48
+                anchor: left center
+                width: svd_in_w - 40
+                lines: 1
+                size: 12
+                family: "Geist"
+                color: ink_dim
+            }
+
+            // =============================================================
+            // ACTION BAR: Start / Stop / Restart / Enable-Disable + Edit / Open
+            // =============================================================
+            let act_y = svd_y + 66
+
+            // Left lifecycle buttons
+            row {
+                at: svd_x + 18, act_y
+                gap: 7
+
+                // Start
+                group {
+                    size: 72, 30
+                    prop h_st = 0 ~quick
+                    let can_start = not svc_d_busy and svc_d_state_code != 1
+                    box {
+                        from: 0, 0; size: 72, 30; corner: 15
+                        color: if(can_start, mix(ok_bg, ok_col, 0.2 * h_st), veil)
+                        opacity: if(can_start, 100%, 42%)
+                    }
+                    box {
+                        from: 0.5, 0.5; size: 71, 29; corner: 15; stroke: 1
+                        color: if(can_start, ok_col, card_border)
+                        opacity: if(can_start, 75%, 45%)
+                    }
+                    figure ic_play { at: 18, 15; size: 12, 12; color: if(can_start, ok_col, ink_dim) }
+                    text "Start" { at: 30, 15; anchor: left center; size: 12; weight: 500; family: "Geist"; color: if(can_start, ink, ink_dim) }
+                    zone box svd_start_hit {
+                        from: 0, 0; size: 72, 30; corner: 15; cursor: pointer
+                        active: svc_detail_open and can_start; label: "Start unit"; role: button
+                    }
+                    on enter svd_start_hit { h_st: 1 }
+                    on leave svd_start_hit { h_st: 0 }
+                    on press svd_start_hit { emit svc_action(act: 0) }
+                }
+
+                // Stop
+                group {
+                    size: 70, 30
+                    prop h_sp = 0 ~quick
+                    let can_stop = not svc_d_busy and svc_d_state_code == 1
+                    box {
+                        from: 0, 0; size: 70, 30; corner: 15
+                        color: if(can_stop, mix(danger_bg, danger_ink, 0.18 * h_sp), veil)
+                        opacity: if(can_stop, 100%, 42%)
+                    }
+                    box {
+                        from: 0.5, 0.5; size: 69, 29; corner: 15; stroke: 1
+                        color: if(can_stop, danger_ink, card_border)
+                        opacity: if(can_stop, 75%, 45%)
+                    }
+                    figure ic_square { at: 18, 15; size: 11, 11; color: if(can_stop, danger_ink, ink_dim) }
+                    text "Stop" { at: 30, 15; anchor: left center; size: 12; weight: 500; family: "Geist"; color: if(can_stop, ink, ink_dim) }
+                    zone box svd_stop_hit {
+                        from: 0, 0; size: 70, 30; corner: 15; cursor: pointer
+                        active: svc_detail_open and can_stop; label: "Stop unit"; role: button
+                    }
+                    on enter svd_stop_hit { h_sp: 1 }
+                    on leave svd_stop_hit { h_sp: 0 }
+                    on press svd_stop_hit { emit svc_action(act: 1) }
+                }
+
+                // Restart
+                group {
+                    size: 82, 30
+                    prop h_rs = 0 ~quick
+                    let can_rst = not svc_d_busy
+                    box {
+                        from: 0, 0; size: 82, 30; corner: 15
+                        color: mix(veil, veil_hi, h_rs)
+                        opacity: if(can_rst, 100%, 45%)
+                    }
+                    box {
+                        from: 0.5, 0.5; size: 81, 29; corner: 15; stroke: 1
+                        color: mix(card_border, accent, 0.45 * h_rs)
+                    }
+                    figure ic_rotate { at: 18, 15; size: 12, 12; color: mix(ink_dim, accent, h_rs) }
+                    text "Restart" { at: 30, 15; anchor: left center; size: 12; weight: 500; family: "Geist"; color: ink }
+                    zone box svd_rst_hit {
+                        from: 0, 0; size: 82, 30; corner: 15; cursor: pointer
+                        active: svc_detail_open and can_rst; label: "Restart unit"; role: button
+                    }
+                    on enter svd_rst_hit { h_rs: 1 }
+                    on leave svd_rst_hit { h_rs: 0 }
+                    on press svd_rst_hit { emit svc_action(act: 2) }
+                }
+
+                // Enable / Disable button (or static/masked badge)
+                group {
+                    size: 86, 30
+                    prop h_en = 0 ~quick
+                    let can_en = not svc_d_busy and svc_d_can_toggle
+                    box {
+                        from: 0, 0; size: 86, 30; corner: 15
+                        color: if(svc_d_enabled, mix(accent_soft, accent, 0.2 * h_en), mix(veil, veil_hi, h_en))
+                        opacity: if(can_en, 100%, 50%)
+                    }
+                    box {
+                        from: 0.5, 0.5; size: 85, 29; corner: 15; stroke: 1
+                        color: if(svc_d_enabled, accent, card_border)
+                    }
+                    text pick(if(not svc_d_can_toggle, 0, if(svc_d_enabled, 2, 1)), svc_d_file_state, "Enable", "Disable") {
+                        at: 43, 15; anchor: center center; width: 76; lines: 1; align: center
+                        size: 11.5; weight: 600; family: "Geist"
+                        color: if(svc_d_enabled, accent, ink)
+                    }
+                    zone box svd_en_hit {
+                        from: 0, 0; size: 86, 30; corner: 15; cursor: pointer
+                        active: svc_detail_open and can_en
+                        label: if(svc_d_enabled, "Disable unit at boot", "Enable unit at boot")
+                        role: button
+                    }
+                    on enter svd_en_hit { h_en: 1 }
+                    on leave svd_en_hit { h_en: 0 }
+                    on press svd_en_hit { emit svc_action(act: if(svc_d_enabled, 4, 3)) }
+                }
+            }
+
+            // Right file/editor buttons (Edit Override in terminal + Open File in editor)
+            row {
+                at: svd_x + svd_w - 18, act_y
+                anchor: right top
+                gap: 7
+
+                // Edit override (`systemctl edit`)
+                group {
+                    size: 66, 30
+                    prop h_ed = 0 ~quick
+                    box { from: 0, 0; size: 66, 30; corner: 15; color: mix(veil, veil_hi, h_ed) }
+                    box { from: 0.5, 0.5; size: 65, 29; corner: 15; stroke: 1; color: mix(card_border, accent, 0.45 * h_ed) }
+                    figure ic_terminal { at: 17, 15; size: 12.5, 12.5; color: mix(ink_dim, accent, h_ed) }
+                    text "Edit" { at: 29, 15; anchor: left center; size: 12; weight: 500; family: "Geist"; color: ink }
+                    zone box svd_ed_hit {
+                        from: 0, 0; size: 66, 30; corner: 15; cursor: pointer
+                        active: svc_detail_open; label: "Edit unit override in terminal"; role: button
+                    }
+                    on enter svd_ed_hit { h_ed: 1 }
+                    on leave svd_ed_hit { h_ed: 0 }
+                    on press svd_ed_hit { emit svc_edit_override }
+                }
+
+                // Open unit file in default text editor
+                group {
+                    size: 92, 30
+                    prop h_op = 0 ~quick
+                    box {
+                        from: 0, 0; size: 92, 30; corner: 15
+                        color: mix(veil, veil_hi, h_op)
+                        opacity: if(svc_d_has_fragment, 100%, 40%)
+                    }
+                    box {
+                        from: 0.5, 0.5; size: 91, 29; corner: 15; stroke: 1
+                        color: mix(card_border, accent, 0.45 * h_op)
+                    }
+                    figure ic_ext_link { at: 17, 15; size: 12, 12; color: mix(ink_dim, accent, h_op) }
+                    text "Open File" { at: 28, 15; anchor: left center; size: 11.5; weight: 500; family: "Geist"; color: ink }
+                    zone box svd_op_hit {
+                        from: 0, 0; size: 92, 30; corner: 15; cursor: pointer
+                        active: svc_detail_open and svc_d_has_fragment; label: "Open unit file in editor"; role: button
+                    }
+                    on enter svd_op_hit { h_op: 1 }
+                    on leave svd_op_hit { h_op: 0 }
+                    on press svd_op_hit { emit svc_open_file }
+                }
+            }
+
+            // =============================================================
+            // TAB BAR: Overview | Unit File | Logs  + Refresh Detail
+            // =============================================================
+            let tab_y = svd_y + 108
+            let tab_w = svd_in_w - 38
+            let svd_seg_w = tab_w / 3
+            box { from: svd_x + 18, tab_y; size: tab_w, 32; corner: 16; color: veil }
+            box { from: svd_x + 18.5, tab_y + 0.5; size: tab_w - 1, 31; corner: 16; stroke: 1; color: card_border }
+
+            prop svd_tab_slide = 0 ~180ms
+            follow svd_tab_slide = svc_d_tab
+            box {
+                from: svd_x + 21 + svd_tab_slide * svd_seg_w, tab_y + 3
+                size: svd_seg_w - 6, 26; corner: 13
+                color: accent; opacity: 26%
+            }
+            box {
+                from: svd_x + 21.5 + svd_tab_slide * svd_seg_w, tab_y + 3.5
+                size: svd_seg_w - 7, 25; corner: 13; stroke: 1
+                color: accent; opacity: 72%
+            }
+
+            // Tab 0: Overview
+            figure ic_info { at: svd_x + 18 + svd_seg_w * 0.5 - 32, tab_y + 16; size: 12.5, 12.5; color: if(svc_d_tab == 0, accent, ink_dim) }
+            text "Overview" {
+                at: svd_x + 18 + svd_seg_w * 0.5 + 8, tab_y + 16
+                anchor: center center; size: 12; weight: if(svc_d_tab == 0, 600, 500)
+                family: "Geist"; color: if(svc_d_tab == 0, ink, ink_dim)
+            }
+            zone box svd_t0 {
+                from: svd_x + 18, tab_y; size: svd_seg_w, 32; corner: 16; cursor: pointer
+                active: svc_detail_open; label: "Overview tab"; role: tab; selected: svc_d_tab == 0
+            }
+            on press svd_t0 { emit svc_set_tab(tab: 0) }
+
+            // Tab 1: Unit File
+            figure ic_code { at: svd_x + 18 + svd_seg_w * 1.5 - 30, tab_y + 16; size: 13, 13; color: if(svc_d_tab == 1, accent, ink_dim) }
+            text "Unit File" {
+                at: svd_x + 18 + svd_seg_w * 1.5 + 8, tab_y + 16
+                anchor: center center; size: 12; weight: if(svc_d_tab == 1, 600, 500)
+                family: "Geist"; color: if(svc_d_tab == 1, ink, ink_dim)
+            }
+            zone box svd_t1 {
+                from: svd_x + 18 + svd_seg_w, tab_y; size: svd_seg_w, 32; corner: 16; cursor: pointer
+                active: svc_detail_open; label: "Unit File code tab"; role: tab; selected: svc_d_tab == 1
+            }
+            on press svd_t1 { emit svc_set_tab(tab: 1) }
+
+            // Tab 2: Logs
+            figure ic_scroll_text { at: svd_x + 18 + svd_seg_w * 2.5 - 20, tab_y + 16; size: 12.5, 12.5; color: if(svc_d_tab == 2, accent, ink_dim) }
+            text "Logs" {
+                at: svd_x + 18 + svd_seg_w * 2.5 + 10, tab_y + 16
+                anchor: center center; size: 12; weight: if(svc_d_tab == 2, 600, 500)
+                family: "Geist"; color: if(svc_d_tab == 2, ink, ink_dim)
+            }
+            zone box svd_t2 {
+                from: svd_x + 18 + svd_seg_w * 2, tab_y; size: svd_seg_w, 32; corner: 16; cursor: pointer
+                active: svc_detail_open; label: "Journal logs tab"; role: tab; selected: svc_d_tab == 2
+            }
+            on press svd_t2 { emit svc_set_tab(tab: 2) }
+
+            // Refresh inspector button
+            prop svd_ref_h = 0 ~quick
+            box { at: svd_x + svd_w - 34, tab_y + 16; size: 32, 32; corner: 16; color: mix(veil, veil_hi, svd_ref_h) }
+            box { at: svd_x + svd_w - 34, tab_y + 16; size: 31, 31; corner: 16; stroke: 1; color: card_border }
+            figure ic_refresh { at: svd_x + svd_w - 34, tab_y + 16; size: 13, 13; color: mix(ink_dim, ink, svd_ref_h) }
+            zone box svd_ref_hit {
+                at: svd_x + svd_w - 34, tab_y + 16; size: 32, 32; corner: 16; cursor: pointer
+                active: svc_detail_open; label: "Refresh unit details"; role: button
+            }
+            on enter svd_ref_hit { svd_ref_h: 1 }
+            on leave svd_ref_hit { svd_ref_h: 0 }
+            on press svd_ref_hit { emit svc_refresh_detail }
+
+            // =============================================================
+            // CONTENT AREA
+            // =============================================================
+            let body_x = svd_x + 18
+            let body_y = svd_y + 152
+            let body_w = svd_in_w
+            let body_h = max(svd_h - 168, 120)
+
+            // Loading indicator
+            text "Loading unit details…" {
+                at: svd_x + svd_w / 2, body_y + body_h / 2
+                anchor: center center
+                size: 13; weight: 500; family: "Geist"; color: ink_dim
+                show: svc_d_loading
+            }
+
+            // -------------------------------------------------------------
+            // TAB 0: Overview Metadata
+            // -------------------------------------------------------------
+            group {
+                show: not svc_d_loading and svc_d_tab == 0
+
+                column svc_ov_scroll {
+                    at: body_x, body_y
+                    gap: 10
+                    view: body_w - 14, body_h
+                    step: scroll_step
+
+                    // 4-tile quick stats strip (State, Boot, PID, Memory)
+                    let ov_w = body_w - 14
+                    let stat_gap = 8
+                    let stat_w = floor((ov_w - stat_gap * 3) / 4)
+                    row {
+                        gap: stat_gap
+
+                        // Tile 1: Runtime State
+                        group {
+                            size: stat_w, 58
+                            box { from: 0, 0; size: stat_w, 58; corner: 12; color: veil }
+                            box { from: 0.5, 0.5; size: stat_w - 1, 57; corner: 12; stroke: 1; color: card_border }
+                            text "STATUS" { at: 12, 16; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                            text svc_d_active_text {
+                                at: 12, 38; anchor: left center; width: stat_w - 24; lines: 1
+                                size: 12.5; weight: 600; family: "Geist Mono"; color: d_dot
+                            }
+                        }
+
+                        // Tile 2: Boot State
+                        group {
+                            size: stat_w, 58
+                            box { from: 0, 0; size: stat_w, 58; corner: 12; color: veil }
+                            box { from: 0.5, 0.5; size: stat_w - 1, 57; corner: 12; stroke: 1; color: card_border }
+                            text "BOOT STATE" { at: 12, 16; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                            text svc_d_file_state {
+                                at: 12, 38; anchor: left center; width: stat_w - 24; lines: 1
+                                size: 12.5; weight: 600; family: "Geist Mono"
+                                color: if(svc_d_enabled, accent, ink)
+                            }
+                        }
+
+                        // Tile 3: Main PID
+                        group {
+                            size: stat_w, 58
+                            box { from: 0, 0; size: stat_w, 58; corner: 12; color: veil }
+                            box { from: 0.5, 0.5; size: stat_w - 1, 57; corner: 12; stroke: 1; color: card_border }
+                            text "MAIN PID" { at: 12, 16; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                            text svc_d_pid {
+                                at: 12, 38; anchor: left center; width: stat_w - 24; lines: 1
+                                size: 12.5; weight: 600; family: "Geist Mono"; color: ink; selectable: true
+                            }
+                        }
+
+                        // Tile 4: Memory
+                        group {
+                            size: stat_w, 58
+                            box { from: 0, 0; size: stat_w, 58; corner: 12; color: veil }
+                            box { from: 0.5, 0.5; size: stat_w - 1, 57; corner: 12; stroke: 1; color: card_border }
+                            text "MEMORY" { at: 12, 16; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                            text svc_d_mem {
+                                at: 12, 38; anchor: left center; width: stat_w - 24; lines: 1
+                                size: 12.5; weight: 600; family: "Geist Mono"; color: ink
+                            }
+                        }
+                    }
+
+                    // Key-value metadata card
+                    let kv_w = ov_w
+                    let kv_in = kv_w - 28
+                    group {
+                        size: kv_w, 294
+                        box { from: 0, 0; size: kv_w, 294; corner: 14; color: veil }
+                        box { from: 0.5, 0.5; size: kv_w - 1, 293; corner: 14; stroke: 1; color: card_border }
+
+                        // Active Since
+                        text "ACTIVE SINCE" { at: 14, 18; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                        text svc_d_since { at: 14, 36; anchor: left center; width: kv_in; lines: 1; size: 12; family: "Geist Mono"; color: ink; selectable: true }
+                        box { from: 14, 52; size: kv_in, 1; color: sep }
+
+                        // ExecStart
+                        text "EXEC START" { at: 14, 68; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                        text svc_d_exec { at: 14, 86; anchor: left center; width: kv_in; lines: 1; size: 11.5; family: "Geist Mono"; color: ink; selectable: true }
+                        box { from: 14, 102; size: kv_in, 1; color: sep }
+
+                        // Fragment Path
+                        text "UNIT FILE PATH" { at: 14, 118; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                        text svc_d_path { at: 14, 136; anchor: left center; width: kv_in; lines: 1; size: 11.5; family: "Geist Mono"; color: accent; selectable: true }
+                        box { from: 14, 152; size: kv_in, 1; color: sep }
+
+                        // Drop-in overrides
+                        text "DROP-IN OVERRIDES" { at: 14, 168; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                        text svc_d_dropins { at: 14, 186; anchor: left center; width: kv_in; lines: 1; size: 11.5; family: "Geist Mono"; color: ink; selectable: true }
+                        box { from: 14, 202; size: kv_in, 1; color: sep }
+
+                        // Dependencies
+                        text "DEPENDENCIES & TRIGGERS" { at: 14, 218; anchor: left center; size: 9.5; weight: 600; family: "Geist"; color: ink_dim }
+                        text svc_d_deps { at: 14, 232; anchor: left top; width: kv_in; lines: 3; line_height: 1.38; size: 11; family: "Geist Mono"; color: ink_dim; selectable: true }
+                    }
+
+                    space 6
+                }
+
+                // Overview scrollbar
+                Scrollbar(
+                    svc_ov_scroll.scroll,
+                    svc_ov_scroll.content,
+                    body_h,
+                    svd_x + svd_w - 8,
+                    body_y,
+                    svc_detail_open and not svc_d_loading and svc_d_tab == 0,
+                    seek_svd_ov
+                )
+            }
+
+            // -------------------------------------------------------------
+            // TAB 1: Unit File Source Code (`systemctl cat`)
+            // -------------------------------------------------------------
+            group {
+                show: not svc_d_loading and svc_d_tab == 1
+
+                box { from: body_x, body_y; size: body_w, body_h; corner: 14; color: veil }
+                box { from: body_x + 0.5, body_y + 0.5; size: body_w - 1, body_h - 1; corner: 14; stroke: 1; color: card_border }
+
+                column svc_code_scroll {
+                    at: body_x, body_y
+                    padding: 14
+                    view: body_w - 16, body_h
+                    step: scroll_step
+
+                    text svc_d_code {
+                        width: body_w - 44
+                        size: 11.5
+                        line_height: 1.48
+                        family: "Geist Mono"
+                        color: ink
+                        selectable: true
+                    }
+                }
+
+                Scrollbar(
+                    svc_code_scroll.scroll,
+                    svc_code_scroll.content,
+                    body_h,
+                    svd_x + svd_w - 8,
+                    body_y,
+                    svc_detail_open and not svc_d_loading and svc_d_tab == 1,
+                    seek_svd_code
+                )
+            }
+
+            // -------------------------------------------------------------
+            // TAB 2: Recent Journal Logs (`journalctl`)
+            // -------------------------------------------------------------
+            group {
+                show: not svc_d_loading and svc_d_tab == 2
+
+                box { from: body_x, body_y; size: body_w, body_h; corner: 14; color: veil }
+                box { from: body_x + 0.5, body_y + 0.5; size: body_w - 1, body_h - 1; corner: 14; stroke: 1; color: card_border }
+
+                column svc_logs_scroll {
+                    at: body_x, body_y
+                    padding: 14
+                    view: body_w - 16, body_h
+                    step: scroll_step
+
+                    text svc_d_logs {
+                        width: body_w - 44
+                        size: 11
+                        line_height: 1.45
+                        family: "Geist Mono"
+                        color: ink
+                        selectable: true
+                    }
+                }
+
+                Scrollbar(
+                    svc_logs_scroll.scroll,
+                    svc_logs_scroll.content,
+                    body_h,
+                    svd_x + svd_w - 8,
+                    body_y,
+                    svc_detail_open and not svc_d_loading and svc_d_tab == 2,
+                    seek_svd_logs
+                )
+            }
+        }
+    }
+}

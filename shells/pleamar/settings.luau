@@ -259,6 +259,35 @@ local SECTIONS: { SectionDef } = {
 		},
 	},
 	{
+		id = 7,
+		page = "services",
+		title = "Services",
+		default_sub = "Systemd units, code & logs",
+		cr = 0.42, cg = 0.88, cb = 0.68,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "service", label = "Systemd Services" },
+			{ term = "services", label = "Systemd Services" },
+			{ term = "systemd", label = "Systemd Units" },
+			{ term = "daemon", label = "Systemd Daemons" },
+			{ term = "daemons", label = "Systemd Daemons" },
+			{ term = "background", label = "Background Processes" },
+			{ term = "process", label = "Background Processes" },
+			{ term = "unit", label = "Systemd Units" },
+			{ term = "timer", label = "Systemd Timers" },
+			{ term = "socket", label = "Systemd Sockets" },
+			{ term = "mount", label = "Systemd Mounts" },
+			{ term = "path", label = "Systemd Paths" },
+			{ term = "boot", label = "Autostart & Boot Units" },
+			{ term = "autostart", label = "Autostart & Boot Units" },
+			{ term = "enable", label = "Enable / Disable Units" },
+			{ term = "logs", label = "Journal Logs" },
+			{ term = "journal", label = "Journal Logs" },
+		},
+	},
+	{
 		id = 6,
 		page = "about",
 		title = "About",
@@ -313,6 +342,7 @@ local state = {
 }
 
 local about_summary = "System & hardware info"
+local svc_tile_summary = "Systemd units, code & logs"
 local wp_summary = "Folder & per-Output picker"
 local disp_summary = "Layout, resolution & Hz"
 local apps_summary = "Browser, terminal & files"
@@ -457,6 +487,8 @@ local function live_subtitle_for(sec: SectionDef): string
 		return pwr_summary
 	elseif sec.id == 6 then
 		return about_summary
+	elseif sec.id == 7 then
+		return svc_tile_summary
 	end
 	return sec.default_sub
 end
@@ -1083,7 +1115,7 @@ local function publish_display_ui()
 	end
 
 	disp_sel_idx = clamp(disp_sel_idx, 1, #disp_drafts)
-	local canvas_w = math.min(win_w - 56, 780) - 48
+	local canvas_w = math.min(win_w - 56, 780) - 36
 	local canvas_h = 164
 
 	local min_x, min_y = math.huge, math.huge
@@ -1684,6 +1716,360 @@ local function apply_power_idle()
 end
 
 ---------------------------------------------------------------------------
+-- Services (systemd) Management
+---------------------------------------------------------------------------
+
+type ServiceUnit = {
+	name: string,
+	short_name: string,
+	unit_type: string,
+	file_state: string,
+	preset: string,
+	enabled: boolean,
+	can_toggle: boolean,
+	active_state: string,
+	sub_state: string,
+	description: string,
+}
+
+local SVC_WINDOW_SIZE = 28
+local SVC_TYPE_MAP: { [number]: string } = {
+	[1] = "service",
+	[2] = "timer",
+	[3] = "socket",
+	[4] = "mount",
+	[5] = "path",
+}
+local SVC_ACTION_MAP: { [number]: string } = {
+	[0] = "start",
+	[1] = "stop",
+	[2] = "restart",
+	[3] = "enable",
+	[4] = "disable",
+}
+
+local svc_scope = "user"
+local svc_type_filter = 0
+local svc_state_filter = 0
+local svc_all_units: { ServiceUnit } = {}
+local svc_filtered: { ServiceUnit } = {}
+local svc_first = 0
+local svc_load_token = 0
+local svc_detail_token = 0
+local svc_detail_unit = ""
+local svc_detail_scope = "user"
+local svc_loaded_once = false
+
+local function svc_state_code(active_state: string): number
+	if active_state == "active" then
+		return 1
+	elseif active_state == "failed" then
+		return 2
+	elseif active_state == "activating" or active_state == "deactivating" or active_state == "reloading" then
+		return 3
+	end
+	return 0
+end
+
+local function update_svc_summary()
+	local running_n = 0
+	local enabled_n = 0
+	local failed_n = 0
+	for _, u in svc_all_units do
+		if u.active_state == "active" then
+			running_n += 1
+		end
+		if u.enabled then
+			enabled_n += 1
+		end
+		if u.active_state == "failed" then
+			failed_n += 1
+		end
+	end
+	local total_n = #svc_all_units
+	local shown_n = #svc_filtered
+	local prefix = if shown_n ~= total_n then tostring(shown_n) .. "/" .. tostring(total_n) else tostring(total_n)
+	local s = prefix .. " units · " .. tostring(running_n) .. " active · " .. tostring(enabled_n) .. " enabled"
+	if failed_n > 0 then
+		s ..= " · " .. tostring(failed_n) .. " failed"
+	end
+	text.svc_summary = s
+	if total_n > 0 then
+		svc_tile_summary = tostring(running_n) .. " active · " .. tostring(enabled_n) .. " enabled"
+		if fact.page == "home" then
+			publish_tiles()
+		end
+	end
+end
+
+local function publish_services_slice(first_idx: number)
+	local total = #svc_filtered
+	local max_first = math.max(0, total - 1)
+	local start0 = clamp(math.floor(first_idx), 0, max_first)
+	svc_first = start0
+
+	local rows = {}
+	local scope_lbl = if svc_scope == "system" then "System" else "User"
+	local end_idx = math.min(total, start0 + SVC_WINDOW_SIZE)
+	for idx = start0 + 1, end_idx do
+		local u = svc_filtered[idx]
+		local state_desc = u.active_state
+		if u.sub_state ~= "" and u.sub_state ~= u.active_state then
+			state_desc ..= " (" .. u.sub_state .. ")"
+		end
+		local sub: string
+		if u.description ~= "" then
+			sub = u.description .. " · " .. state_desc
+		else
+			sub = scope_lbl .. " " .. u.unit_type .. " · " .. state_desc
+		end
+		local tlbl = (if u.enabled then "Disable " else "Enable ") .. u.name
+		table.insert(rows, {
+			name = u.name,
+			short_name = u.short_name,
+			type_tag = u.unit_type,
+			subtitle = sub,
+			file_state = u.file_state,
+			toggle_label = tlbl,
+			state_code = svc_state_code(u.active_state),
+			enabled = u.enabled,
+			can_toggle = u.can_toggle,
+		})
+	end
+	model.svc_items = rows
+end
+
+local function apply_services_filter(reset_scroll: boolean)
+	local q = string.lower(trim(text.svc_query or ""))
+	fact.svc_has_query = (q ~= "")
+	local want_type = SVC_TYPE_MAP[svc_type_filter]
+
+	svc_filtered = {}
+	for _, u in svc_all_units do
+		local ok = true
+		if want_type and u.unit_type ~= want_type then
+			ok = false
+		end
+		if ok then
+			if svc_state_filter == 1 and u.active_state ~= "active" then
+				ok = false
+			elseif svc_state_filter == 2 and not u.enabled then
+				ok = false
+			elseif svc_state_filter == 3 and (u.enabled or u.active_state == "active") then
+				ok = false
+			elseif svc_state_filter == 4 and u.active_state ~= "failed" then
+				ok = false
+			end
+		end
+		if ok and q ~= "" then
+			local hay = string.lower(u.name .. " " .. u.description .. " " .. u.file_state .. " " .. u.active_state)
+			if not string.find(hay, q, 1, true) then
+				ok = false
+			end
+		end
+		if ok then
+			table.insert(svc_filtered, u)
+		end
+	end
+
+	fact.svc_filtered_count = #svc_filtered
+	fact["svc_list.total"] = #svc_filtered
+	if #svc_filtered == 0 and not fact.svc_loading then
+		if #svc_all_units == 0 then
+			text.svc_empty_msg = "No systemd units found"
+			text.svc_empty_hint = "Try switching between User and System scope or clicking Refresh"
+		else
+			text.svc_empty_msg = "No units match your filters"
+			text.svc_empty_hint = "Try clearing the search query or selecting All types/states"
+		end
+	end
+
+	if reset_scroll then
+		svc_first = 0
+		fact.svc_scroll_rev = (tonumber(fact.svc_scroll_rev) or 0) + 1
+	end
+	update_svc_summary()
+	publish_services_slice(svc_first)
+end
+
+local function load_services(target_scope: string?, notify: boolean?)
+	local sc = target_scope or svc_scope
+	if sc ~= "user" and sc ~= "system" then
+		sc = "user"
+	end
+	svc_scope = sc
+	fact.svc_scope_sys = (sc == "system")
+	svc_load_token += 1
+	local token = svc_load_token
+	fact.svc_loading = true
+	text.svc_summary = "Loading " .. sc .. " units…"
+
+	run("python3", { BACKEND, "services-list", sc }, function(out, code)
+		if token ~= svc_load_token then
+			return
+		end
+		fact.svc_loading = false
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true and type(res.units) == "table" then
+				local parsed: { ServiceUnit } = {}
+				for _, raw in res.units do
+					if type(raw) == "table" and type(raw.name) == "string" then
+						table.insert(parsed, {
+							name = raw.name,
+							short_name = tostring(raw.short_name or raw.name),
+							unit_type = tostring(raw.unit_type or "service"),
+							file_state = tostring(raw.file_state or "unknown"),
+							preset = tostring(raw.preset or ""),
+							enabled = raw.enabled == true,
+							can_toggle = raw.can_toggle == true,
+							active_state = tostring(raw.active_state or "inactive"),
+							sub_state = tostring(raw.sub_state or "dead"),
+							description = tostring(raw.description or ""),
+						})
+					end
+				end
+				svc_all_units = parsed
+				svc_loaded_once = true
+				apply_services_filter(true)
+				if notify then
+					show_hud("Reloaded " .. tostring(#parsed) .. " " .. sc .. " units")
+				end
+				return
+			elseif ok and type(res) == "table" then
+				svc_all_units = {}
+				svc_filtered = {}
+				fact.svc_filtered_count = 0
+				fact["svc_list.total"] = 0
+				model.svc_items = {}
+				text.svc_summary = "systemd unavailable"
+				text.svc_empty_msg = "Unable to query systemd (" .. sc .. ")"
+				text.svc_empty_hint = tostring(res.detail or "Ensure systemd is running for this scope")
+				return
+			end
+		end
+		svc_all_units = {}
+		svc_filtered = {}
+		fact.svc_filtered_count = 0
+		fact["svc_list.total"] = 0
+		model.svc_items = {}
+		text.svc_summary = "Failed to query units"
+		text.svc_empty_msg = "Could not load systemd units"
+		text.svc_empty_hint = "Click Refresh to retry"
+	end)
+end
+
+local function load_service_detail(scope: string, unit: string, reset_tab: boolean?)
+	svc_detail_unit = unit
+	svc_detail_scope = scope
+	svc_detail_token += 1
+	local token = svc_detail_token
+
+	text.svc_d_name = unit
+	text.svc_d_scope_label = if scope == "system" then "System" else "User"
+	if reset_tab then
+		fact.svc_d_tab = 0
+		fact.svc_detail_rev = (tonumber(fact.svc_detail_rev) or 0) + 1
+	end
+	fact.svc_d_loading = true
+	fact.svc_detail_open = true
+
+	run("python3", { BACKEND, "service-detail", scope, unit }, function(out, code)
+		if token ~= svc_detail_token then
+			return
+		end
+		fact.svc_d_loading = false
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				local active_s = tostring(res.active_state or "inactive")
+				local sub_s = tostring(res.sub_state or "dead")
+				local active_lbl = if sub_s ~= "" and sub_s ~= active_s then (active_s .. " (" .. sub_s .. ")") else active_s
+				text.svc_d_name = tostring(res.unit or unit)
+				text.svc_d_desc = tostring(res.description or unit)
+				text.svc_d_active_text = active_lbl
+				text.svc_d_file_state = tostring(res.file_state or "unknown")
+				text.svc_d_pid = tostring(res.pid or "—")
+				text.svc_d_mem = tostring(res.memory or "—")
+				text.svc_d_since = tostring(res.since or "—")
+				text.svc_d_exec = tostring(res.exec_start or "—")
+				text.svc_d_path = tostring(res.fragment_path or "—")
+				text.svc_d_dropins = tostring(res.dropins or "—")
+				text.svc_d_deps = tostring(res.deps or "—")
+				text.svc_d_code = tostring(res.unit_file or "")
+				text.svc_d_logs = tostring(res.logs or "")
+				fact.svc_d_state_code = svc_state_code(active_s)
+				fact.svc_d_enabled = res.enabled == true
+				fact.svc_d_can_toggle = res.can_toggle == true
+				fact.svc_d_has_fragment = res.has_fragment == true
+				return
+			elseif ok and type(res) == "table" then
+				text.svc_d_desc = tostring(res.detail or "Failed to load unit details")
+				text.svc_d_code = "# " .. tostring(res.detail or "Unavailable")
+				text.svc_d_logs = tostring(res.detail or "Unavailable")
+				return
+			end
+		end
+		text.svc_d_desc = "Could not inspect unit"
+		text.svc_d_code = "# Failed to inspect unit"
+		text.svc_d_logs = "Failed to inspect unit"
+	end)
+end
+
+local function update_cached_unit_state(unit_name: string, active_s: string, sub_s: string, file_s: string, enabled: boolean?, can_toggle: boolean?)
+	for _, u in svc_all_units do
+		if u.name == unit_name then
+			if active_s ~= "" then u.active_state = active_s end
+			if sub_s ~= "" then u.sub_state = sub_s end
+			if file_s ~= "" then u.file_state = file_s end
+			if enabled ~= nil then u.enabled = enabled end
+			if can_toggle ~= nil then u.can_toggle = can_toggle end
+			break
+		end
+	end
+end
+
+local function run_service_action(scope: string, action: string, unit: string, from_inspector: boolean)
+	if from_inspector then
+		fact.svc_d_busy = true
+	end
+	if scope == "system" then
+		show_hud("Authenticating: systemctl " .. action .. " " .. unit .. "…")
+	end
+	run("python3", { BACKEND, "service-action", scope, action, unit }, function(out, code)
+		if from_inspector then
+			fact.svc_d_busy = false
+		end
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				local active_s = tostring(res.active_state or "")
+				local sub_s = tostring(res.sub_state or "")
+				local file_s = tostring(res.file_state or "")
+				update_cached_unit_state(unit, active_s, sub_s, file_s, res.enabled == true, res.can_toggle == true)
+				apply_services_filter(false)
+				if from_inspector and fact.svc_detail_open and svc_detail_unit == unit then
+					load_service_detail(scope, unit, false)
+				end
+				local past: { [string]: string } = {
+					start = "Started",
+					stop = "Stopped",
+					restart = "Restarted",
+					enable = "Enabled",
+					disable = "Disabled",
+				}
+				show_hud((past[action] or "Updated") .. " " .. unit)
+				return
+			elseif ok and type(res) == "table" then
+				show_hud(tostring(res.detail or ("Failed to " .. action .. " " .. unit)))
+				return
+			end
+		end
+		show_hud("Failed to " .. action .. " " .. unit)
+	end)
+end
+
+---------------------------------------------------------------------------
 -- Event Handlers
 ---------------------------------------------------------------------------
 
@@ -1700,6 +2086,8 @@ local function load_section_data(id: number)
 		load_power()
 	elseif id == 6 then
 		load_about()
+	elseif id == 7 then
+		load_services(svc_scope, false)
 	end
 end
 
@@ -1959,6 +2347,7 @@ on("disp_apply", function()
 end)
 
 on("go_home", function()
+	fact.svc_detail_open = false
 	fact.page = "home"
 	text.header_title = "Settings"
 	publish_tiles()
@@ -2305,9 +2694,134 @@ end)
 
 on("check_updates", check_updates_async)
 
--- Live-filter Home tiles and Picker modal as the user types.
+-- Services (systemd) event handlers
+on("fact:svc_list.first", function(first)
+	local f = tonumber(first) or 0
+	publish_services_slice(f)
+end)
+
+on("svc_reload", function()
+	load_services(svc_scope, true)
+end)
+
+on("svc_set_scope", function(p)
+	local sc_id = tonumber(arg(p, "scope", 1))
+	local next_scope = if sc_id == 1 then "system" else "user"
+	if next_scope ~= svc_scope or not svc_loaded_once then
+		load_services(next_scope, false)
+	end
+end)
+
+on("svc_set_type", function(p)
+	local k = tonumber(arg(p, "kind", 1))
+	if k == nil then return end
+	svc_type_filter = clamp(round(k), 0, 5)
+	fact.svc_type_filter = svc_type_filter
+	apply_services_filter(true)
+end)
+
+on("svc_set_state", function(p)
+	local k = tonumber(arg(p, "kind", 1))
+	if k == nil then return end
+	svc_state_filter = clamp(round(k), 0, 4)
+	fact.svc_state_filter = svc_state_filter
+	apply_services_filter(true)
+end)
+
+on("svc_clear_search", function()
+	text.svc_query = ""
+	fact.svc_has_query = false
+	apply_services_filter(true)
+end)
+
+on("svc_toggle_enable", function(p)
+	local idx = tonumber(arg(p, "i", 1))
+	if idx == nil then return end
+	local u = svc_filtered[idx + 1]
+	if not u or not u.can_toggle then return end
+	local act = if u.enabled then "disable" else "enable"
+	run_service_action(svc_scope, act, u.name, false)
+end)
+
+on("svc_open_detail", function(p)
+	local idx = tonumber(arg(p, "i", 1))
+	if idx == nil then return end
+	local u = svc_filtered[idx + 1]
+	if not u then return end
+	text.svc_d_desc = u.description
+	text.svc_d_file_state = u.file_state
+	text.svc_d_active_text = u.active_state
+	fact.svc_d_state_code = svc_state_code(u.active_state)
+	fact.svc_d_enabled = u.enabled
+	fact.svc_d_can_toggle = u.can_toggle
+	fact.svc_d_busy = false
+	load_service_detail(svc_scope, u.name, true)
+end)
+
+on("svc_close_detail", function()
+	fact.svc_detail_open = false
+	fact.svc_d_busy = false
+end)
+
+on("svc_set_tab", function(p)
+	local t = tonumber(arg(p, "tab", 1))
+	if t == nil then return end
+	fact.svc_d_tab = clamp(round(t), 0, 2)
+end)
+
+on("svc_refresh_detail", function()
+	if svc_detail_unit ~= "" then
+		load_service_detail(svc_detail_scope, svc_detail_unit, false)
+		show_hud("Refreshed " .. svc_detail_unit)
+	end
+end)
+
+on("svc_action", function(p)
+	local act_id = tonumber(arg(p, "act", 1))
+	if act_id == nil or svc_detail_unit == "" or fact.svc_d_busy then return end
+	local act_name = SVC_ACTION_MAP[round(act_id)]
+	if not act_name then return end
+	run_service_action(svc_detail_scope, act_name, svc_detail_unit, true)
+end)
+
+on("svc_open_file", function()
+	if svc_detail_unit == "" then return end
+	run("python3", { BACKEND, "service-open", svc_detail_scope, "open", svc_detail_unit }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				show_hud("Opened unit file in editor")
+				return
+			elseif ok and type(res) == "table" then
+				show_hud(tostring(res.detail or "Could not open unit file"))
+				return
+			end
+		end
+		show_hud("Could not open unit file")
+	end)
+end)
+
+on("svc_edit_override", function()
+	if svc_detail_unit == "" then return end
+	run("python3", { BACKEND, "service-open", svc_detail_scope, "edit", svc_detail_unit }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				show_hud("Opened systemctl edit in terminal")
+				return
+			elseif ok and type(res) == "table" then
+				show_hud(tostring(res.detail or "Could not launch terminal editor"))
+				return
+			end
+		end
+		show_hud("Could not launch terminal editor")
+	end)
+end)
+
+-- Live-filter Home tiles, Picker modal, and Services list as the user types.
 local last_search_q = ""
 local last_picker_q = ""
+local last_svc_q = ""
 every(120, function()
 	local sq = text.search_q or ""
 	if sq ~= last_search_q then
@@ -2324,6 +2838,13 @@ every(120, function()
 		end
 	else
 		last_picker_q = ""
+	end
+	if fact.page == "services" and not fact.svc_detail_open then
+		local vq = text.svc_query or ""
+		if vq ~= last_svc_q then
+			last_svc_q = vq
+			apply_services_filter(true)
+		end
 	end
 end)
 

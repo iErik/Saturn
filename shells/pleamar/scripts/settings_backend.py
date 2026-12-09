@@ -1842,6 +1842,470 @@ def cmd_power_apply_idle() -> None:
     }))
 
 
+# ===========================================================================
+# Systemd Services & Units management
+# ===========================================================================
+
+SERVICE_UNIT_TYPES = ("service", "timer", "socket", "mount", "path")
+SERVICE_TYPE_ARG = ",".join(SERVICE_UNIT_TYPES)
+UNIT_NAME_RE = re.compile(r"^[A-Za-z0-9@._:\\-]+$")
+VALID_SVC_SCOPES = {"user", "system"}
+VALID_SVC_ACTIONS = {"enable", "disable", "start", "stop", "restart"}
+TOGGLEABLE_FILE_STATES = {"enabled", "disabled", "enabled-runtime"}
+
+
+def _systemctl_base(scope: str) -> list[str]:
+    return ["systemctl", "--user"] if scope == "user" else ["systemctl"]
+
+
+def _valid_unit(unit: str) -> bool:
+    return bool(unit) and len(unit) <= 256 and bool(UNIT_NAME_RE.match(unit)) and not unit.startswith("-")
+
+
+def _unit_type_of(name: str) -> str:
+    if "." not in name:
+        return ""
+    return name.rsplit(".", 1)[1].lower()
+
+
+def _format_mem_bytes(raw: str) -> str:
+    s = raw.strip()
+    if not s or s in ("[not set]", "infinity", "18446744073709551615"):
+        return "—"
+    try:
+        n = int(s)
+    except ValueError:
+        return "—"
+    if n < 0 or n >= (1 << 62):
+        return "—"
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    if n < 1024 * 1024 * 1024:
+        return f"{n / (1024 * 1024):.1f} MB"
+    return f"{n / (1024 * 1024 * 1024):.2f} GB"
+
+
+def _parse_exec_start(raw: str) -> str:
+    s = raw.strip()
+    if not s:
+        return "—"
+    m = re.search(r"argv\[\]=([^;]+)", s)
+    if m:
+        return m.group(1).strip()
+    m = re.search(r"path=([^;]+)", s)
+    if m:
+        return m.group(1).strip()
+    return s
+
+
+def _split_unit_file_list(out: str) -> dict[str, tuple[str, str]]:
+    """Parse `systemctl list-unit-files --no-legend --no-pager --plain`."""
+    res: dict[str, tuple[str, str]] = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        name = parts[0].strip()
+        state = parts[1].strip().lower()
+        preset = parts[2].strip().lower() if len(parts) >= 3 else ""
+        utype = _unit_type_of(name)
+        if utype not in SERVICE_UNIT_TYPES:
+            continue
+        # Skip uninstantiated templates like `getty@.service`.
+        if name.endswith(f"@.{utype}"):
+            continue
+        res[name] = (state, preset)
+    return res
+
+
+def _split_loaded_units(out: str) -> dict[str, tuple[str, str, str, str]]:
+    """Parse `systemctl list-units --all --no-legend --no-pager --plain --full`."""
+    res: dict[str, tuple[str, str, str, str]] = {}
+    for line in out.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        parts = s.split(None, 4)
+        if len(parts) < 4:
+            continue
+        name = parts[0].strip()
+        utype = _unit_type_of(name)
+        if utype not in SERVICE_UNIT_TYPES:
+            continue
+        load_state = parts[1].strip().lower()
+        active_state = parts[2].strip().lower()
+        sub_state = parts[3].strip().lower()
+        desc = parts[4].strip() if len(parts) >= 5 else ""
+        res[name] = (load_state, active_state, sub_state, desc)
+    return res
+
+
+def cmd_services_list(scope: str = "user") -> None:
+    if scope not in VALID_SVC_SCOPES:
+        scope = "user"
+    if not shutil.which("systemctl"):
+        print(json.dumps({
+            "ok": False,
+            "scope": scope,
+            "systemd_available": False,
+            "error": "no_systemctl",
+            "detail": "systemctl is not installed on this system",
+            "units": [],
+        }))
+        return
+
+    base = _systemctl_base(scope)
+    cmd_files = base + [
+        "list-unit-files",
+        f"--type={SERVICE_TYPE_ARG}",
+        "--no-legend",
+        "--no-pager",
+        "--plain",
+    ]
+    cmd_units = base + [
+        "list-units",
+        f"--type={SERVICE_TYPE_ARG}",
+        "--all",
+        "--no-legend",
+        "--no-pager",
+        "--plain",
+        "--full",
+    ]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f_files = pool.submit(run_cmd, cmd_files, 5.0)
+        f_units = pool.submit(run_cmd, cmd_units, 5.0)
+        rc_f, out_f, err_f = f_files.result()
+        rc_u, out_u, err_u = f_units.result()
+
+    if rc_f != 0 and rc_u != 0:
+        detail = (err_u or err_f).strip() or "Unable to connect to systemd"
+        print(json.dumps({
+            "ok": False,
+            "scope": scope,
+            "systemd_available": False,
+            "error": "systemd_failed",
+            "detail": detail,
+            "units": [],
+        }))
+        return
+
+    file_map = _split_unit_file_list(out_f) if rc_f == 0 else {}
+    loaded_map = _split_loaded_units(out_u) if rc_u == 0 else {}
+
+    all_names = set(file_map.keys()) | set(loaded_map.keys())
+    units: list[dict[str, Any]] = []
+    running_n = 0
+    enabled_n = 0
+    failed_n = 0
+
+    for name in all_names:
+        utype = _unit_type_of(name)
+        if utype not in SERVICE_UNIT_TYPES:
+            continue
+        file_state, preset = file_map.get(name, ("", ""))
+        load_state, active_state, sub_state, desc = loaded_map.get(name, ("", "inactive", "dead", ""))
+
+        # Skip pure not-found ghost units that have no unit file either.
+        if not file_state and load_state == "not-found":
+            continue
+
+        if not file_state:
+            file_state = "transient" if load_state == "loaded" else load_state or "unknown"
+
+        enabled = file_state in ("enabled", "enabled-runtime")
+        can_toggle = file_state in TOGGLEABLE_FILE_STATES
+        if active_state == "active":
+            running_n += 1
+        if enabled:
+            enabled_n += 1
+        if active_state == "failed":
+            failed_n += 1
+
+        short_name = name[: -(len(utype) + 1)] if name.endswith("." + utype) else name
+        units.append({
+            "name": name,
+            "short_name": short_name,
+            "unit_type": utype,
+            "file_state": file_state,
+            "preset": preset,
+            "enabled": enabled,
+            "can_toggle": can_toggle,
+            "active_state": active_state,
+            "sub_state": sub_state,
+            "description": desc,
+        })
+
+    # Sort: failed -> active -> enabled -> disabled (available to enable) -> static/other, then alphabetically.
+    def _sort_key(u: dict[str, Any]) -> tuple[int, str]:
+        if u["active_state"] == "failed":
+            rank = 0
+        elif u["active_state"] == "active":
+            rank = 1
+        elif u["enabled"]:
+            rank = 2
+        elif u["can_toggle"]:
+            rank = 3
+        else:
+            rank = 4
+        return (rank, u["name"].lower())
+
+    units.sort(key=_sort_key)
+
+    print(json.dumps({
+        "ok": True,
+        "scope": scope,
+        "systemd_available": True,
+        "counts": {
+            "total": len(units),
+            "running": running_n,
+            "enabled": enabled_n,
+            "failed": failed_n,
+        },
+        "units": units,
+    }))
+
+
+def cmd_service_detail(scope: str, unit: str) -> None:
+    if scope not in VALID_SVC_SCOPES or not _valid_unit(unit):
+        print(json.dumps({"ok": False, "error": "invalid_args", "detail": "Invalid scope or unit name"}))
+        return
+    if not shutil.which("systemctl"):
+        print(json.dumps({"ok": False, "error": "no_systemctl", "detail": "systemctl not installed"}))
+        return
+
+    base = _systemctl_base(scope)
+    props = (
+        "Id,Description,LoadState,ActiveState,SubState,UnitFileState,"
+        "UnitFilePreset,MainPID,MemoryCurrent,ActiveEnterTimestamp,"
+        "FragmentPath,DropInPaths,ExecStart,After,Wants,Requires,"
+        "TriggeredBy,Triggers"
+    )
+    cmd_show = base + ["show", unit, "--no-pager", f"-p", props]
+    cmd_cat = base + ["cat", unit, "--no-pager"]
+    jbase = ["journalctl", "--user"] if scope == "user" else ["journalctl"]
+    cmd_logs = jbase + ["-u", unit, "-n", "80", "--no-pager", "--output=short-iso"]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        f_show = pool.submit(run_cmd, cmd_show, 4.0)
+        f_cat = pool.submit(run_cmd, cmd_cat, 4.0)
+        f_logs = pool.submit(run_cmd, cmd_logs, 4.0) if shutil.which("journalctl") else None
+
+        rc_s, out_s, err_s = f_show.result()
+        rc_c, out_c, err_c = f_cat.result()
+        if f_logs is not None:
+            rc_l, out_l, err_l = f_logs.result()
+        else:
+            rc_l, out_l, err_l = 1, "", "journalctl is not installed"
+
+    if rc_s != 0:
+        print(json.dumps({"ok": False, "error": "show_failed", "detail": err_s.strip() or "systemctl show failed"}))
+        return
+
+    kv: dict[str, str] = {}
+    for line in out_s.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            kv[k.strip()] = v.strip()
+
+    file_state = kv.get("UnitFileState", "").lower() or "unknown"
+    active_state = kv.get("ActiveState", "").lower() or "inactive"
+    sub_state = kv.get("SubState", "").lower() or "dead"
+    main_pid = kv.get("MainPID", "0")
+    pid_str = main_pid if (main_pid.isdigit() and int(main_pid) > 0) else "—"
+    mem_str = _format_mem_bytes(kv.get("MemoryCurrent", ""))
+    since = kv.get("ActiveEnterTimestamp", "") or "—"
+    exec_start = _parse_exec_start(kv.get("ExecStart", ""))
+    frag_path = kv.get("FragmentPath", "") or ""
+    dropins = kv.get("DropInPaths", "") or "—"
+    deps_parts = []
+    for key in ("Requires", "Wants", "After", "TriggeredBy", "Triggers"):
+        val = kv.get(key, "").strip()
+        if val:
+            items = val.split()
+            preview = " ".join(items[:6]) + (f" (+{len(items) - 6})" if len(items) > 6 else "")
+            deps_parts.append(f"{key}: {preview}")
+    deps_str = "  ·  ".join(deps_parts) if deps_parts else "—"
+
+    max_blob = 24000
+    if rc_c == 0 and out_c.strip():
+        unit_file_text = out_c.rstrip()
+        if len(unit_file_text) > max_blob:
+            unit_file_text = unit_file_text[:max_blob] + "\n\n# … truncated (open in editor to view full file)"
+    else:
+        unit_file_text = f"# Unable to read unit file via systemctl cat\n# {err_c.strip() or 'No unit file on disk (transient or generated unit)'}"
+
+    if rc_l == 0:
+        logs_text = out_l.strip() or "No journal entries recorded for this unit."
+        if len(logs_text) > max_blob:
+            logs_text = "… (earlier lines truncated)\n" + logs_text[-max_blob:]
+    else:
+        logs_text = f"Unable to read journal logs.\n{err_l.strip()}"
+
+    print(json.dumps({
+        "ok": True,
+        "scope": scope,
+        "unit": kv.get("Id") or unit,
+        "unit_type": _unit_type_of(unit),
+        "description": kv.get("Description") or unit,
+        "active_state": active_state,
+        "sub_state": sub_state,
+        "file_state": file_state,
+        "preset": kv.get("UnitFilePreset") or "—",
+        "enabled": file_state in ("enabled", "enabled-runtime"),
+        "can_toggle": file_state in TOGGLEABLE_FILE_STATES,
+        "pid": pid_str,
+        "memory": mem_str,
+        "since": since,
+        "exec_start": exec_start,
+        "fragment_path": frag_path or "—",
+        "has_fragment": bool(frag_path and Path(frag_path).is_file()),
+        "dropins": dropins,
+        "deps": deps_str,
+        "unit_file": unit_file_text,
+        "logs": logs_text,
+    }))
+
+
+def cmd_service_action(scope: str, action: str, unit: str) -> None:
+    if scope not in VALID_SVC_SCOPES or action not in VALID_SVC_ACTIONS or not _valid_unit(unit):
+        print(json.dumps({"ok": False, "error": "invalid_args", "detail": "Invalid service action arguments"}))
+        return
+    if not shutil.which("systemctl"):
+        print(json.dumps({"ok": False, "error": "no_systemctl", "detail": "systemctl not installed"}))
+        return
+
+    base = _systemctl_base(scope)
+    # Generous timeout so Polkit authentication dialogs for system units have time to complete.
+    rc, _, err = run_cmd(base + [action, unit], timeout=35.0)
+    if rc != 0:
+        print(json.dumps({
+            "ok": False,
+            "scope": scope,
+            "action": action,
+            "unit": unit,
+            "error": "action_failed",
+            "detail": err.strip() or f"systemctl {action} {unit} failed",
+        }))
+        return
+
+    # Query refreshed state immediately.
+    rc_s, out_s, _ = run_cmd(
+        base + ["show", unit, "--no-pager", "-p", "ActiveState,SubState,UnitFileState"],
+        timeout=3.0,
+    )
+    kv: dict[str, str] = {}
+    if rc_s == 0:
+        for line in out_s.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                kv[k.strip()] = v.strip().lower()
+
+    file_state = kv.get("UnitFileState", "")
+    print(json.dumps({
+        "ok": True,
+        "scope": scope,
+        "action": action,
+        "unit": unit,
+        "active_state": kv.get("ActiveState", ""),
+        "sub_state": kv.get("SubState", ""),
+        "file_state": file_state,
+        "enabled": file_state in ("enabled", "enabled-runtime"),
+        "can_toggle": file_state in TOGGLEABLE_FILE_STATES,
+    }))
+
+
+def _resolve_terminal_argv(inner_cmd: list[str]) -> list[str] | None:
+    """Build a command list to run `inner_cmd` inside the user's preferred terminal."""
+    if shutil.which("xdg-terminal-exec"):
+        return ["xdg-terminal-exec", *inner_cmd]
+
+    # Map known terminal binaries to their exec-command flag.
+    candidates: list[tuple[str, list[str]]] = [
+        ("ghostty", ["ghostty", "-e"]),
+        ("kitty", ["kitty", "--"]),
+        ("alacritty", ["alacritty", "-e"]),
+        ("foot", ["foot", "--"]),
+        ("wezterm", ["wezterm", "start", "--"]),
+        ("konsole", ["konsole", "-e"]),
+        ("gnome-terminal", ["gnome-terminal", "--"]),
+        ("ptyxis", ["ptyxis", "--"]),
+        ("xterm", ["xterm", "-e"]),
+    ]
+
+    # Prioritize Saturn's configured default terminal if set.
+    settings = load_settings_dict()
+    preferred = (
+        str(settings.get("default_apps", {}).get("terminal") or "").strip()
+        or read_xdg_terminals_list()
+        or os.environ.get("TERMINAL", "").strip()
+    ).lower()
+    if preferred:
+        candidates.sort(key=lambda pair: 0 if pair[0] in preferred else 1)
+
+    for exe, prefix in candidates:
+        if shutil.which(exe):
+            return [*prefix, *inner_cmd]
+    return None
+
+
+def cmd_service_open(scope: str, mode: str, unit: str) -> None:
+    if scope not in VALID_SVC_SCOPES or mode not in ("open", "edit") or not _valid_unit(unit):
+        print(json.dumps({"ok": False, "error": "invalid_args", "detail": "Invalid arguments"}))
+        return
+    if not shutil.which("systemctl"):
+        print(json.dumps({"ok": False, "error": "no_systemctl", "detail": "systemctl not installed"}))
+        return
+
+    base = _systemctl_base(scope)
+    if mode == "open":
+        rc, out, err = run_cmd(base + ["show", unit, "-p", "FragmentPath", "--value"], timeout=3.0)
+        path = out.strip() if rc == 0 else ""
+        if not path or not Path(path).is_file():
+            print(json.dumps({
+                "ok": False,
+                "error": "no_file",
+                "detail": err.strip() or "No unit file found on disk for this unit",
+            }))
+            return
+        opener = shutil.which("xdg-open")
+        if not opener:
+            print(json.dumps({"ok": False, "error": "no_opener", "detail": "xdg-open is not installed"}))
+            return
+        try:
+            subprocess.Popen(
+                [opener, path],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            print(json.dumps({"ok": True, "mode": "open", "path": path}))
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": "launch_failed", "detail": str(exc)}))
+        return
+
+    # mode == "edit": open `systemctl [--user] edit <unit>` inside default terminal.
+    edit_cmd = base + ["edit", unit]
+    term_argv = _resolve_terminal_argv(edit_cmd)
+    if not term_argv:
+        print(json.dumps({"ok": False, "error": "no_terminal", "detail": "No supported terminal emulator found"}))
+        return
+    try:
+        subprocess.Popen(
+            term_argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        print(json.dumps({"ok": True, "mode": "edit", "unit": unit}))
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": "launch_failed", "detail": str(exc)}))
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(2)
@@ -1882,6 +2346,15 @@ def main() -> None:
         cmd_power_set_profile(sys.argv[2])
     elif cmd == "power-apply-idle":
         cmd_power_apply_idle()
+    elif cmd == "services-list":
+        scope = sys.argv[2] if len(sys.argv) >= 3 else "user"
+        cmd_services_list(scope)
+    elif cmd == "service-detail" and len(sys.argv) >= 4:
+        cmd_service_detail(sys.argv[2], sys.argv[3])
+    elif cmd == "service-action" and len(sys.argv) >= 5:
+        cmd_service_action(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "service-open" and len(sys.argv) >= 5:
+        cmd_service_open(sys.argv[2], sys.argv[3], sys.argv[4])
     else:
         sys.exit(2)
 
