@@ -4,6 +4,7 @@
 -- About system & hardware diagnostics.
 
 local BACKEND = "scripts/settings_backend.py"
+local STARTUP_CACHE = "startup_cache.json"
 local APPLY_DEBOUNCE_MS = 140
 local HUD_MS = 2200
 
@@ -655,9 +656,46 @@ local function live_subtitle_for(sec: SectionDef): string
 	return sec.default_sub
 end
 
+local last_cache_json = ""
+local startup_cache_ready = false
+local function save_startup_cache()
+	if not startup_cache_ready then
+		return
+	end
+	local payload = {
+		appearance = state,
+		location = {
+			timezone = loc_timezone,
+			clock_24h = loc_clock_24h,
+			weather_city = loc_weather_city,
+		},
+		power = {
+			profile = pwr_profile,
+			lock_min = pwr_lock_min,
+			screen_off_min = pwr_screen_min,
+			suspend_min = pwr_suspend_min,
+			hibernate_min = pwr_hibernate_min,
+			lid_action = pwr_lid_action,
+		},
+		summaries = {
+			wp = wp_summary,
+			disp = disp_summary,
+			about = about_summary,
+		},
+	}
+	local ok_enc, encoded = pcall(json.encode, payload)
+	if not ok_enc or encoded == last_cache_json then
+		return
+	end
+	last_cache_json = encoded
+	pcall(sys.call, "files.write", STARTUP_CACHE, payload)
+end
+
+local last_tiles_sig = ""
 local function publish_tiles()
 	local q = string.lower(trim(text.search_q or ""))
 	local rows = {}
+	local sig_parts: { string } = {}
 	visible_tile_ids = {}
 
 	for _, sec in SECTIONS do
@@ -681,27 +719,32 @@ local function publish_tiles()
 		end
 
 		if matched then
+			local sub = if match_label then ("Match: " .. match_label) else live_subtitle_for(sec)
 			table.insert(visible_tile_ids, sec.id)
 			table.insert(rows, {
 				key = sec.page,
 				icon_id = sec.id,
 				title = sec.title,
-				subtitle = if match_label then ("Match: " .. match_label) else live_subtitle_for(sec),
+				subtitle = sub,
 				cr = sec.cr,
 				cg = sec.cg,
 				cb = sec.cb,
 				upcoming = sec.upcoming,
 			})
+			table.insert(sig_parts, sec.page .. "\t" .. sec.title .. "\t" .. sub .. "\t" .. (if sec.upcoming then "1" else "0"))
 		end
 	end
 
+	local eyebrow = if q == "" then "ALL SETTINGS" else string.format("SEARCH RESULTS (%d)", #rows)
+	local sig = eyebrow .. "\n" .. table.concat(sig_parts, "\n")
+	if sig == last_tiles_sig then
+		return
+	end
+	last_tiles_sig = sig
+
 	model.tiles = rows
 	fact.tile_count = #rows
-	if q == "" then
-		text.home_eyebrow = "ALL SETTINGS"
-	else
-		text.home_eyebrow = string.format("SEARCH RESULTS (%d)", #rows)
-	end
+	text.home_eyebrow = eyebrow
 end
 
 local function open_section_by_id(id: number)
@@ -721,8 +764,16 @@ end
 -- Appearance Publishing & Backend Persistence
 ---------------------------------------------------------------------------
 
+local last_swatches_sig = ""
 local function publish_swatches()
 	local cur_acc = string.lower(state.accent_color)
+	local cur_tint = string.lower(state.tint_color)
+	local sig = cur_acc .. "|" .. (if state.use_custom_tint then "1" else "0") .. "|" .. cur_tint
+	if sig == last_swatches_sig then
+		return
+	end
+	last_swatches_sig = sig
+
 	local acc_rows = {}
 	local matched_acc = false
 	for _, sw in ACCENT_PRESETS do
@@ -749,7 +800,6 @@ local function publish_swatches()
 	end
 	model.accent_swatches = acc_rows
 
-	local cur_tint = string.lower(state.tint_color)
 	local tint_rows = {
 		{
 			key = "tint_none",
@@ -855,6 +905,7 @@ end
 
 local apply_token = 0
 local function apply_appearance_now()
+	save_startup_cache()
 	local payload = json.encode(state)
 	run("python3", { BACKEND, "apply-appearance" }, function(out, code)
 		if code == 0 and out and out ~= "" then
@@ -1113,6 +1164,7 @@ local function publish_wallpaper_ui()
 		wp_summary = "Folder & per-Output picker"
 	end
 	publish_tiles()
+	save_startup_cache()
 end
 
 local wp_load_seq = 0
@@ -1434,6 +1486,7 @@ local function publish_display_ui()
 		disp_summary = string.format("%d displays connected", #disp_drafts)
 	end
 	publish_tiles()
+	save_startup_cache()
 end
 
 local function load_outputs()
@@ -1591,6 +1644,7 @@ local function load_about()
 
 		about_summary = distro .. " · " .. comp
 		publish_tiles()
+		save_startup_cache()
 	end)
 end
 
@@ -1725,6 +1779,7 @@ local function publish_location_ui()
 	tz_short = string.gsub(tz_short, "_", " ")
 	loc_summary = tz_short .. " · " .. fmt_lbl
 	publish_tiles()
+	save_startup_cache()
 end
 
 local function load_location()
@@ -1834,6 +1889,7 @@ local function publish_power_ui()
 	local sleep_lbl = if pwr_suspend_min > 0 then string.format("Sleep %dm", pwr_suspend_min) else "Never sleep"
 	pwr_summary = pf_lbl .. " · " .. sleep_lbl
 	publish_tiles()
+	save_startup_cache()
 end
 
 local function load_power()
@@ -3118,9 +3174,185 @@ end)
 -- Startup Hydration
 ---------------------------------------------------------------------------
 
-sync_appearance_ui()
+local function apply_loaded_settings(s: any)
+	if type(s) ~= "table" then
+		return
+	end
+	if type(s.appearance) == "table" then
+		local a = s.appearance
+		if a.widget_style == "solid" or a.widget_style == "liquid" then
+			state.widget_style = a.widget_style
+		end
+		if a.color_scheme == "light" or a.color_scheme == "dark" then
+			state.color_scheme = a.color_scheme
+		end
+		if type(a.accent_color) == "string" and a.accent_color ~= "" then
+			state.accent_color = a.accent_color
+		end
+		if type(a.tint_color) == "string" and a.tint_color ~= "" then
+			state.tint_color = a.tint_color
+		end
+		if type(a.tint_intensity) == "number" then
+			state.tint_intensity = clamp(round(a.tint_intensity), 0, 90)
+		end
+		if type(a.use_custom_accent) == "boolean" then
+			state.use_custom_accent = a.use_custom_accent
+		end
+		if type(a.use_custom_tint) == "boolean" then
+			state.use_custom_tint = a.use_custom_tint
+		end
+		if type(a.dynamic_color) == "boolean" then
+			state.dynamic_color = a.dynamic_color
+		end
+		if type(a.font_family) == "string" and a.font_family ~= "" then
+			state.font_family = a.font_family
+		end
+		if type(a.font_size) == "number" then
+			state.font_size = clamp(round(a.font_size), 8, 20)
+		end
+		if type(a.cursor_theme) == "string" then
+			state.cursor_theme = a.cursor_theme
+		end
+		if type(a.cursor_size) == "number" then
+			state.cursor_size = clamp(round(a.cursor_size), 16, 64)
+		end
+		if type(a.icon_theme) == "string" then
+			state.icon_theme = a.icon_theme
+		end
+		if type(a.corner_size) == "number" then
+			state.corner_size = clamp(round(a.corner_size), 0, 28)
+		end
+		if type(a.gaps) == "number" then
+			state.gaps = clamp(round(a.gaps), 0, 32)
+		end
+		if type(a.border_size) == "number" then
+			state.border_size = clamp(round(a.border_size), 0, 6)
+		end
+		if type(a.blur_enabled) == "boolean" then
+			state.blur_enabled = a.blur_enabled
+		end
+		if type(a.blur_intensity) == "number" then
+			state.blur_intensity = clamp(round(a.blur_intensity), 0, 100)
+		end
+		if type(a.blur_noise) == "number" then
+			state.blur_noise = clamp(round(a.blur_noise), 0, 100)
+		end
+		if type(a.blur_frost) == "number" then
+			state.blur_frost = clamp(round(a.blur_frost), 0, 100)
+		end
+		if type(a.refraction_intensity) == "number" then
+			state.refraction_intensity = clamp(round(a.refraction_intensity), 0, 100)
+		end
+		if type(a.blur_advanced) == "boolean" then
+			state.blur_advanced = a.blur_advanced
+		end
+		if type(a.blur_passes) == "number" then
+			state.blur_passes = clamp(round(a.blur_passes), 1, 6)
+		end
+		if type(a.blur_offset) == "number" then
+			state.blur_offset = clamp(round(a.blur_offset * 2) / 2, 0.5, 10.0)
+		end
+		if type(a.blur_saturation) == "number" then
+			state.blur_saturation = clamp(round(a.blur_saturation / 5) * 5, 0, 200)
+		end
+	end
+	if type(s.location) == "table" then
+		local l = s.location
+		if type(l.timezone) == "string" and l.timezone ~= "" then
+			loc_timezone = l.timezone
+		end
+		if type(l.clock_24h) == "boolean" then
+			loc_clock_24h = l.clock_24h
+		end
+		if type(l.weather_city) == "string" then
+			loc_weather_city = l.weather_city
+			text.weather_input = l.weather_city
+		end
+	end
+	if type(s.power) == "table" then
+		local pw = s.power
+		if type(pw.profile) == "string" and pw.profile ~= "" then
+			pwr_profile = pw.profile
+		end
+		if type(pw.lock_min) == "number" then pwr_lock_min = pw.lock_min end
+		if type(pw.screen_off_min) == "number" then pwr_screen_min = pw.screen_off_min end
+		if type(pw.suspend_min) == "number" then pwr_suspend_min = pw.suspend_min end
+		if type(pw.hibernate_min) == "number" then pwr_hibernate_min = pw.hibernate_min end
+		if type(pw.lid_action) == "string" and pw.lid_action ~= "" then pwr_lid_action = pw.lid_action end
+	end
+end
 
-run("python3", { BACKEND, "load" }, function(out, code)
+-- Synchronously hydrate from Pleamar's local cache before the first frame so
+-- border radii, glass appearance, and tile subtitles never flash on open.
+local ok_cache, cached = pcall(sys.ask, "files.read", STARTUP_CACHE, "json")
+local hydrated_from_cache = false
+if ok_cache and type(cached) == "table" then
+	apply_loaded_settings(cached)
+	if type(cached.summaries) == "table" then
+		if type(cached.summaries.wp) == "string" and cached.summaries.wp ~= "" then
+			wp_summary = cached.summaries.wp
+		end
+		if type(cached.summaries.disp) == "string" and cached.summaries.disp ~= "" then
+			disp_summary = cached.summaries.disp
+		end
+		if type(cached.summaries.about) == "string" and cached.summaries.about ~= "" then
+			about_summary = cached.summaries.about
+		end
+	end
+	hydrated_from_cache = true
+end
+
+if hydrated_from_cache then
+	publish_location_ui()
+	publish_power_ui()
+	sync_appearance_ui()
+	startup_cache_ready = true
+	fact.scene_shown = false
+	fact.ui_ready = true
+elseif ok_cache then
+	-- Cold start (no cache yet): wait briefly for fast `load-settings` before
+	-- revealing the window so default border radius and colors never flash.
+	fact.scene_shown = false
+	fact.ui_ready = false
+	after(400, function()
+		if not fact.ui_ready then
+			publish_location_ui()
+			publish_power_ui()
+			sync_appearance_ui()
+			startup_cache_ready = true
+			fact.ui_ready = true
+		end
+	end)
+else
+	-- Running without permissions (e.g. `pleamar --layout`): render defaults.
+	sync_appearance_ui()
+end
+
+if ok_cache then
+	on("shown", function()
+		fact.scene_shown = true
+	end)
+	after(350, function()
+		fact.scene_shown = true
+	end)
+end
+
+run("python3", { BACKEND, "load-settings" }, function(out, code)
+	if code == 0 and out and out ~= "" then
+		local ok, res = pcall(json.decode, out)
+		if ok and type(res) == "table" and res.ok == true then
+			apply_loaded_settings(res.settings)
+		end
+	end
+	startup_cache_ready = true
+	publish_location_ui()
+	publish_power_ui()
+	sync_appearance_ui()
+	save_startup_cache()
+	fact.ui_ready = true
+end)
+
+run("python3", { BACKEND, "load-themes" }, function(out, code)
 	if code == 0 and out and out ~= "" then
 		local ok, res = pcall(json.decode, out)
 		if ok and type(res) == "table" and res.ok == true then
@@ -3133,112 +3365,9 @@ run("python3", { BACKEND, "load" }, function(out, code)
 			if type(res.icons) == "table" then
 				installed_icons = res.icons
 			end
-			local s = res.settings
-			if type(s) == "table" and type(s.appearance) == "table" then
-				local a = s.appearance
-				if a.widget_style == "solid" or a.widget_style == "liquid" then
-					state.widget_style = a.widget_style
-				end
-				if a.color_scheme == "light" or a.color_scheme == "dark" then
-					state.color_scheme = a.color_scheme
-				end
-				if type(a.accent_color) == "string" and a.accent_color ~= "" then
-					state.accent_color = a.accent_color
-				end
-				if type(a.tint_color) == "string" and a.tint_color ~= "" then
-					state.tint_color = a.tint_color
-				end
-				if type(a.tint_intensity) == "number" then
-					state.tint_intensity = clamp(round(a.tint_intensity), 0, 90)
-				end
-				if type(a.use_custom_accent) == "boolean" then
-					state.use_custom_accent = a.use_custom_accent
-				end
-				if type(a.use_custom_tint) == "boolean" then
-					state.use_custom_tint = a.use_custom_tint
-				end
-				if type(a.dynamic_color) == "boolean" then
-					state.dynamic_color = a.dynamic_color
-				end
-				if type(a.font_family) == "string" and a.font_family ~= "" then
-					state.font_family = a.font_family
-				end
-				if type(a.font_size) == "number" then
-					state.font_size = clamp(round(a.font_size), 8, 20)
-				end
-				if type(a.cursor_theme) == "string" then
-					state.cursor_theme = a.cursor_theme
-				end
-				if type(a.cursor_size) == "number" then
-					state.cursor_size = clamp(round(a.cursor_size), 16, 64)
-				end
-				if type(a.icon_theme) == "string" then
-					state.icon_theme = a.icon_theme
-				end
-				if type(a.corner_size) == "number" then
-					state.corner_size = clamp(round(a.corner_size), 0, 28)
-				end
-				if type(a.gaps) == "number" then
-					state.gaps = clamp(round(a.gaps), 0, 32)
-				end
-				if type(a.border_size) == "number" then
-					state.border_size = clamp(round(a.border_size), 0, 6)
-				end
-				if type(a.blur_enabled) == "boolean" then
-					state.blur_enabled = a.blur_enabled
-				end
-				if type(a.blur_intensity) == "number" then
-					state.blur_intensity = clamp(round(a.blur_intensity), 0, 100)
-				end
-				if type(a.blur_noise) == "number" then
-					state.blur_noise = clamp(round(a.blur_noise), 0, 100)
-				end
-				if type(a.blur_frost) == "number" then
-					state.blur_frost = clamp(round(a.blur_frost), 0, 100)
-				end
-				if type(a.refraction_intensity) == "number" then
-					state.refraction_intensity = clamp(round(a.refraction_intensity), 0, 100)
-				end
-				if type(a.blur_advanced) == "boolean" then
-					state.blur_advanced = a.blur_advanced
-				end
-				if type(a.blur_passes) == "number" then
-					state.blur_passes = clamp(round(a.blur_passes), 1, 6)
-				end
-				if type(a.blur_offset) == "number" then
-					state.blur_offset = clamp(round(a.blur_offset * 2) / 2, 0.5, 10.0)
-				end
-				if type(a.blur_saturation) == "number" then
-					state.blur_saturation = clamp(round(a.blur_saturation / 5) * 5, 0, 200)
-				end
+			if fact.picker_open then
+				publish_picker_list()
 			end
-			if type(s) == "table" and type(s.location) == "table" then
-				local l = s.location
-				if type(l.timezone) == "string" and l.timezone ~= "" then
-					loc_timezone = l.timezone
-				end
-				if type(l.clock_24h) == "boolean" then
-					loc_clock_24h = l.clock_24h
-				end
-				if type(l.weather_city) == "string" then
-					loc_weather_city = l.weather_city
-					text.weather_input = l.weather_city
-				end
-			end
-			if type(s) == "table" and type(s.power) == "table" then
-				local pw = s.power
-				if type(pw.profile) == "string" and pw.profile ~= "" then
-					pwr_profile = pw.profile
-				end
-				if type(pw.lock_min) == "number" then pwr_lock_min = pw.lock_min end
-				if type(pw.screen_off_min) == "number" then pwr_screen_min = pw.screen_off_min end
-				if type(pw.suspend_min) == "number" then pwr_suspend_min = pw.suspend_min end
-				if type(pw.hibernate_min) == "number" then pwr_hibernate_min = pw.hibernate_min end
-				if type(pw.lid_action) == "string" and pw.lid_action ~= "" then pwr_lid_action = pw.lid_action end
-			end
-			publish_location_ui()
-			publish_power_ui()
-			sync_appearance_ui()
 		end
 	end
 end)

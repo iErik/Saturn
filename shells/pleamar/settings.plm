@@ -84,6 +84,8 @@ scene SaturnSettings {
     figure ic_volume = file "icons/volume-2.svg"
 
     // --- Navigation & search state ----------------------------------------
+    fact ui_ready = true
+    fact scene_shown = true
     fact page: home | appearance | wallpaper | display | apps | location | power | services | about = home
     text header_title = "Settings"
     text home_eyebrow = "ALL SETTINGS"
@@ -472,11 +474,13 @@ scene SaturnSettings {
 
     // --- Clipped window contents ------------------------------------------
     group {
+        show: ui_ready
+        opacity: if(scene_shown, 1, 0.002)
         clip box { from: 0, 0; size: w, h; corner: win_r }
 
         // 1. Shared clear Liquid Glass frame (`lens: false` avoids screencopy
         //    feedback noise while keeping rim_light.wgsl + compositor blur).
-        GlassFrame(w, h, win_r, use_lens: false)
+        GlassFrame(w, h, win_r, use_lens: false, opacity_k: if(scene_shown, 1, 0))
 
         // 2. Top Header Bar (Mac OS X System Preferences style)
         box {

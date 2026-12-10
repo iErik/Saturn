@@ -270,6 +270,37 @@ def list_cursor_and_icon_themes() -> tuple[list[str], list[str]]:
     return sorted(cursors, key=str.lower)[:40], sorted(icons, key=str.lower)[:40]
 
 
+def cmd_load_settings() -> None:
+    settings = load_settings_dict()
+    print(json.dumps({
+        "ok": True,
+        "settings": settings,
+    }))
+
+
+def cmd_load_themes() -> None:
+    settings = load_settings_dict()
+    fonts = list_fonts()
+    cursors, icons = list_cursor_and_icon_themes()
+
+    cur_font = settings["appearance"].get("font_family", "Geist")
+    if cur_font and cur_font not in fonts:
+        fonts.insert(0, cur_font)
+    cur_cursor = settings["appearance"].get("cursor_theme", "")
+    if cur_cursor and cur_cursor not in cursors:
+        cursors.insert(0, cur_cursor)
+    cur_icon = settings["appearance"].get("icon_theme", "")
+    if cur_icon and cur_icon not in icons:
+        icons.insert(0, cur_icon)
+
+    print(json.dumps({
+        "ok": True,
+        "fonts": fonts,
+        "cursors": cursors,
+        "icons": icons,
+    }))
+
+
 def cmd_load() -> None:
     settings = load_settings_dict()
     fonts = list_fonts()
@@ -2380,6 +2411,10 @@ def main() -> None:
     cmd = sys.argv[1]
     if cmd == "load":
         cmd_load()
+    elif cmd == "load-settings":
+        cmd_load_settings()
+    elif cmd == "load-themes":
+        cmd_load_themes()
     elif cmd == "apply-appearance":
         cmd_apply_appearance()
     elif cmd == "dynamic-colors":
