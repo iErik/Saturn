@@ -4,11 +4,15 @@
 //     populated with installed `.desktop` applications for that category.
 
 part SettingsApps {
-    let da_pad_x = 28
-    let da_top = header_h + 10
-    let da_h = max(h - da_top - 14, 120)
-    let da_cw = min(w - da_pad_x * 2, 780)
-    let da_in = da_cw - 36
+    let da_top = header_h + page_top_gap
+    let da_h = max(h - da_top - page_bottom_pad, 120)
+    let da_cw = min(w - page_pad_x * 2, card_max_w)
+    let da_in = da_cw - card_pad * 2
+    let da_r0 = card_head_h
+    let da_r1 = da_r0 + row_pitch
+    let da_r2 = da_r1 + row_pitch
+    let da_c1_h = da_r2 + row_h + card_pad_b
+    let da_c2_h = da_r2 + row_h + 32
 
     event seek_apps(v)
     on seek_apps(v) { apps_scroll.scroll: v }
@@ -20,7 +24,7 @@ part SettingsApps {
 
         column apps_scroll {
             at: scrollbar_gutter, da_top
-            gap: 14
+            gap: card_gap
             align: center
             view: w - scrollbar_gutter * 2, da_h
             step: scroll_step
@@ -28,187 +32,132 @@ part SettingsApps {
             // =================================================================
             // CARD 1: Core Desktop Applications
             // =================================================================
-            group {
-                size: da_cw, 206
-                box { from: 0, 0; size: da_cw, 206; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: da_cw - 1, 205; corner: card_corner; stroke: 1; color: card_border }
-
-                text "CORE APPLICATIONS" {
-                    at: 18, 22
-                    anchor: left center
-                    size: 10.5
-                    weight: 600
-                    family: "Geist"
-                    color: ink_dim
-                }
-
-                // Refresh button in top-right of card
-                prop da_ref_h = 0 ~quick
-                box { at: da_cw - 28, 22; size: 26, 26; corner: 13; color: mix(veil, veil_hi, da_ref_h) }
-                figure ic_refresh { at: da_cw - 28, 22; size: 12.5, 12.5; color: mix(ink_dim, ink, da_ref_h) }
-                zone box da_ref_hit {
-                    at: da_cw - 28, 22; size: 28, 28; corner: 14; cursor: pointer
-                    active: page == apps and not picker_open
-                    label: "Rescan installed applications"; role: button
-                }
-                on enter da_ref_hit { da_ref_h: 1 }
-                on leave da_ref_hit { da_ref_h: 0 }
-                on press da_ref_hit { emit apps_reload }
+            SectionCard(da_cw, da_c1_h, "CORE APPLICATIONS") {
+                CardRefreshButton(
+                    da_cw - 28,
+                    card_head_y,
+                    page == apps and not picker_open,
+                    "Rescan installed applications",
+                    apps_reload
+                )
 
                 // Row 1: Web Browser (picker kind 4)
-                prop da_br_h = 0 ~quick
-                box { from: 10, 38; size: da_cw - 20, 50; corner: 12; color: veil; opacity: da_br_h }
-                box { at: 32, 63; size: 30, 30; corner: 9; color: rgb(0.45, 0.72, 1.0); opacity: 18% }
-                figure ic_globe { at: 32, 63; size: 15, 15; color: rgb(0.55, 0.80, 1.0) }
-                text "Web Browser" { at: 56, 54; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Opens http/https links and HTML pages" { at: 56, 72; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: da_cw - 114, 63; size: 164, 28; corner: 10; color: veil }
-                text app_browser_label {
-                    at: da_cw - 124, 63; anchor: center center; width: 128; lines: 1; align: center
-                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                PickerRow(
+                    da_cw,
+                    da_r0,
+                    "Web Browser",
+                    "Opens http/https links and HTML pages",
+                    app_browser_label,
+                    4,
+                    page == apps and not picker_open,
+                    "Choose default web browser",
+                    pill_w: 164,
+                    text_x: 56
+                ) {
+                    box { at: 32, da_r0 + row_h / 2; size: 30, 30; corner: 9; color: rgb(0.45, 0.72, 1.0); opacity: 18% }
+                    figure ic_globe { at: 32, da_r0 + row_h / 2; size: 15, 15; color: rgb(0.55, 0.80, 1.0) }
                 }
-                figure ic_chev_r { at: da_cw - 44, 63; size: 14, 14; color: ink_dim }
-                zone box da_br_hit {
-                    from: 10, 38; size: da_cw - 20, 50; corner: 12; cursor: pointer
-                    active: page == apps and not picker_open; label: "Choose default web browser"; role: button
-                }
-                on enter da_br_hit { da_br_h: 1 }
-                on leave da_br_hit { da_br_h: 0 }
-                on press da_br_hit { emit open_picker(kind: 4) }
 
-                box { from: 18, 92; size: da_in, 1; color: sep }
+                CardDivider(da_cw, da_r0 + row_h + row_gap / 2)
 
                 // Row 2: File Manager (picker kind 5)
-                prop da_fm_h = 0 ~quick
-                box { from: 10, 96; size: da_cw - 20, 50; corner: 12; color: veil; opacity: da_fm_h }
-                box { at: 32, 121; size: 30, 30; corner: 9; color: rgb(0.48, 0.88, 0.74); opacity: 18% }
-                figure ic_folder { at: 32, 121; size: 15, 15; color: rgb(0.55, 0.90, 0.78) }
-                text "File Manager" { at: 56, 112; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Handles folders and local directories" { at: 56, 130; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: da_cw - 114, 121; size: 164, 28; corner: 10; color: veil }
-                text app_files_label {
-                    at: da_cw - 124, 121; anchor: center center; width: 128; lines: 1; align: center
-                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                PickerRow(
+                    da_cw,
+                    da_r1,
+                    "File Manager",
+                    "Handles folders and local directories",
+                    app_files_label,
+                    5,
+                    page == apps and not picker_open,
+                    "Choose default file manager",
+                    pill_w: 164,
+                    text_x: 56
+                ) {
+                    box { at: 32, da_r1 + row_h / 2; size: 30, 30; corner: 9; color: rgb(0.48, 0.88, 0.74); opacity: 18% }
+                    figure ic_folder { at: 32, da_r1 + row_h / 2; size: 15, 15; color: rgb(0.55, 0.90, 0.78) }
                 }
-                figure ic_chev_r { at: da_cw - 44, 121; size: 14, 14; color: ink_dim }
-                zone box da_fm_hit {
-                    from: 10, 96; size: da_cw - 20, 50; corner: 12; cursor: pointer
-                    active: page == apps and not picker_open; label: "Choose default file manager"; role: button
-                }
-                on enter da_fm_hit { da_fm_h: 1 }
-                on leave da_fm_hit { da_fm_h: 0 }
-                on press da_fm_hit { emit open_picker(kind: 5) }
 
-                box { from: 18, 150; size: da_in, 1; color: sep }
+                CardDivider(da_cw, da_r1 + row_h + row_gap / 2)
 
                 // Row 3: Terminal (picker kind 6)
-                prop da_tm_h = 0 ~quick
-                box { from: 10, 152; size: da_cw - 20, 48; corner: 12; color: veil; opacity: da_tm_h }
-                box { at: 32, 176; size: 30, 30; corner: 9; color: rgb(0.74, 0.65, 1.0); opacity: 18% }
-                figure ic_terminal { at: 32, 176; size: 15, 15; color: rgb(0.78, 0.70, 1.0) }
-                text "Terminal" { at: 56, 167; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Synced to xdg-terminals.list & desktop defaults" { at: 56, 185; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: da_cw - 114, 176; size: 164, 28; corner: 10; color: veil }
-                text app_terminal_label {
-                    at: da_cw - 124, 176; anchor: center center; width: 128; lines: 1; align: center
-                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                PickerRow(
+                    da_cw,
+                    da_r2,
+                    "Terminal",
+                    "Synced to xdg-terminals.list & desktop defaults",
+                    app_terminal_label,
+                    6,
+                    page == apps and not picker_open,
+                    "Choose default terminal",
+                    pill_w: 164,
+                    text_x: 56
+                ) {
+                    box { at: 32, da_r2 + row_h / 2; size: 30, 30; corner: 9; color: rgb(0.74, 0.65, 1.0); opacity: 18% }
+                    figure ic_terminal { at: 32, da_r2 + row_h / 2; size: 15, 15; color: rgb(0.78, 0.70, 1.0) }
                 }
-                figure ic_chev_r { at: da_cw - 44, 176; size: 14, 14; color: ink_dim }
-                zone box da_tm_hit {
-                    from: 10, 152; size: da_cw - 20, 48; corner: 12; cursor: pointer
-                    active: page == apps and not picker_open; label: "Choose default terminal"; role: button
-                }
-                on enter da_tm_hit { da_tm_h: 1 }
-                on leave da_tm_hit { da_tm_h: 0 }
-                on press da_tm_hit { emit open_picker(kind: 6) }
             }
 
             // =================================================================
             // CARD 2: Files & Media Handlers
             // =================================================================
-            group {
-                size: da_cw, 234
-                box { from: 0, 0; size: da_cw, 234; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: da_cw - 1, 233; corner: card_corner; stroke: 1; color: card_border }
-
-                text "DOCUMENTS & MEDIA" {
-                    at: 18, 22
-                    anchor: left center
-                    size: 10.5
-                    weight: 600
-                    family: "Geist"
-                    color: ink_dim
-                }
-
+            SectionCard(da_cw, da_c2_h, "DOCUMENTS & MEDIA") {
                 // Row 4: Text Editor (picker kind 7)
-                prop da_ed_h = 0 ~quick
-                box { from: 10, 38; size: da_cw - 20, 50; corner: 12; color: veil; opacity: da_ed_h }
-                box { at: 32, 63; size: 30, 30; corner: 9; color: rgb(1.0, 0.76, 0.46); opacity: 18% }
-                figure ic_file_text { at: 32, 63; size: 15, 15; color: rgb(1.0, 0.80, 0.52) }
-                text "Text Editor" { at: 56, 54; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Opens plain text and source files" { at: 56, 72; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: da_cw - 114, 63; size: 164, 28; corner: 10; color: veil }
-                text app_editor_label {
-                    at: da_cw - 124, 63; anchor: center center; width: 128; lines: 1; align: center
-                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                PickerRow(
+                    da_cw,
+                    da_r0,
+                    "Text Editor",
+                    "Opens plain text and source files",
+                    app_editor_label,
+                    7,
+                    page == apps and not picker_open,
+                    "Choose default text editor",
+                    pill_w: 164,
+                    text_x: 56
+                ) {
+                    box { at: 32, da_r0 + row_h / 2; size: 30, 30; corner: 9; color: rgb(1.0, 0.76, 0.46); opacity: 18% }
+                    figure ic_file_text { at: 32, da_r0 + row_h / 2; size: 15, 15; color: rgb(1.0, 0.80, 0.52) }
                 }
-                figure ic_chev_r { at: da_cw - 44, 63; size: 14, 14; color: ink_dim }
-                zone box da_ed_hit {
-                    from: 10, 38; size: da_cw - 20, 50; corner: 12; cursor: pointer
-                    active: page == apps and not picker_open; label: "Choose default text editor"; role: button
-                }
-                on enter da_ed_hit { da_ed_h: 1 }
-                on leave da_ed_hit { da_ed_h: 0 }
-                on press da_ed_hit { emit open_picker(kind: 7) }
 
-                box { from: 18, 92; size: da_in, 1; color: sep }
+                CardDivider(da_cw, da_r0 + row_h + row_gap / 2)
 
                 // Row 5: Image Viewer (picker kind 8)
-                prop da_im_h = 0 ~quick
-                box { from: 10, 96; size: da_cw - 20, 50; corner: 12; color: veil; opacity: da_im_h }
-                box { at: 32, 121; size: 30, 30; corner: 9; color: rgb(1.0, 0.58, 0.72); opacity: 18% }
-                figure ic_image { at: 32, 121; size: 15, 15; color: rgb(1.0, 0.65, 0.78) }
-                text "Image Viewer" { at: 56, 112; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Handles PNG, JPEG, WebP and GIF images" { at: 56, 130; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: da_cw - 114, 121; size: 164, 28; corner: 10; color: veil }
-                text app_image_label {
-                    at: da_cw - 124, 121; anchor: center center; width: 128; lines: 1; align: center
-                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                PickerRow(
+                    da_cw,
+                    da_r1,
+                    "Image Viewer",
+                    "Handles PNG, JPEG, WebP and GIF images",
+                    app_image_label,
+                    8,
+                    page == apps and not picker_open,
+                    "Choose default image viewer",
+                    pill_w: 164,
+                    text_x: 56
+                ) {
+                    box { at: 32, da_r1 + row_h / 2; size: 30, 30; corner: 9; color: rgb(1.0, 0.58, 0.72); opacity: 18% }
+                    figure ic_image { at: 32, da_r1 + row_h / 2; size: 15, 15; color: rgb(1.0, 0.65, 0.78) }
                 }
-                figure ic_chev_r { at: da_cw - 44, 121; size: 14, 14; color: ink_dim }
-                zone box da_im_hit {
-                    from: 10, 96; size: da_cw - 20, 50; corner: 12; cursor: pointer
-                    active: page == apps and not picker_open; label: "Choose default image viewer"; role: button
-                }
-                on enter da_im_hit { da_im_h: 1 }
-                on leave da_im_hit { da_im_h: 0 }
-                on press da_im_hit { emit open_picker(kind: 8) }
 
-                box { from: 18, 150; size: da_in, 1; color: sep }
+                CardDivider(da_cw, da_r1 + row_h + row_gap / 2)
 
                 // Row 6: Video Player (picker kind 9)
-                prop da_vd_h = 0 ~quick
-                box { from: 10, 152; size: da_cw - 20, 48; corner: 12; color: veil; opacity: da_vd_h }
-                box { at: 32, 176; size: 30, 30; corner: 9; color: rgb(0.45, 0.85, 0.98); opacity: 18% }
-                figure ic_video { at: 32, 176; size: 15, 15; color: rgb(0.55, 0.88, 1.0) }
-                text "Video Player" { at: 56, 167; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Opens MP4, MKV and WebM video files" { at: 56, 185; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: da_cw - 114, 176; size: 164, 28; corner: 10; color: veil }
-                text app_video_label {
-                    at: da_cw - 124, 176; anchor: center center; width: 128; lines: 1; align: center
-                    size: 12.5; weight: 500; family: "Geist"; color: ink
+                PickerRow(
+                    da_cw,
+                    da_r2,
+                    "Video Player",
+                    "Opens MP4, MKV and WebM video files",
+                    app_video_label,
+                    9,
+                    page == apps and not picker_open,
+                    "Choose default video player",
+                    pill_w: 164,
+                    text_x: 56
+                ) {
+                    box { at: 32, da_r2 + row_h / 2; size: 30, 30; corner: 9; color: rgb(0.45, 0.85, 0.98); opacity: 18% }
+                    figure ic_video { at: 32, da_r2 + row_h / 2; size: 15, 15; color: rgb(0.55, 0.88, 1.0) }
                 }
-                figure ic_chev_r { at: da_cw - 44, 176; size: 14, 14; color: ink_dim }
-                zone box da_vd_hit {
-                    from: 10, 152; size: da_cw - 20, 48; corner: 12; cursor: pointer
-                    active: page == apps and not picker_open; label: "Choose default video player"; role: button
-                }
-                on enter da_vd_hit { da_vd_h: 1 }
-                on leave da_vd_hit { da_vd_h: 0 }
-                on press da_vd_hit { emit open_picker(kind: 9) }
 
                 text apps_status_text {
-                    at: 18, 216
+                    at: card_pad, da_r2 + row_h + 16
                     anchor: left center
                     width: da_in
                     lines: 1

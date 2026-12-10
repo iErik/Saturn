@@ -1,0 +1,415 @@
+// Shared UI components for Saturn Settings pages.
+// Included inside `scene SaturnSettings` before individual page parts so all
+// pages share consistent card chrome, row geometry, and spacing tokens from
+// `settings/style.plm`.
+
+part SettingsComponents {
+    // Plain translucent settings card container (no section eyebrow).
+    component SettingsCard(cw: number, ch: number) {
+        group {
+            size: cw, ch
+            box { from: 0, 0; size: cw, ch; corner: card_corner; color: card_bg }
+            box { from: 0.5, 0.5; size: cw - 1, ch - 1; corner: card_corner; stroke: 1; color: card_border }
+            children { }
+        }
+    }
+
+    // Translucent settings card with an uppercase section eyebrow header.
+    component SectionCard(cw: number, ch: number, title: text, title_x: number = 18, title_y: number = 22) {
+        group {
+            size: cw, ch
+            box { from: 0, 0; size: cw, ch; corner: card_corner; color: card_bg }
+            box { from: 0.5, 0.5; size: cw - 1, ch - 1; corner: card_corner; stroke: 1; color: card_border }
+            text title {
+                at: title_x, title_y
+                anchor: left center
+                size: 10.5
+                weight: 600
+                family: "Geist"
+                color: ink_dim
+            }
+            children { }
+        }
+    }
+
+    // Standard horizontal hairline divider inside a card.
+    component CardDivider(cw: number, y: number) {
+        box { from: card_pad, y; size: cw - card_pad * 2, 1; color: sep }
+    }
+
+    // Compact circular refresh icon button in a card header.
+    component CardRefreshButton(
+        cx: number,
+        cy: number,
+        active_when: bool,
+        lbl: text,
+        on_press: event,
+        sz: number = 26,
+        bordered: bool = false
+    ) {
+        prop ref_h = 0 ~quick
+        box { at: cx, cy; size: sz, sz; corner: sz / 2; color: mix(veil, veil_hi, ref_h) }
+        box {
+            at: cx, cy
+            size: sz - 1, sz - 1
+            corner: sz / 2
+            stroke: 1
+            color: card_border
+            show: bordered
+        }
+        figure ic_refresh { at: cx, cy; size: 12.5, 12.5; color: mix(ink_dim, ink, ref_h) }
+        zone box ref_hit {
+            at: cx, cy
+            size: sz + 2, sz + 2
+            corner: (sz + 2) / 2
+            cursor: pointer
+            active: active_when
+            label: lbl
+            role: button
+        }
+        on enter ref_hit { ref_h: 1 }
+        on leave ref_hit { ref_h: 0 }
+        on press ref_hit { emit on_press }
+    }
+
+    // Row with title, optional subtitle, Slider control, and right-aligned
+    // monospace value badge.
+    component SliderRow(
+        cw: number,
+        y: number,
+        slider_w: number,
+        title: text,
+        subtitle: text,
+        val_norm: number,
+        val_label: text,
+        on_change: event,
+        rh: number = 52,
+        has_sub: bool = true
+    ) {
+        let cy = y + rh / 2
+        let badge_cx = cw - card_pad - badge_w / 2
+        let slider_x = cw - card_pad - badge_w - badge_gap - slider_w
+
+        text title {
+            at: card_pad, if(has_sub, cy - 9, cy)
+            anchor: left center
+            size: 13.5
+            weight: 500
+            family: "Geist"
+            color: ink
+        }
+        text subtitle {
+            at: card_pad, cy + 9
+            anchor: left center
+            size: 11.5
+            family: "Geist"
+            color: ink_dim
+            show: has_sub
+        }
+        group {
+            move: slider_x, cy - 14
+            Slider(val_norm, on_change, w: slider_w, accent: accent)
+        }
+        box { at: badge_cx, cy; size: badge_w, badge_h; corner: 8; color: veil }
+        text val_label {
+            at: badge_cx, cy
+            anchor: center center
+            size: 11.5
+            weight: 600
+            family: "Geist Mono"
+            color: ink
+        }
+    }
+
+    // Hoverable row that opens the floating searchable picker modal.
+    // Supports optional leading content via `children { }` (e.g. an icon badge
+    // with `text_x: 56`).
+    component PickerRow(
+        cw: number,
+        y: number,
+        title: text,
+        subtitle: text,
+        val_label: text,
+        picker_kind: number,
+        active_when: bool,
+        aria_label: text,
+        rh: number = 52,
+        has_sub: bool = true,
+        pill_w: number = 146,
+        val_family: text = "Geist",
+        val_size: number = 12.5,
+        val_weight: number = 500,
+        text_x: number = 20
+    ) {
+        let cy = y + rh / 2
+        let pill_cx = cw - 32 - pill_w / 2
+        let val_w = max(pill_w - 34, 60)
+
+        prop row_h_k = 0 ~quick
+        box {
+            from: hover_inset, y
+            size: cw - hover_inset * 2, rh
+            corner: 12
+            color: veil
+            opacity: row_h_k
+        }
+        children { }
+        text title {
+            at: text_x, if(has_sub, cy - 9, cy)
+            anchor: left center
+            size: 13.5
+            weight: 500
+            family: "Geist"
+            color: ink
+        }
+        text subtitle {
+            at: text_x, cy + 9
+            anchor: left center
+            size: 11.5
+            family: "Geist"
+            color: ink_dim
+            show: has_sub
+        }
+        box { at: pill_cx, cy; size: pill_w, 28; corner: 10; color: veil }
+        text val_label {
+            at: pill_cx - 10, cy
+            anchor: center center
+            width: val_w
+            lines: 1
+            align: center
+            size: val_size
+            weight: val_weight
+            family: val_family
+            color: ink
+        }
+        figure ic_chev_r { at: cw - 44, cy; size: 14, 14; color: ink_dim }
+        zone box pr_hit {
+            from: hover_inset, y
+            size: cw - hover_inset * 2, rh
+            corner: 12
+            cursor: pointer
+            active: active_when
+            label: aria_label
+            role: button
+        }
+        on enter pr_hit { row_h_k: 1 }
+        on leave pr_hit { row_h_k: 0 }
+        on press pr_hit { emit open_picker(kind: picker_kind) }
+    }
+
+    // Row with title, subtitle, optional leading/trailing children, and a
+    // right-aligned Switch control.
+    component SwitchRow(
+        cw: number,
+        y: number,
+        title: text,
+        subtitle: text,
+        checked: bool,
+        on_toggle: event,
+        rh: number = 52,
+        text_x: number = 18,
+        sub_w: number = 0
+    ) {
+        let cy = y + rh / 2
+        children { }
+        text title {
+            at: text_x, cy - 9
+            anchor: left center
+            size: 13.5
+            weight: 500
+            family: "Geist"
+            color: ink
+        }
+        text subtitle {
+            at: text_x, cy + 9
+            anchor: left center
+            width: if(sub_w > 0, sub_w, cw - text_x - 80)
+            lines: 1
+            size: 11.5
+            family: "Geist"
+            color: ink_dim
+        }
+        group {
+            move: cw - 62, cy - 12
+            Switch(checked, on_toggle, accent: accent)
+        }
+    }
+
+    // Two-option animated sliding segmented pill control.
+    // Pass `label_ox > 0` and optional icon children when each segment includes
+    // a leading icon (such as Dark / Light).
+    component SegmentedControl(
+        x: number,
+        y: number,
+        sw: number,
+        sh: number,
+        selected_second: bool,
+        label_a: text,
+        label_b: text,
+        aria_a: text,
+        aria_b: text,
+        active_when: bool,
+        on_select: event,
+        text_size: number = 12.5,
+        bold_active: bool = false,
+        label_ox: number = 0
+    ) {
+        let r = sh / 2
+        let ir = max(r - 3, 6)
+        let cy = y + sh / 2
+
+        box { from: x, y; size: sw, sh; corner: r; color: veil }
+        box { from: x + 0.5, y + 0.5; size: sw - 1, sh - 1; corner: r; stroke: 1; color: card_border }
+
+        prop seg_slide = 0 ~200ms
+        follow seg_slide = if(selected_second, 1, 0)
+        box {
+            from: x + 3 + seg_slide * (sw / 2 - 3), y + 3
+            size: sw / 2 - 3, sh - 6
+            corner: ir
+            color: accent
+            opacity: 28%
+        }
+        box {
+            from: x + 3.5 + seg_slide * (sw / 2 - 3), y + 3.5
+            size: sw / 2 - 4, sh - 7
+            corner: ir
+            stroke: 1
+            color: accent
+            opacity: 75%
+        }
+
+        children { }
+
+        text label_a {
+            at: x + sw / 4 + label_ox, cy
+            anchor: center center
+            size: text_size
+            weight: if(bold_active and not selected_second, 600, 500)
+            family: "Geist"
+            color: if(not selected_second, ink, ink_dim)
+        }
+        zone box seg_a_hit {
+            from: x, y
+            size: sw / 2, sh
+            corner: r
+            cursor: pointer
+            active: active_when
+            label: aria_a
+            role: tab
+            selected: not selected_second
+        }
+        on press seg_a_hit { emit on_select(0) }
+
+        text label_b {
+            at: x + sw * 3 / 4 + label_ox, cy
+            anchor: center center
+            size: text_size
+            weight: if(bold_active and selected_second, 600, 500)
+            family: "Geist"
+            color: if(selected_second, ink, ink_dim)
+        }
+        zone box seg_b_hit {
+            from: x + sw / 2, y
+            size: sw / 2, sh
+            corner: r
+            cursor: pointer
+            active: active_when
+            label: aria_b
+            role: tab
+            selected: selected_second
+        }
+        on press seg_b_hit { emit on_select(1) }
+    }
+
+    // Selectable option pill button (used for Power timeouts and Display modes).
+    component ChoicePill(
+        pw: number,
+        lbl: text,
+        is_active: bool,
+        active_when: bool,
+        on_pick: event,
+        idx: number,
+        ph: number = 28,
+        font_family: text = "Geist"
+    ) {
+        group {
+            size: pw, ph
+            prop cp_h = 0 ~quick
+            let r = ph / 2
+            box {
+                from: 0, 0
+                size: pw, ph
+                corner: r
+                color: if(is_active, accent_soft, mix(veil, veil_hi, cp_h))
+            }
+            box {
+                from: 0.5, 0.5
+                size: pw - 1, ph - 1
+                corner: r
+                stroke: if(is_active, 1.5, 1)
+                color: if(is_active, accent, card_border)
+            }
+            text lbl {
+                at: pw / 2, ph / 2
+                anchor: center center
+                size: 11.5
+                weight: if(is_active, 600, 500)
+                family: font_family
+                color: if(is_active, accent, ink)
+            }
+            zone box cp_hit {
+                from: 0, 0
+                size: pw, ph
+                corner: r
+                cursor: pointer
+                active: active_when
+                label: lbl
+                role: button
+            }
+            on enter cp_hit { cp_h: 1 }
+            on leave cp_hit { cp_h: 0 }
+            on press cp_hit { emit on_pick(i: idx) }
+        }
+    }
+
+    // Key-value specification row (used on About page).
+    component InfoRow(
+        cw: number,
+        y: number,
+        lbl: text,
+        val: text,
+        val_w: number,
+        val_family: text = "Geist",
+        val_size: number = 12.5,
+        val_weight: number = 500,
+        show_sep: bool = true,
+        val_col: color = ink
+    ) {
+        text lbl {
+            at: card_pad, y
+            anchor: left center
+            size: 13
+            weight: 500
+            family: "Geist"
+            color: ink_dim
+        }
+        text val {
+            at: cw - card_pad, y
+            anchor: right center
+            width: val_w
+            lines: 1
+            align: right
+            size: val_size
+            weight: val_weight
+            family: val_family
+            color: val_col
+        }
+        box {
+            from: card_pad, y + 22
+            size: cw - card_pad * 2, 1
+            color: sep
+            show: show_sep
+        }
+    }
+}

@@ -4,11 +4,10 @@
 //   * Responsive 16:9 thumbnail gallery powered by `awww`
 
 part SettingsWallpaper {
-    let wp_pad_x = 28
-    let wp_top = header_h + 10
-    let wp_h = max(h - wp_top - 14, 120)
-    let wp_card_w = min(w - wp_pad_x * 2, 780)
-    let wp_card_in = wp_card_w - 36
+    let wp_top = header_h + page_top_gap
+    let wp_h = max(h - wp_top - page_bottom_pad, 120)
+    let wp_card_w = min(w - page_pad_x * 2, card_max_w)
+    let wp_card_in = wp_card_w - card_pad * 2
     let wp_cols = if(wp_card_in >= 620, 4, 3)
     let wp_gap = 10
     let wp_tw = floor((wp_card_in - wp_gap * (wp_cols - 1)) / wp_cols)
@@ -26,7 +25,7 @@ part SettingsWallpaper {
 
         column wp_scroll {
             at: scrollbar_gutter, wp_top
-            gap: 14
+            gap: card_gap
             align: center
             view: w - scrollbar_gutter * 2, wp_h
             step: scroll_step
@@ -34,35 +33,31 @@ part SettingsWallpaper {
             // =================================================================
             // CARD 1: Active Wallpaper Hero & Location Picker
             // =================================================================
-            group {
-                size: wp_card_w, 140
-                box { from: 0, 0; size: wp_card_w, 140; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: wp_card_w - 1, 139; corner: card_corner; stroke: 1; color: card_border }
-
+            SettingsCard(wp_card_w, 140) {
                 // 16:9 Active Wallpaper preview
                 let pv_w = 184
                 let pv_h = 104
                 group {
-                    clip box { from: 18, 18; size: pv_w, pv_h; corner: 12 }
-                    box { from: 18, 18; size: pv_w, pv_h; corner: 12; color: veil }
+                    clip box { from: card_pad, card_pad; size: pv_w, pv_h; corner: 12 }
+                    box { from: card_pad, card_pad; size: pv_w, pv_h; corner: 12; color: veil }
                     image wp_active_pic {
-                        at: 18, 18
+                        at: card_pad, card_pad
                         size: pv_w, pv_h
                         fit: cover
                         show: wp_has_active
                     }
                     figure ic_image {
-                        at: 18 + pv_w / 2, 18 + pv_h / 2
+                        at: card_pad + pv_w / 2, card_pad + pv_h / 2
                         size: 26, 26
                         color: ink_dim
                         show: not wp_has_active
                     }
                 }
-                box { from: 18.5, 18.5; size: pv_w - 1, pv_h - 1; corner: 12; stroke: 1; color: card_border }
+                box { from: card_pad + 0.5, card_pad + 0.5; size: pv_w - 1, pv_h - 1; corner: 12; stroke: 1; color: card_border }
 
                 // Metadata + actions on the right
-                let info_x = 18 + pv_w + 18
-                let info_w = max(wp_card_w - info_x - 18, 180)
+                let info_x = card_pad + pv_w + card_pad
+                let info_w = max(wp_card_w - info_x - card_pad, 180)
                 text wp_target_eyebrow {
                     at: info_x, 28
                     anchor: left center
@@ -123,37 +118,28 @@ part SettingsWallpaper {
                 on leave wp_rnd_hit { wp_rnd_h: 0 }
                 on press wp_rnd_hit { emit wp_random }
 
-                prop wp_ref_h = 0 ~quick
                 let b3_x = b2_x + b2_w + 10
-                box { from: b3_x, 90; size: 32, 32; corner: 16; color: mix(veil, veil_hi, wp_ref_h) }
-                box { from: b3_x + 0.5, 90.5; size: 31, 31; corner: 16; stroke: 1; color: card_border }
-                figure ic_refresh { at: b3_x + 16, 106; size: 13.5, 13.5; color: mix(ink_dim, ink, wp_ref_h) }
-                zone box wp_ref_hit {
-                    from: b3_x, 90; size: 32, 32; corner: 16; cursor: pointer
-                    active: page == wallpaper and not picker_open; label: "Reload wallpapers"; role: button
-                }
-                on enter wp_ref_hit { wp_ref_h: 1 }
-                on leave wp_ref_hit { wp_ref_h: 0 }
-                on press wp_ref_hit { emit wp_reload }
+                CardRefreshButton(
+                    b3_x + 16,
+                    106,
+                    page == wallpaper and not picker_open,
+                    "Reload wallpapers",
+                    wp_reload,
+                    sz: 32,
+                    bordered: true
+                )
             }
 
             // =================================================================
             // CARD 2: Target Screen / Output Selector
             // =================================================================
-            group {
-                size: wp_card_w, 74
-                box { from: 0, 0; size: wp_card_w, 74; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: wp_card_w - 1, 73; corner: card_corner; stroke: 1; color: card_border }
-
-                text "APPLY TO SCREEN" {
-                    at: 18, 20; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
-                }
+            SectionCard(wp_card_w, 74, "APPLY TO SCREEN", title_y: 20) {
                 text wp_status_note {
-                    at: wp_card_w - 18, 20; anchor: right center; size: 11; family: "Geist Mono"; color: ink_dim
+                    at: wp_card_w - card_pad, 20; anchor: right center; size: 11; family: "Geist Mono"; color: ink_dim
                 }
 
                 row {
-                    at: 18, 34
+                    at: card_pad, 34
                     gap: 8
                     for out in wp_outputs key out.key {
                         group {
@@ -195,21 +181,17 @@ part SettingsWallpaper {
             // =================================================================
             let gal_head_h = if(wp_can_up, 52, 42)
             let gal_card_h = gal_head_h + wp_grid_h + 16
-            group {
-                size: wp_card_w, gal_card_h
-                box { from: 0, 0; size: wp_card_w, gal_card_h; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: wp_card_w - 1, gal_card_h - 1; corner: card_corner; stroke: 1; color: card_border }
-
+            SettingsCard(wp_card_w, gal_card_h) {
                 // Back / Up button when browsing inside a subdirectory
                 group {
                     show: wp_can_up
                     prop wp_up_h = 0 ~quick
-                    box { from: 18, 12; size: 68, 26; corner: 13; color: mix(veil, veil_hi, wp_up_h) }
-                    box { from: 18.5, 12.5; size: 67, 25; corner: 13; stroke: 1; color: mix(card_border, accent, 0.45 * wp_up_h) }
+                    box { from: card_pad, 12; size: 68, 26; corner: 13; color: mix(veil, veil_hi, wp_up_h) }
+                    box { from: card_pad + 0.5, 12.5; size: 67, 25; corner: 13; stroke: 1; color: mix(card_border, accent, 0.45 * wp_up_h) }
                     figure ic_back { at: 32, 25; size: 13, 13; color: accent }
                     text "Back" { at: 44, 25; anchor: left center; size: 11.5; weight: 500; family: "Geist"; color: ink }
                     zone box wp_up_hit {
-                        from: 18, 12; size: 68, 26; corner: 13; cursor: pointer
+                        from: card_pad, 12; size: 68, 26; corner: 13; cursor: pointer
                         active: page == wallpaper and wp_can_up and not picker_open
                         label: "Up to parent folder"; role: button
                     }
@@ -219,7 +201,7 @@ part SettingsWallpaper {
                 }
 
                 text wp_gallery_eyebrow {
-                    at: if(wp_can_up, 96, 18), if(wp_can_up, 25, 22)
+                    at: if(wp_can_up, 96, card_pad), if(wp_can_up, 25, card_head_y)
                     anchor: left center
                     width: wp_card_in - 160
                     lines: 1
@@ -249,7 +231,7 @@ part SettingsWallpaper {
                     for wp in wp_items key wp.key {
                         let col = wp.index - floor(wp.index / wp_cols) * wp_cols
                         let row_i = floor(wp.index / wp_cols)
-                        let gx = 18 + col * (wp_tw + wp_gap)
+                        let gx = card_pad + col * (wp_tw + wp_gap)
                         let gy = gal_head_h + row_i * (wp_th + wp_gap)
 
                         group {

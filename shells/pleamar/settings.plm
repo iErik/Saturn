@@ -431,6 +431,7 @@ scene SaturnSettings {
     let modal_open = picker_open or svc_detail_open
 
     include "common/glass_frame.plm"
+    include "settings/components.plm"
 
     prop pg_home = 1 ~220ms
     prop pg_appear = 0 ~220ms

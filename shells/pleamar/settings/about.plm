@@ -3,11 +3,10 @@
 // Total Storage).
 
 part SettingsAbout {
-    let ab_pad_x = 28
-    let ab_top = header_h + 10
-    let ab_h = max(h - ab_top - 14, 120)
-    let ab_card_w = min(w - ab_pad_x * 2, 780)
-    let ab_card_in = ab_card_w - 36
+    let ab_top = header_h + page_top_gap
+    let ab_h = max(h - ab_top - page_bottom_pad, 120)
+    let ab_card_w = min(w - page_pad_x * 2, card_max_w)
+    let ab_card_in = ab_card_w - card_pad * 2
     let val_w = max(ab_card_in - 190, 180)
 
     event seek_about(v)
@@ -20,7 +19,7 @@ part SettingsAbout {
 
         column about_scroll {
             at: scrollbar_gutter, ab_top
-            gap: 14
+            gap: card_gap
             align: center
             view: w - scrollbar_gutter * 2, ab_h
             step: scroll_step
@@ -28,11 +27,7 @@ part SettingsAbout {
             // =================================================================
             // HERO CARD: OS Identity & Kernel
             // =================================================================
-            group {
-                size: ab_card_w, 96
-                box { from: 0, 0; size: ab_card_w, 96; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: ab_card_w - 1, 95; corner: card_corner; stroke: 1; color: card_border }
-
+            SettingsCard(ab_card_w, 96) {
                 // Glowing Saturn emblem badge
                 box { at: 48, 48; size: 52, 52; corner: 16; color: accent; opacity: 20% }
                 box { at: 48, 48; size: 52, 52; corner: 16; stroke: 1; color: accent; opacity: 50% }
@@ -75,34 +70,15 @@ part SettingsAbout {
             // =================================================================
             // CARD 1: System Information
             // =================================================================
-            let sys_extra = (if(about_is_arch, 44, 0)) + (if(about_is_nixos, 44, 0))
+            let sys_extra = (if(about_is_arch, compact_row_h, 0)) + (if(about_is_nixos, compact_row_h, 0))
             let sys_card_h = 304 + sys_extra
-            group {
-                size: ab_card_w, sys_card_h
-                box { from: 0, 0; size: ab_card_w, sys_card_h; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: ab_card_w - 1, sys_card_h - 1; corner: card_corner; stroke: 1; color: card_border }
-
-                text "SYSTEM INFORMATION" {
-                    at: 18, 22; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
-                }
-
-                // Row 1: Distribution
-                text "Distribution" { at: 18, 56; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_distro { at: ab_card_w - 18, 56; anchor: right center; width: val_w; lines: 1; align: right; size: 13; weight: 500; family: "Geist"; color: ink }
-                box { from: 18, 78; size: ab_card_in, 1; color: sep }
-
-                // Row 2: Compositor
-                text "Compositor" { at: 18, 100; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_compositor { at: ab_card_w - 18, 100; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: ink }
-                box { from: 18, 122; size: ab_card_in, 1; color: sep }
-
-                // Row 3: Shell Information
-                text "Shell" { at: 18, 144; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_shell { at: ab_card_w - 18, 144; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist"; color: ink }
-                box { from: 18, 166; size: ab_card_in, 1; color: sep }
+            SectionCard(ab_card_w, sys_card_h, "SYSTEM INFORMATION") {
+                InfoRow(ab_card_w, 56, "Distribution", about_distro, val_w)
+                InfoRow(ab_card_w, 100, "Compositor", about_compositor, val_w, val_family: "Geist Mono", val_size: 13, val_weight: 400)
+                InfoRow(ab_card_w, 144, "Shell", about_shell, val_w)
 
                 // Row 4: Package / System Updates + Check button
-                text "System Updates" { at: 18, 188; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
+                text "System Updates" { at: card_pad, 188; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
                 text about_updates {
                     at: ab_card_w - 94, 188; anchor: right center; width: val_w - 76; lines: 1; align: right
                     size: 12.5; weight: 500; family: "Geist"; color: if(about_has_updates, warn, ink)
@@ -120,70 +96,46 @@ part SettingsAbout {
                 on enter upd_hit { upd_h: 1 }
                 on leave upd_hit { upd_h: 0 }
                 on press upd_hit { emit check_updates }
-                box { from: 18, 210; size: ab_card_in, 1; color: sep }
+                CardDivider(ab_card_w, 210)
 
-                // Row 5: Uptime
-                text "Uptime" { at: 18, 232; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_uptime { at: ab_card_w - 18, 232; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: ink }
-                box { from: 18, 254; size: ab_card_in, 1; color: sep }
-
-                // Row 6: Packages Installed
-                text "Packages Installed" { at: 18, 276; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_pkgs { at: ab_card_w - 18, 276; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: ink }
+                InfoRow(ab_card_w, 232, "Uptime", about_uptime, val_w, val_family: "Geist Mono", val_size: 13, val_weight: 400)
+                InfoRow(ab_card_w, 276, "Packages Installed", about_pkgs, val_w, val_family: "Geist Mono", val_size: 13, val_weight: 400, show_sep: false)
 
                 // Conditional Row 7: AUR Packages (Arch Linux only)
                 group {
                     show: about_is_arch
-                    box { from: 18, 298; size: ab_card_in, 1; color: sep }
-                    text "AUR Packages" { at: 18, 320; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                    text about_aur { at: ab_card_w - 18, 320; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: accent }
+                    CardDivider(ab_card_w, 298)
+                    InfoRow(ab_card_w, 320, "AUR Packages", about_aur, val_w, val_family: "Geist Mono", val_size: 13, val_weight: 400, show_sep: false, val_col: accent)
                 }
 
                 // Conditional Row 8: Nix Derivations (NixOS only)
                 let nix_y = if(about_is_arch, 342, 298)
                 group {
                     show: about_is_nixos
-                    box { from: 18, nix_y; size: ab_card_in, 1; color: sep }
-                    text "Nix Derivations" { at: 18, nix_y + 22; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                    text about_nix { at: ab_card_w - 18, nix_y + 22; anchor: right center; width: val_w; lines: 1; align: right; size: 13; family: "Geist Mono"; color: accent }
+                    CardDivider(ab_card_w, nix_y)
+                    InfoRow(ab_card_w, nix_y + 22, "Nix Derivations", about_nix, val_w, val_family: "Geist Mono", val_size: 13, val_weight: 400, show_sep: false, val_col: accent)
                 }
             }
 
             // =================================================================
             // CARD 2: Hardware Information
             // =================================================================
-            group {
-                size: ab_card_w, 248
-                box { from: 0, 0; size: ab_card_w, 248; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: ab_card_w - 1, 247; corner: card_corner; stroke: 1; color: card_border }
+            SectionCard(ab_card_w, 248, "HARDWARE INFORMATION", title_x: 38) {
+                figure ic_cpu { at: 24, card_head_y; size: 13, 13; color: ink_dim }
 
-                figure ic_cpu { at: 24, 22; size: 13, 13; color: ink_dim }
-                text "HARDWARE INFORMATION" {
-                    at: 38, 22; anchor: left center; size: 10.5; weight: 600; family: "Geist"; color: ink_dim
-                }
-
-                // CPU
-                text "CPU" { at: 18, 56; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_cpu { at: ab_card_w - 18, 56; anchor: right center; width: val_w + 50; lines: 1; align: right; size: 12.5; family: "Geist"; color: ink }
-                box { from: 18, 78; size: ab_card_in, 1; color: sep }
-
-                // GPU
-                text "GPU" { at: 18, 100; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_gpu { at: ab_card_w - 18, 100; anchor: right center; width: val_w + 50; lines: 1; align: right; size: 12.5; family: "Geist"; color: ink }
-                box { from: 18, 122; size: ab_card_in, 1; color: sep }
+                InfoRow(ab_card_w, 56, "CPU", about_cpu, val_w + 50)
+                InfoRow(ab_card_w, 100, "GPU", about_gpu, val_w + 50)
 
                 // RAM + live bar
-                text "Memory (RAM)" { at: 18, 144; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_ram { at: ab_card_w - 18, 144; anchor: right center; width: val_w; lines: 1; align: right; size: 12.5; family: "Geist Mono"; color: ink }
-                box { from: 18, 164; size: ab_card_in, 5; corner: 2.5; color: veil }
-                box { from: 18, 164; size: max(ab_card_in * clamp(about_ram_pct, 0, 1), 6), 5; corner: 2.5; color: accent }
-                box { from: 18, 180; size: ab_card_in, 1; color: sep }
+                InfoRow(ab_card_w, 144, "Memory (RAM)", about_ram, val_w, val_family: "Geist Mono", val_size: 13, val_weight: 400, show_sep: false)
+                box { from: card_pad, 164; size: ab_card_in, 5; corner: 2.5; color: veil }
+                box { from: card_pad, 164; size: max(ab_card_in * clamp(about_ram_pct, 0, 1), 6), 5; corner: 2.5; color: accent }
+                CardDivider(ab_card_w, 180)
 
                 // Total Storage + usage bar
-                text "Total Storage" { at: 18, 202; anchor: left center; size: 13; weight: 500; family: "Geist"; color: ink_dim }
-                text about_storage { at: ab_card_w - 18, 202; anchor: right center; width: val_w + 50; lines: 1; align: right; size: 12.5; family: "Geist Mono"; color: ink }
-                box { from: 18, 222; size: ab_card_in, 5; corner: 2.5; color: veil }
-                box { from: 18, 222; size: max(ab_card_in * clamp(about_storage_pct, 0, 1), 6), 5; corner: 2.5; color: accent; opacity: 75% }
+                InfoRow(ab_card_w, 202, "Total Storage", about_storage, val_w + 50, val_family: "Geist Mono", val_size: 13, val_weight: 400, show_sep: false)
+                box { from: card_pad, 222; size: ab_card_in, 5; corner: 2.5; color: veil }
+                box { from: card_pad, 222; size: max(ab_card_in * clamp(about_storage_pct, 0, 1), 6), 5; corner: 2.5; color: accent; opacity: 75% }
             }
 
             space 10

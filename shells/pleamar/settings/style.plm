@@ -26,4 +26,26 @@ library SettingsStyle {
     let header_h = 56
     let resize_edge = 6
     let resize_corner = 14
+
+    // Page & card layout spacing tokens
+    let page_pad_x = 28
+    let page_top_gap = 10
+    let page_bottom_pad = 14
+    let card_max_w = 780
+    let card_gap = 14
+    let card_pad = 18
+    let card_head_y = 22
+    let card_head_h = 38
+    let card_pad_b = 12
+    let row_h = 52
+    let row_gap = 6
+    let row_pitch = 58
+    let compact_row_h = 44
+    let hover_inset = 10
+    let badge_w = 54
+    let badge_h = 24
+    let badge_gap = 12
+    let seg_w = 184
+    let seg_h = 34
+    let opt_pill_h = 28
 }
