@@ -3,11 +3,10 @@
 //   * Idle, Sleep & Hibernation timeouts + Lid-close action synced to idle daemon config
 
 part SettingsPower {
-    let pw_pad_x = 28
-    let pw_top = header_h + 10
-    let pw_h = max(h - pw_top - 14, 120)
-    let pw_cw = min(w - pw_pad_x * 2, 780)
-    let pw_in = pw_cw - 36
+    let pw_top = header_h + page_top_gap
+    let pw_h = max(h - pw_top - page_bottom_pad, 120)
+    let pw_cw = min(w - page_pad_x * 2, card_max_w)
+    let pw_in = pw_cw - card_pad * 2
 
     event seek_power(v)
     on seek_power(v) { power_scroll.scroll: v }
@@ -19,7 +18,7 @@ part SettingsPower {
 
         column power_scroll {
             at: scrollbar_gutter, pw_top
-            gap: 14
+            gap: card_gap
             align: center
             view: w - scrollbar_gutter * 2, pw_h
             step: scroll_step
@@ -27,32 +26,14 @@ part SettingsPower {
             // =================================================================
             // CARD 1: Power Profile (`powerprofilesctl`)
             // =================================================================
-            group {
-                size: pw_cw, 198
-                box { from: 0, 0; size: pw_cw, 198; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: pw_cw - 1, 197; corner: card_corner; stroke: 1; color: card_border }
-
-                text "POWER PROFILE" {
-                    at: 18, 22
-                    anchor: left center
-                    size: 10.5
-                    weight: 600
-                    family: "Geist"
-                    color: ink_dim
-                }
-
-                // Refresh button
-                prop pw_ref_h = 0 ~quick
-                box { at: pw_cw - 28, 22; size: 26, 26; corner: 13; color: mix(veil, veil_hi, pw_ref_h) }
-                figure ic_refresh { at: pw_cw - 28, 22; size: 12.5, 12.5; color: mix(ink_dim, ink, pw_ref_h) }
-                zone box pw_ref_hit {
-                    at: pw_cw - 28, 22; size: 28, 28; corner: 14; cursor: pointer
-                    active: page == power and not picker_open
-                    label: "Refresh power status"; role: button
-                }
-                on enter pw_ref_hit { pw_ref_h: 1 }
-                on leave pw_ref_hit { pw_ref_h: 0 }
-                on press pw_ref_hit { emit pwr_reload }
+            SectionCard(pw_cw, 198, "POWER PROFILE") {
+                CardRefreshButton(
+                    pw_cw - 28,
+                    card_head_y,
+                    page == power and not picker_open,
+                    "Refresh power status",
+                    pwr_reload
+                )
 
                 let pf_gap = 12
                 let pf_w = floor((pw_in - pf_gap * 2) / 3)
@@ -62,7 +43,7 @@ part SettingsPower {
                 // Profile 0: Power Saver
                 prop pf0_h = 0 ~quick
                 let pf0_sel = (pwr_profile_idx == 0)
-                let pf0_x = 18
+                let pf0_x = card_pad
                 let pf0_c = rgb(0.42, 0.88, 0.68)
                 box {
                     from: pf0_x, pf_y; size: pf_w, pf_h; corner: 14
@@ -78,7 +59,7 @@ part SettingsPower {
                 figure ic_leaf { at: pf0_x + pf_w / 2, pf_y + 34; size: 18, 18; color: pf0_c }
                 text "Power Saver" {
                     at: pf0_x + pf_w / 2, pf_y + 72; anchor: center center
-                    size: 13; weight: 600; family: "Geist"; color: if(pf0_sel, ink, ink)
+                    size: 13; weight: 600; family: "Geist"; color: ink
                 }
                 text "Extend battery & reduce heat" {
                     at: pf0_x + pf_w / 2, pf_y + 92; anchor: center center; width: pf_w - 16; lines: 1; align: center
@@ -95,7 +76,7 @@ part SettingsPower {
                 // Profile 1: Balanced
                 prop pf1_h = 0 ~quick
                 let pf1_sel = (pwr_profile_idx == 1)
-                let pf1_x = 18 + pf_w + pf_gap
+                let pf1_x = card_pad + pf_w + pf_gap
                 let pf1_c = rgb(0.48, 0.80, 1.0)
                 box {
                     from: pf1_x, pf_y; size: pf_w, pf_h; corner: 14
@@ -128,7 +109,7 @@ part SettingsPower {
                 // Profile 2: Performance
                 prop pf2_h = 0 ~quick
                 let pf2_sel = (pwr_profile_idx == 2)
-                let pf2_x = 18 + (pf_w + pf_gap) * 2
+                let pf2_x = card_pad + (pf_w + pf_gap) * 2
                 let pf2_c = rgb(1.0, 0.62, 0.52)
                 box {
                     from: pf2_x, pf_y; size: pf_w, pf_h; corner: 14
@@ -159,7 +140,7 @@ part SettingsPower {
                 on press pf2_hit { emit pwr_set_profile(idx: 2) }
 
                 text pwr_ppd_status {
-                    at: 18, 176
+                    at: card_pad, 176
                     anchor: left center
                     width: pw_in
                     lines: 1
@@ -172,139 +153,76 @@ part SettingsPower {
             // =================================================================
             // CARD 2: Sleep, Hibernation & Idle Timeouts
             // =================================================================
-            group {
-                size: pw_cw, 344
-                box { from: 0, 0; size: pw_cw, 344; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: pw_cw - 1, 343; corner: card_corner; stroke: 1; color: card_border }
-
-                text "SLEEP, HIBERNATION & IDLE" {
-                    at: 18, 22
-                    anchor: left center
-                    size: 10.5
-                    weight: 600
-                    family: "Geist"
-                    color: ink_dim
-                }
-
+            SectionCard(pw_cw, 344, "SLEEP, HIBERNATION & IDLE") {
                 // Row 1: Lock Screen timeout
-                text "Lock Screen" { at: 18, 52; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Lock active session after inactivity" { at: 18, 70; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                text "Lock Screen" { at: card_pad, 52; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Lock active session after inactivity" { at: card_pad, 70; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
                 row {
-                    at: pw_cw - 18, 61
+                    at: pw_cw - card_pad, 61
                     anchor: right center
                     gap: 6
                     for opt in pwr_lock_opts key opt.key {
-                        group {
-                            size: opt.pw, 28
-                            prop lh = 0 ~quick
-                            box { from: 0, 0; size: opt.pw, 28; corner: 14; color: if(opt.active, accent_soft, mix(veil, veil_hi, lh)) }
-                            box { from: 0.5, 0.5; size: opt.pw - 1, 27; corner: 14; stroke: if(opt.active, 1.5, 1); color: if(opt.active, accent, card_border) }
-                            text opt.label { at: opt.pw / 2, 14; anchor: center center; size: 11.5; weight: if(opt.active, 600, 500); family: "Geist"; color: if(opt.active, accent, ink) }
-                            zone box pl_hit { from: 0, 0; size: opt.pw, 28; corner: 14; cursor: pointer; active: page == power and not picker_open; label: opt.label; role: button }
-                            on enter pl_hit { lh: 1 }
-                            on leave pl_hit { lh: 0 }
-                            on press pl_hit { emit pwr_pick_lock(i: opt.index) }
-                        }
+                        ChoicePill(opt.pw, opt.label, opt.active, page == power and not picker_open, pwr_pick_lock, opt.index)
                     }
                 }
 
-                box { from: 18, 92; size: pw_in, 1; color: sep }
+                CardDivider(pw_cw, 92)
 
                 // Row 2: Turn Off Displays
-                text "Turn Off Displays" { at: 18, 112; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Power down monitors when idle" { at: 18, 130; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                text "Turn Off Displays" { at: card_pad, 112; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Power down monitors when idle" { at: card_pad, 130; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
                 row {
-                    at: pw_cw - 18, 121
+                    at: pw_cw - card_pad, 121
                     anchor: right center
                     gap: 6
                     for opt in pwr_screen_opts key opt.key {
-                        group {
-                            size: opt.pw, 28
-                            prop sh = 0 ~quick
-                            box { from: 0, 0; size: opt.pw, 28; corner: 14; color: if(opt.active, accent_soft, mix(veil, veil_hi, sh)) }
-                            box { from: 0.5, 0.5; size: opt.pw - 1, 27; corner: 14; stroke: if(opt.active, 1.5, 1); color: if(opt.active, accent, card_border) }
-                            text opt.label { at: opt.pw / 2, 14; anchor: center center; size: 11.5; weight: if(opt.active, 600, 500); family: "Geist"; color: if(opt.active, accent, ink) }
-                            zone box ps_hit { from: 0, 0; size: opt.pw, 28; corner: 14; cursor: pointer; active: page == power and not picker_open; label: opt.label; role: button }
-                            on enter ps_hit { sh: 1 }
-                            on leave ps_hit { sh: 0 }
-                            on press ps_hit { emit pwr_pick_screen(i: opt.index) }
-                        }
+                        ChoicePill(opt.pw, opt.label, opt.active, page == power and not picker_open, pwr_pick_screen, opt.index)
                     }
                 }
 
-                box { from: 18, 152; size: pw_in, 1; color: sep }
+                CardDivider(pw_cw, 152)
 
                 // Row 3: Suspend (Sleep)
-                text "Suspend" { at: 18, 172; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Put the system to sleep after inactivity" { at: 18, 190; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                text "Suspend" { at: card_pad, 172; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Put the system to sleep after inactivity" { at: card_pad, 190; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
                 row {
-                    at: pw_cw - 18, 181
+                    at: pw_cw - card_pad, 181
                     anchor: right center
                     gap: 6
                     for opt in pwr_suspend_opts key opt.key {
-                        group {
-                            size: opt.pw, 28
-                            prop suh = 0 ~quick
-                            box { from: 0, 0; size: opt.pw, 28; corner: 14; color: if(opt.active, accent_soft, mix(veil, veil_hi, suh)) }
-                            box { from: 0.5, 0.5; size: opt.pw - 1, 27; corner: 14; stroke: if(opt.active, 1.5, 1); color: if(opt.active, accent, card_border) }
-                            text opt.label { at: opt.pw / 2, 14; anchor: center center; size: 11.5; weight: if(opt.active, 600, 500); family: "Geist"; color: if(opt.active, accent, ink) }
-                            zone box psu_hit { from: 0, 0; size: opt.pw, 28; corner: 14; cursor: pointer; active: page == power and not picker_open; label: opt.label; role: button }
-                            on enter psu_hit { suh: 1 }
-                            on leave psu_hit { suh: 0 }
-                            on press psu_hit { emit pwr_pick_suspend(i: opt.index) }
-                        }
+                        ChoicePill(opt.pw, opt.label, opt.active, page == power and not picker_open, pwr_pick_suspend, opt.index)
                     }
                 }
 
-                box { from: 18, 212; size: pw_in, 1; color: sep }
+                CardDivider(pw_cw, 212)
 
                 // Row 4: Hibernate
-                text "Hibernate" { at: 18, 232; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Save session to disk and power off" { at: 18, 250; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                text "Hibernate" { at: card_pad, 232; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Save session to disk and power off" { at: card_pad, 250; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
                 row {
-                    at: pw_cw - 18, 241
+                    at: pw_cw - card_pad, 241
                     anchor: right center
                     gap: 6
                     for opt in pwr_hib_opts key opt.key {
-                        group {
-                            size: opt.pw, 28
-                            prop hh = 0 ~quick
-                            box { from: 0, 0; size: opt.pw, 28; corner: 14; color: if(opt.active, accent_soft, mix(veil, veil_hi, hh)) }
-                            box { from: 0.5, 0.5; size: opt.pw - 1, 27; corner: 14; stroke: if(opt.active, 1.5, 1); color: if(opt.active, accent, card_border) }
-                            text opt.label { at: opt.pw / 2, 14; anchor: center center; size: 11.5; weight: if(opt.active, 600, 500); family: "Geist"; color: if(opt.active, accent, ink) }
-                            zone box ph_hit { from: 0, 0; size: opt.pw, 28; corner: 14; cursor: pointer; active: page == power and not picker_open; label: opt.label; role: button }
-                            on enter ph_hit { hh: 1 }
-                            on leave ph_hit { hh: 0 }
-                            on press ph_hit { emit pwr_pick_hibernate(i: opt.index) }
-                        }
+                        ChoicePill(opt.pw, opt.label, opt.active, page == power and not picker_open, pwr_pick_hibernate, opt.index)
                     }
                 }
 
-                box { from: 18, 272; size: pw_in, 1; color: sep }
+                CardDivider(pw_cw, 272)
 
                 // Row 5: Lid Close Action
-                text "When Lid Closes" { at: 18, 294; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "When Lid Closes" { at: card_pad, 294; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
                 row {
-                    at: pw_cw - 18, 294
+                    at: pw_cw - card_pad, 294
                     anchor: right center
                     gap: 6
                     for opt in pwr_lid_opts key opt.key {
-                        group {
-                            size: opt.pw, 28
-                            prop ldh = 0 ~quick
-                            box { from: 0, 0; size: opt.pw, 28; corner: 14; color: if(opt.active, accent_soft, mix(veil, veil_hi, ldh)) }
-                            box { from: 0.5, 0.5; size: opt.pw - 1, 27; corner: 14; stroke: if(opt.active, 1.5, 1); color: if(opt.active, accent, card_border) }
-                            text opt.label { at: opt.pw / 2, 14; anchor: center center; size: 11.5; weight: if(opt.active, 600, 500); family: "Geist"; color: if(opt.active, accent, ink) }
-                            zone box pld_hit { from: 0, 0; size: opt.pw, 28; corner: 14; cursor: pointer; active: page == power and not picker_open; label: opt.label; role: button }
-                            on enter pld_hit { ldh: 1 }
-                            on leave pld_hit { ldh: 0 }
-                            on press pld_hit { emit pwr_pick_lid(i: opt.index) }
-                        }
+                        ChoicePill(opt.pw, opt.label, opt.active, page == power and not picker_open, pwr_pick_lid, opt.index)
                     }
                 }
 
                 text pwr_idle_status {
-                    at: 18, 326
+                    at: card_pad, 326
                     anchor: left center
                     width: pw_in
                     lines: 1
