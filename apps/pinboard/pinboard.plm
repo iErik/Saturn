@@ -8,6 +8,8 @@
 language 0.15
 
 import "style.plm"
+import "../../shells/pleamar/common/scrollbar.plm"
+import "../../shells/pleamar/common/glass_surface.plm"
 
 scene Pinboard {
     surface {
@@ -283,38 +285,20 @@ scene Pinboard {
     // `lens: false` keeps genuine alpha translucency on `kind: window` under
     // compositors without Hyprland window-position IPC (like Niri) while
     // requesting compositor background blur (`ext-background-effect`).
-    let pin_over = pin_glass_hit.hover > 0.5
-    prop win_glass_hover = 0 ~240ms
-    follow win_glass_hover = if(pin_over, 1, 0)
-    prop win_gpx = 0 ~55ms
-    prop win_gpy = 0 ~55ms
-    follow win_gpx = if(pin_over, cursor.x, win_gpx)
-    follow win_gpy = if(pin_over, mod(cursor.y, 10000), win_gpy)
-    zone box pin_glass_hit {
-        from: 0, 0
-        size: w, h
-        corner: win_r
-        active: appearance == liquid
-        agent: hidden
-    }
-    body {
-        show: appearance == liquid
-        color: glass_plate
-        glass: glass_amt
-        lens: false
-        frost: 42%
-        tint: 22%
-        smoke: 16%
-        highlight: 0
-        shine: w * 0.25, -h * 0.35
-        border: 0, #00000000
-        box { from: 0, 0; size: w, h; corner: win_r }
-    }
-    group {
-        show: appearance == liquid
-        shader: rim_light, 1.0, 0, 1, win_glass_hover, win_gpx, win_gpy, 261159, 0.70
-        box { from: 0, 0; size: w, h; corner: win_r }
-    }
+    GlassSurface(
+        w,
+        h,
+        win_r,
+        use_lens: false,
+        panel_mode: 1,
+        hover_active: appearance == liquid,
+        show_frame: appearance == liquid,
+        body_color: glass_plate,
+        glass_val: glass_amt,
+        frost_val: 42%,
+        tint_val: 22%,
+        smoke_val: 16%
+    )
 
     // Clear: ultra-ghost ~3% tint so images float cleanly over other windows.
     box {

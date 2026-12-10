@@ -1,0 +1,96 @@
+// Shared self-contained Liquid Glass surface primitive used by both Saturn's
+// Pleamar Shell (`common/glass_frame.plm`) and Pinboard (`apps/pinboard/`).
+//
+// Encapsulates the passive pointer-tracking hover zone, the translucent glass
+// `body`, and the physical 3D bevel / caustic / specular reflection shader
+// (`shaders/rim_light.wgsl`). Expects the importing scene to declare
+// `shader rim_light`.
+
+library CommonGlass {
+    component GlassSurface(
+        fw: number,
+        fh: number,
+        fr: number,
+        use_lens: bool = false,
+        fx: number = 0,
+        fy: number = 0,
+        panel_mode: number = 1,
+        shadow_on: bool = false,
+        shadow_y: number = 6,
+        shadow_blur: number = 20,
+        shadow_alpha: number = 28%,
+        track_hover: bool = true,
+        hover_active: bool = true,
+        opacity_k: number = 1,
+        show_frame: bool = true,
+        body_color: color = #14171c,
+        glass_val: number = 100%,
+        frost_val: number = 42%,
+        tint_val: number = 22%,
+        smoke_val: number = 16%,
+        milk_val: number = 0%,
+        refract_val: number = 0%,
+        disperse_val: number = 0%,
+        mirror_val: number = 0%,
+        vivid_val: number = 100%,
+        dome_val: number = 0%,
+        edge_val: number = 1.0,
+        is_light: number = 0,
+        rim_acc: number = 261159,
+        rim_disperse: number = 0.70
+    ) {
+        let gf_over = track_hover and gf_hit.hover > 0.5
+        prop gf_hover = 0 ~240ms
+        follow gf_hover = if(gf_over, 1, 0)
+        prop gf_px = 0 ~55ms
+        prop gf_py = 0 ~55ms
+        follow gf_px = if(gf_over, cursor.x - fx, gf_px)
+        follow gf_py = if(gf_over, mod(cursor.y, 10000) - fy, gf_py)
+
+        let gf_visible = show_frame and glass_val > 0 and opacity_k > 0.01
+
+        // Passive hover tracker covering the frame (declared before any
+        // foreground controls so it never steals clicks from widgets on top).
+        zone box gf_hit {
+            from: fx, fy
+            size: fw, fh
+            corner: fr
+            active: show_frame and track_hover and hover_active and opacity_k > 0.05
+            agent: hidden
+        }
+
+        // Translucent Liquid / Frosted glass body.
+        // Built-in flat `highlight:` and `border:` are disabled so
+        // `rim_light.wgsl` owns 100% of the physical bevel reflections.
+        body {
+            show: gf_visible
+            opacity: opacity_k
+            color: body_color
+            glass: glass_val
+            lens: use_lens
+            frost: frost_val
+            tint: tint_val
+            smoke: smoke_val
+            milk: milk_val
+            refraction: refract_val
+            dispersion: disperse_val
+            mirror: mirror_val
+            vivid: vivid_val
+            dome: dome_val
+            highlight: 0
+            shine: fx + fw * 0.18, fy - fh * 0.35
+            border: 0, #00000000
+            shadow: 0, if(shadow_on, shadow_y, 0), if(shadow_on, shadow_blur, 0), if(shadow_on, shadow_alpha, 0%)
+            box { from: fx, fy; size: fw, fh; corner: fr }
+        }
+
+        // Physical Liquid Glass rim, bevel, caustic bounce, and continuous
+        // pointer-tracking specular reflection (`shaders/rim_light.wgsl`).
+        group {
+            show: gf_visible and edge_val > 0
+            opacity: opacity_k
+            shader: rim_light, edge_val, is_light, panel_mode, gf_hover, gf_px, gf_py, rim_acc, rim_disperse
+            box { from: fx, fy; size: fw, fh; corner: fr }
+        }
+    }
+}

@@ -11,6 +11,7 @@ language 0.15
 import "pleamar:ui"
 import "common/skins.plm"
 import "common/scrollbar.plm"
+import "common/glass_surface.plm"
 import "settings/style.plm"
 
 scene SaturnSettings {

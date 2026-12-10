@@ -8,6 +8,7 @@
 //   pleamar --scene shells/pleamar/snap.plm --answer-as saturn-snap --no-hud
 
 import "common/skins.plm"
+import "common/glass_surface.plm"
 
 scene Snap {
     surface {

@@ -29,50 +29,39 @@ part GlassFramePart {
         track_hover: bool = true,
         opacity_k: number = 1
     ) {
-        let gf_over = track_hover and gf_hit.hover > 0.5
-        prop gf_hover = 0 ~240ms
-        follow gf_hover = if(gf_over, 1, 0)
-        prop gf_px = 0 ~55ms
-        prop gf_py = 0 ~55ms
-        follow gf_px = if(gf_over, cursor.x - fx, gf_px)
-        follow gf_py = if(gf_over, mod(cursor.y, 10000) - fy, gf_py)
-
         let solid_col = if(use_custom_tint, rgb(tint_r, tint_g, tint_b), if(light_mode, #f2f4f8, #171a20))
 
-        // Passive hover tracker covering the frame (declared before any
-        // foreground controls so it never steals clicks from widgets on top).
-        zone box gf_hit {
-            from: fx, fy
-            size: fw, fh
-            corner: fr
-            active: track_hover and opacity_k > 0.05
-            agent: hidden
-        }
-
-        // Translucent Liquid / Frosted glass body (unified with Control Bar).
-        // Built-in flat `highlight:` and `border:` are disabled on glass Skins
-        // so `rim_light.wgsl` owns 100% of the physical bevel reflections.
-        body {
-            show: glass_amt > 0 and opacity_k > 0.01
-            opacity: opacity_k
-            color: if(use_lens, plate, if(light_mode, #f2f5fc, #181c24))
-            glass: glass_amt
-            lens: use_lens
-            frost: if(use_lens, if(blur_enabled and blur_intensity > 0, clamp(blur_intensity / 100, 0%, 100%), 0%), frost_amt)
-            tint: tint_amt
-            smoke: if(use_lens, smoke_amt + if(light_mode, 0%, frost_amt * 26%), 0%)
-            milk: if(use_lens, if(light_mode, 14% + frost_amt * 36%, frost_amt * 10%), if(light_mode, 14%, 0%))
-            refraction: if(use_lens, mix(refract, refract * 0.65, panel_mode), 0%)
-            dispersion: if(use_lens, mix(disperse, disperse * 0.55, panel_mode), 0%)
-            mirror: if(use_lens, mirror_amt * mix(1, 0.45, panel_mode), 0%)
-            vivid: if(use_lens and blur_enabled and blur_intensity > 0, clamp(blur_saturation, 0, 200) / 100, 100%)
-            dome: if(use_lens, mix(dome_amt, dome_amt * 0.35, panel_mode), 0%)
-            highlight: 0
-            shine: fx + fw * 0.18, fy - fh * 0.35
-            border: 0, #00000000
-            shadow: 0, if(shadow_on, 6, 0), if(shadow_on, 20, 0), if(shadow_on, shadow_a, 0%)
-            box { from: fx, fy; size: fw, fh; corner: fr }
-        }
+        // Shared glass body + passive hover tracker + physical rim_light shader.
+        GlassSurface(
+            fw,
+            fh,
+            fr,
+            use_lens: use_lens,
+            fx: fx,
+            fy: fy,
+            panel_mode: panel_mode,
+            shadow_on: shadow_on,
+            shadow_y: 6,
+            shadow_blur: 20,
+            shadow_alpha: shadow_a,
+            track_hover: track_hover,
+            opacity_k: opacity_k,
+            body_color: if(use_lens, plate, if(light_mode, #f2f5fc, #181c24)),
+            glass_val: glass_amt,
+            frost_val: if(use_lens, if(blur_enabled and blur_intensity > 0, clamp(blur_intensity / 100, 0%, 100%), 0%), frost_amt),
+            tint_val: tint_amt,
+            smoke_val: if(use_lens, smoke_amt + if(light_mode, 0%, frost_amt * 26%), 0%),
+            milk_val: if(use_lens, if(light_mode, 14% + frost_amt * 36%, frost_amt * 10%), if(light_mode, 14%, 0%)),
+            refract_val: if(use_lens, mix(refract, refract * 0.65, panel_mode), 0%),
+            disperse_val: if(use_lens, mix(disperse, disperse * 0.55, panel_mode), 0%),
+            mirror_val: if(use_lens, mirror_amt * mix(1, 0.45, panel_mode), 0%),
+            vivid_val: if(use_lens and blur_enabled and blur_intensity > 0, clamp(blur_saturation, 0, 200) / 100, 100%),
+            dome_val: if(use_lens, mix(dome_amt, dome_amt * 0.35, panel_mode), 0%),
+            edge_val: edge_amt,
+            is_light: if(light_mode, 1, 0),
+            rim_acc: glass_acc_packed,
+            rim_disperse: disperse
+        )
 
         // `body` with `lens: false` delegates blur to the compositor and ignores
         // `frost:` and `tint:`, so apply smooth frosted-glass diffusion/scatter
@@ -100,15 +89,6 @@ part GlassFramePart {
             color: rgb(tint_r, tint_g, tint_b)
             opacity: (clamp(tint_intensity, 0, 90) / 100) * opacity_k
             show: glass_amt > 0 and not use_lens and use_custom_tint and tint_intensity > 0 and opacity_k > 0.01
-        }
-
-        // Physical Liquid Glass rim, bevel, caustic bounce, and continuous
-        // pointer-tracking specular reflection (`shaders/rim_light.wgsl`).
-        group {
-            show: glass_amt > 0 and edge_amt > 0 and opacity_k > 0.01
-            opacity: opacity_k
-            shader: rim_light, edge_amt, if(light_mode, 1, 0), panel_mode, gf_hover, gf_px, gf_py, glass_acc_packed, disperse
-            box { from: fx, fy; size: fw, fh; corner: fr }
         }
 
         // Classic (solid) fallback when Liquid Glass is disabled.
