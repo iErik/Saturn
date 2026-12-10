@@ -153,7 +153,17 @@ part Sound {
                 }
             }
         }
-        box { from: inner + 7, sound_list_h * sound_out_list.scroll / max(sound_out_list.content, 1); size: 3, sound_list_h * sound_list_h / max(sound_out_list.content, sound_list_h); corner: 1.5; color: ink; opacity: if(sound_out_list.content > sound_list_h + 1, 28%, 0%) }
+        event seek_sound_out(v)
+        on seek_sound_out(v) { sound_out_list.scroll: v }
+        Scrollbar(
+            sound_out_list.scroll,
+            sound_out_list.content,
+            sound_list_h,
+            inner + 11,
+            0,
+            cc_here and cc_page == sound and sound_tab == output and audio_out_n > 0,
+            seek_sound_out
+        )
     }
 
     // --- Input devices list -------------------------------------------
@@ -174,6 +184,16 @@ part Sound {
                 }
             }
         }
-        box { from: inner + 7, sound_list_h * sound_in_list.scroll / max(sound_in_list.content, 1); size: 3, sound_list_h * sound_list_h / max(sound_in_list.content, sound_list_h); corner: 1.5; color: ink; opacity: if(sound_in_list.content > sound_list_h + 1, 28%, 0%) }
+        event seek_sound_in(v)
+        on seek_sound_in(v) { sound_in_list.scroll: v }
+        Scrollbar(
+            sound_in_list.scroll,
+            sound_in_list.content,
+            sound_list_h,
+            inner + 11,
+            0,
+            cc_here and cc_page == sound and sound_tab == input and audio_in_n > 0,
+            seek_sound_in
+        )
     }
 }

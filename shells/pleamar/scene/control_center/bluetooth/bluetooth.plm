@@ -35,8 +35,17 @@ part Bluetooth {
                 }
             }
         }
-        // Where the list is, in the panel's right margin, when it is longer than its view.
-        box { from: inner + 7, bt_list_h * bt_devices.scroll / max(bt_devices.content, 1); size: 3, bt_list_h * bt_list_h / max(bt_devices.content, bt_list_h); corner: 1.5; color: ink; opacity: if(bt_devices.content > bt_list_h + 1, 28%, 0%) }
+        event seek_bt(v)
+        on seek_bt(v) { bt_devices.scroll: v }
+        Scrollbar(
+            bt_devices.scroll,
+            bt_devices.content,
+            bt_list_h,
+            inner + 11,
+            0,
+            cc_here and cc_page == bluetooth and bluetooth.powered and bluetooth.pairing == none and bt_list_n > 0,
+            seek_bt
+        )
     }
 
     // --- A pairing question ------------------------------------------

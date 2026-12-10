@@ -47,8 +47,17 @@ part Wifi {
                 }
             }
         }
-        // Where the list is, in the panel's right margin, when it is longer than its view.
-        box { from: inner + 7, wifi_list_h * wifi_list.scroll / max(wifi_list.content, 1); size: 3, wifi_list_h * wifi_list_h / max(wifi_list.content, wifi_list_h); corner: 1.5; color: ink; opacity: if(wifi_list.content > wifi_list_h + 1, 28%, 0%) }
+        event seek_wifi(v)
+        on seek_wifi(v) { wifi_list.scroll: v }
+        Scrollbar(
+            wifi_list.scroll,
+            wifi_list.content,
+            wifi_list_h,
+            inner + 11,
+            0,
+            cc_here and cc_page == wifi and network.wifi and not wifi_prompt and wifi_n > 0,
+            seek_wifi
+        )
     }
 
     // --- The password prompt -----------------------------------------

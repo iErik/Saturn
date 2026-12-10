@@ -115,7 +115,8 @@ part SettingsHome {
 
                         // Section icon
                         // 0=appear, 1=wall, 2=disp, 3=apps, 4=loc, 5=power, 6=about, 7=services,
-                        // 8=mouse, 9=keyboard, 10=network, 11=notifications, 12=users, 13=bluetooth, 14=keybindings
+                        // 8=mouse, 9=keyboard, 10=network, 11=notifications, 12=users, 13=bluetooth, 14=keybindings,
+                        // 15=sound
                         figure ic_palette { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 0 }
                         figure ic_image { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 1 }
                         figure ic_monitor { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 2 }
@@ -131,6 +132,7 @@ part SettingsHome {
                         figure ic_users { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 12 }
                         figure ic_bluetooth { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 13 }
                         figure ic_command { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 14 }
+                        figure ic_volume { at: med_cx, med_cy; size: 22, 22; color: med_col; show: t.icon_id == 15 }
 
                         // Subtle SOON badge on upcoming sections
                         group {

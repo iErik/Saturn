@@ -46,7 +46,16 @@ part Clipboard {
                 }
             }
         }
-        // Where the list is, in the panel's right margin, when it is longer than its view.
-        box { from: inner + 7, clip_list_h * clip_list.scroll / max(clip_list.content, 1); size: 3, clip_list_h * clip_list_h / max(clip_list.content, clip_list_h); corner: 1.5; color: ink; opacity: if(clip_list.content > clip_list_h + 1, 28%, 0%) }
+        event seek_clip(v)
+        on seek_clip(v) { clip_list.scroll: v }
+        Scrollbar(
+            clip_list.scroll,
+            clip_list.content,
+            clip_list_h,
+            inner + 11,
+            0,
+            cc_here and cc_page == clipboard and clip_n > 0,
+            seek_clip
+        )
     }
 }

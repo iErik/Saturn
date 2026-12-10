@@ -407,14 +407,18 @@ part CalendarPanel {
                         }
                     }
 
-                    // Slim scrollbar for reminders list
-                    box {
-                        from: 223, 50 + 92 * cal_rem_list.scroll / max(cal_rem_list.content, 1)
-                        size: 3, 92 * 92 / max(cal_rem_list.content, 92)
-                        corner: 1.5
-                        color: ink
-                        opacity: if(cal_rem_list.content > 93, 28%, 0%)
-                    }
+                    // Interactive scrollbar for reminders list
+                    event seek_cal_rem(v)
+                    on seek_cal_rem(v) { cal_rem_list.scroll: v }
+                    Scrollbar(
+                        cal_rem_list.scroll,
+                        cal_rem_list.content,
+                        92,
+                        228,
+                        50,
+                        cc_here and cc_page == calendar and cal_rem_n > 0,
+                        seek_cal_rem
+                    )
                 }
             }
         }

@@ -10,6 +10,7 @@ language 0.15
 
 import "pleamar:ui"
 import "common/skins.plm"
+import "common/scrollbar.plm"
 import "settings/style.plm"
 
 scene SaturnSettings {
@@ -80,6 +81,7 @@ scene SaturnSettings {
     figure ic_users = file "settings/icons/users.svg"
     figure ic_bluetooth = file "icons/bluetooth.svg"
     figure ic_command = file "settings/icons/command.svg"
+    figure ic_volume = file "icons/volume-2.svg"
 
     // --- Navigation & search state ----------------------------------------
     fact page: home | appearance | wallpaper | display | apps | location | power | services | about = home
@@ -139,7 +141,7 @@ scene SaturnSettings {
     text comp_status_text = "Changes sync live to Pleamar Shell, GTK, and Compositor"
 
     // --- Tile Grid model --------------------------------------------------
-    model tiles max 15 {
+    model tiles max 16 {
         key: text
         icon_id: number
         title: text
@@ -149,7 +151,7 @@ scene SaturnSettings {
         cb: number
         upcoming: bool = false
     }
-    fact tile_count = 15
+    fact tile_count = 16
 
     // --- Appearance swatch models -----------------------------------------
     model accent_swatches max 9 {

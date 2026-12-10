@@ -14,6 +14,7 @@
 
 import "pleamar:ui"
 import "common/skins.plm"
+import "common/scrollbar.plm"
 
 scene Saturn {
     // Tall enough for the Control Center above the pill (`surf_h`); the empty
