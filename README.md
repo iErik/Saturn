@@ -18,7 +18,7 @@ Saturn provides a Nix flake (`x86_64-linux`, `aarch64-linux`) that pins [`github
 | `apps.<system>.*` | Runnable apps for `default`, `saturn-shell`, `saturnctl`, `pinboard`, `pleamar` |
 | `overlays.default` | Adds `saturn-shell`, `saturnctl`, `pinboard`, and `pleamar` to `pkgs` |
 | `homeManagerModules.default` | Home Manager module (alias: `homeManagerModules.saturn`) |
-| `devShells.<system>.default` | Dev shell with `odin`, `pleamar`, `python3`, `wl-clipboard`, `cliphist`, `grim`, `imagemagick`, `ffmpeg` |
+| `devShells.<system>.default` | Dev shell with `odin`, `pleamar`, `python3`, `wl-clipboard`, `cliphist`, `grim`, `imagemagick`, `libnotify`, `jq`, `ffmpeg` |
 
 ### Home Manager Module
 
@@ -67,9 +67,13 @@ nix flake update pleamar
 
 ### Prerequisites
 
-- **Build:** `odin`, `make`
-- **Runtime:** [`pleamar`](https://github.com/k4ditano/pleamar), `python3`, `wl-clipboard`, `cliphist`, `grim`, `imagemagick`, `libnotify`, `ffmpeg` (for Pinboard video playback)
-- **Optional:** `awww` (wallpapers), `matugen` (dynamic wallpaper colors), `tesseract` (Snap OCR), `ddcutil` (external monitor brightness)
+- **Build:** `odin` (recent, developed with `dev-2026-10`), `make`
+- **Runtime (Core):** [`pleamar`](https://github.com/k4ditano/pleamar) (`>= 0.8.11`), `python3` (`>= 3.10`, standard library only), `wl-clipboard`, `cliphist`, `grim`, `imagemagick` (v7, `magick`), `libnotify`, `jq`, `ffmpeg` (including `ffprobe`, for Pinboard video playback), `util-linux` (`setsid`, `lsblk`)
+- **Runtime (Desktop & Settings):** `glib` (`gsettings`), `fontconfig` (`fc-list`), `xdg-utils` (`xdg-mime`, `xdg-settings`, `xdg-open`), `pciutils` (`lspci`); `shared-mime-info` and `desktop-file-utils` for Pinboard's desktop MIME registration (`install-desktop.sh`)
+- **System Services:** A supported Wayland compositor (**Niri** or **Hyprland**), **NetworkManager** or **iwd** (Wi-Fi), **BlueZ** (Bluetooth), **PipeWire** or **PulseAudio** (audio), a notification daemon (Snap), and **systemd** (Settings → Services, timezone, and suspend/hibernate)
+- **Optional:** `awww` (wallpapers), `matugen` (dynamic wallpaper colors), `tesseract` (Snap OCR & auto-redaction), `ddcutil` (external monitor brightness; requires `/dev/i2c-*` access, usually the `i2c` group), `power-profiles-daemon` (`powerprofilesctl`, Settings → Power), `hypridle` or `swayidle` with `hyprlock` / `wlopm` (idle & DPMS config generation), `quickshell` (`qs`, only for `./run quickshell`)
+
+> **Clipboard history:** `cliphist` requires a session watcher to record copies — e.g. `wl-paste --watch cliphist store` in your compositor startup config.
 
 ### Build & Install `saturnctl`
 

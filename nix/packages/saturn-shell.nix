@@ -10,6 +10,7 @@
   grim,
   imagemagick,
   libnotify,
+  jq,
   coreutils,
   util-linux,
   fontconfig,
@@ -29,6 +30,7 @@ let
     grim
     imagemagick
     libnotify
+    jq
   ];
 
   runtimeSuffixPath = lib.makeBinPath [

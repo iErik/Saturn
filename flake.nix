@@ -122,6 +122,8 @@
               cliphist
               grim
               imagemagick
+              libnotify
+              jq
               ffmpeg
               pleamar.packages.${system}.pleamar
             ];
