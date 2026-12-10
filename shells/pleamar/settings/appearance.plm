@@ -31,7 +31,7 @@ part SettingsAppearance {
             // =================================================================
             // CARD 1: Widget Style, Color Scheme & Liquid Glass Refraction
             // =================================================================
-            let style_card_h = if(is_solid, 232, 466)
+            let style_card_h = if(is_solid, 232, 292)
             group {
                 size: card_w, style_card_h
                 box { from: 0, 0; size: card_w, style_card_h; corner: card_corner; color: card_bg }
@@ -207,164 +207,20 @@ part SettingsAppearance {
                 }
                 on press sc_light_hit { emit set_color_scheme(mode: 1) }
 
-                // Liquid Glass Refraction preview & intensity slider (shown when Liquid Glass is active)
+                // Liquid Glass Refraction intensity slider (shown when Liquid Glass is active)
                 group {
                     show: not is_solid
 
                     box { from: 18, 232; size: card_in, 1; color: sep }
 
-                    let lg_w = clamp(card_in - 216, 300, 446)
-                    let lg_h = 160
-                    let lg_x = card_w - 18 - lg_w
-                    let lg_y = 248
-
-                    // Left label & live percentage badge
-                    text "Liquid Glass" {
-                        at: 18, 260
-                        anchor: left center
-                        size: 13.5
-                        weight: 500
-                        family: "Geist"
-                        color: ink
-                    }
-                    text "Refraction, prism & rim depth" {
-                        at: 18, 279
-                        anchor: left center
-                        size: 11.5
-                        family: "Geist"
-                        color: ink_dim
-                    }
-                    box { at: 45, 308; size: 54, 24; corner: 8; color: veil }
-                    text "{refraction_intensity}%" {
-                        at: 45, 308
-                        anchor: center center
-                        size: 11.5
-                        weight: 600
-                        family: "Geist Mono"
-                        color: ink
-                    }
-
-                    // Live macOS-inspired optical preview canvas
+                    text "Liquid Glass" { at: 18, 252; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                    text "Refraction, prism & rim depth" { at: 18, 270; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
                     group {
-                        clip box { from: lg_x, lg_y; size: lg_w, lg_h; corner: 16 }
-
-                        // Opaque daylight sky + architectural scene so the live
-                        // `lens: true` glass pills bend high-contrast stripes in real time
-                        box { from: lg_x, lg_y; size: lg_w, lg_h; color: #7bb4f2 }
-                        box { from: lg_x, lg_y + 34; size: lg_w, lg_h - 34; color: #a7cff9 }
-                        box { from: lg_x, lg_y + 72; size: lg_w, lg_h - 72; color: #d6e9fc }
-                        box { from: lg_x, lg_y + 104; size: lg_w, lg_h - 104; color: #eef3f7 }
-
-                        // Soft daylight clouds
-                        box { at: lg_x + lg_w * 0.34, lg_y + 62; size: 104, 48; corner: 24; color: #ffffff; opacity: 82% }
-                        box { at: lg_x + lg_w * 0.48, lg_y + 74; size: 128, 52; corner: 26; color: #f6faff; opacity: 88% }
-                        box { at: lg_x + lg_w * 0.20, lg_y + 44; size: 88, 38; corner: 19; color: #ffffff; opacity: 64% }
-
-                        // Curved modern architectural glass & ivory-louver pavilion on the right
-                        // (high-contrast stripes directly behind the right glass pills!)
-                        let bld_x = lg_x + lg_w * 0.56
-                        let bld_w = lg_w * 0.50
-                        box { at: bld_x + bld_w * 0.58, lg_y + 72; size: bld_w * 1.25, 190; corner: 95; color: #e8e2d2 }
-                        box { from: bld_x + 4, lg_y + 8; size: bld_w, 12; corner: 6; color: #2b5a8a }
-                        box { from: bld_x - 2, lg_y + 20; size: bld_w + 8, 9; corner: 4; color: #f1ece0 }
-                        box { from: bld_x - 6, lg_y + 29; size: bld_w + 14, 15; corner: 6; color: #1f456e }
-                        box { from: bld_x - 10, lg_y + 44; size: bld_w + 20, 10; corner: 5; color: #ede7d8 }
-                        box { from: bld_x - 12, lg_y + 54; size: bld_w + 24, 18; corner: 7; color: #29598a }
-                        box { from: bld_x - 8, lg_y + 72; size: bld_w + 20, 10; corner: 5; color: #f0ebe0 }
-                        box { from: bld_x - 4, lg_y + 82; size: bld_w + 18, 22; corner: 7; color: #19385a }
-                        box { from: bld_x, lg_y + 104; size: bld_w + 14, 10; corner: 5; color: #e6dfd0 }
-                        box { from: bld_x + 6, lg_y + 114; size: bld_w + 10, 20; color: #1e4234 }
-
-                        // Lush park trees & foliage on the left
-                        ellipse { at: lg_x + 28, lg_y + 112; radius: 62; color: #3d7231 }
-                        ellipse { at: lg_x + 86, lg_y + 118; radius: 48; color: #548c3e }
-                        ellipse { at: lg_x + 14, lg_y + 90; radius: 40; color: #4c833a }
-                        ellipse { at: lg_x + 132, lg_y + 124; radius: 36; color: #2f5c28 }
-                        box { at: lg_x + 56, lg_y + 126; size: 156, 60; corner: 30; color: #224420 }
-
-                        // Bottom dark caption strip
-                        box { from: lg_x, lg_y + lg_h - 32; size: lg_w, 32; color: #0e1117eb }
-                        text "Saturn Liquid Glass" {
-                            at: lg_x + 14, lg_y + lg_h - 16
-                            anchor: left center
-                            size: 13
-                            weight: 600
-                            family: "Geist"
-                            color: #f5f7fa
-                        }
-
-                        // Three REAL Pleamar Liquid Glass pills over the opaque scene
-                        let gpy = lg_y + 12
-                        let gph = 38
-                        let gp1_x = lg_x + 12
-                        let gp1_w = 78
-                        let gp2_x = gp1_x + gp1_w + 8
-                        let gp2_w = 38
-                        let gp3_x = gp2_x + gp2_w + 8
-                        let gp3_w = max(lg_w - (gp3_x - lg_x) - 12, 110)
-
-                        body {
-                            color: plate
-                            glass: 100%
-                            lens: true
-                            frost: if(blur_enabled, min(frost_amt * 0.12, 10%), 0%)
-                            tint: min(tint_amt, 18%)
-                            smoke: if(light_mode, 3%, 10%)
-                            refraction: refract
-                            dispersion: disperse
-                            mirror: mirror_amt
-                            vivid: 114%
-                            dome: dome_amt
-                            highlight: 0
-                            shine: lg_x + lg_w * 0.2, lg_y - 40
-                            border: 0, #00000000
-                            shadow: 0, 2, 8, 14%
-                            box { from: gp1_x, gpy; size: gp1_w, gph; corner: 19 }
-                            box { from: gp2_x, gpy; size: gp2_w, gph; corner: 19 }
-                            box { from: gp3_x, gpy; size: gp3_w, gph; corner: 19 }
-                        }
-                        group {
-                            shader: rim_light, edge_amt, if(light_mode, 1, 0), 0, 0, 0, 0, glass_acc_packed, disperse
-                            box { from: gp1_x, gpy; size: gp1_w, gph; corner: 19 }
-                            box { from: gp2_x, gpy; size: gp2_w, gph; corner: 19 }
-                            box { from: gp3_x, gpy; size: gp3_w, gph; corner: 19 }
-                        }
-
-                        // Pill 1 icons: action + ellipsis
-                        figure ic_ext_link { at: gp1_x + 22, gpy + gph / 2; size: 15, 15; color: #f5f7fa }
-                        ellipse { at: gp1_x + 48, gpy + gph / 2; radius: 1.8; color: #f5f7fa }
-                        ellipse { at: gp1_x + 55, gpy + gph / 2; radius: 1.8; color: #f5f7fa }
-                        ellipse { at: gp1_x + 62, gpy + gph / 2; radius: 1.8; color: #f5f7fa }
-
-                        // Pill 2 icon: layers / grid
-                        figure ic_grid { at: gp2_x + gp2_w / 2, gpy + gph / 2; size: 15, 15; color: #f5f7fa }
-
-                        // Pill 3 icon + Search text
-                        figure ic_search { at: gp3_x + 20, gpy + gph / 2; size: 14, 14; color: #f5f7fa }
-                        text "Search" {
-                            at: gp3_x + 34, gpy + gph / 2
-                            anchor: left center
-                            size: 13.5
-                            weight: 500
-                            family: "Geist"
-                            color: #f5f7faeb
-                        }
+                        move: card_w - 18 - 54 - 12 - slider_w, 247
+                        Slider(refraction_norm, set_refraction_intensity, w: slider_w, accent: accent)
                     }
-
-                    // Crisp 1px preview frame border
-                    box { from: lg_x + 0.5, lg_y + 0.5; size: lg_w - 1, lg_h - 1; corner: 16; stroke: 1; color: card_border }
-
-                    // Refraction intensity slider directly below the preview
-                    // Left icon: flat / minimal refraction
-                    box { from: lg_x + 1, 428; size: 11, 8; corner: 3; stroke: 1.3; color: ink_dim }
-                    box { from: lg_x + 5, 432; size: 11, 8; corner: 3; stroke: 1.3; color: ink_dim }
-                    group {
-                        move: lg_x + 30, 420
-                        Slider(refraction_norm, set_refraction_intensity, w: lg_w - 60, accent: accent)
-                    }
-                    // Right icon: sculpted Liquid Glass lens
-                    box { from: lg_x + lg_w - 16, 428; size: 11, 8; corner: 3; stroke: 1.3; color: ink_dim }
-                    box { from: lg_x + lg_w - 12, 432; size: 11, 8; corner: 3; color: ink_dim }
+                    box { at: card_w - 45, 261; size: 54, 24; corner: 8; color: veil }
+                    text "{refraction_intensity}%" { at: card_w - 45, 261; anchor: center center; size: 11.5; weight: 600; family: "Geist Mono"; color: ink }
                 }
             }
 
@@ -672,9 +528,9 @@ part SettingsAppearance {
             // CARD 4: Typography & Themes (Font, Size, Cursor, Cursor Size, Icons)
             // =================================================================
             group {
-                size: card_w, 306
-                box { from: 0, 0; size: card_w, 306; corner: card_corner; color: card_bg }
-                box { from: 0.5, 0.5; size: card_w - 1, 305; corner: card_corner; stroke: 1; color: card_border }
+                size: card_w, 314
+                box { from: 0, 0; size: card_w, 314; corner: card_corner; color: card_bg }
+                box { from: 0.5, 0.5; size: card_w - 1, 313; corner: card_corner; stroke: 1; color: card_border }
 
                 text "TYPOGRAPHY & DESKTOP THEMES" {
                     at: 18, 22
@@ -753,17 +609,17 @@ part SettingsAppearance {
 
                 // Row 5: Icon Theme
                 prop ico_h = 0 ~quick
-                box { from: 10, 254; size: card_w - 20, 48; corner: 12; color: veil; opacity: ico_h }
-                text "Icon Theme" { at: 20, 270; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
-                text "Application and desktop icon pack" { at: 20, 288; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
-                box { at: card_w - 108, 278; size: 146, 28; corner: 10; color: veil }
+                box { from: 10, 256; size: card_w - 20, 48; corner: 12; color: veil; opacity: ico_h }
+                text "Icon Theme" { at: 20, 272; anchor: left center; size: 13.5; weight: 500; family: "Geist"; color: ink }
+                text "Application and desktop icon pack" { at: 20, 290; anchor: left center; size: 11.5; family: "Geist"; color: ink_dim }
+                box { at: card_w - 108, 280; size: 146, 28; corner: 10; color: veil }
                 text icon_theme_label {
-                    at: card_w - 118, 278; anchor: center center; width: 112; lines: 1; align: center
+                    at: card_w - 118, 280; anchor: center center; width: 112; lines: 1; align: center
                     size: 12.5; weight: 500; family: "Geist"; color: ink
                 }
-                figure ic_chev_r { at: card_w - 46, 278; size: 14, 14; color: ink_dim }
+                figure ic_chev_r { at: card_w - 46, 280; size: 14, 14; color: ink_dim }
                 zone box ico_hit {
-                    from: 10, 254; size: card_w - 20, 48; corner: 12; cursor: pointer
+                    from: 10, 256; size: card_w - 20, 48; corner: 12; cursor: pointer
                     active: page == appearance and not picker_open; label: "Choose icon theme"; role: button
                 }
                 on enter ico_hit { ico_h: 1 }
