@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Pinboard filesystem & image helper.
 
-Handles storage in $XDG_DATA_HOME/pinboard/autosave/ (defaulting to
-~/.local/share/pinboard/autosave/), lossless image copying into images/,
-natural pixel dimension probing, and atomic board.json saves.
+Handles per-window isolated session directories (in $XDG_RUNTIME_DIR),
+global preferences in $XDG_DATA_HOME/pinboard/settings.json (defaulting to
+~/.local/share/pinboard/settings.json), lossless image copying into images/,
+natural pixel dimension probing, and atomic board.json / .pin archive saves.
 
 Subcommands:
-  init                       Ensure working & settings dirs exist; if
-                             PINBOARD_OPEN_FILE is set, unpack that .pin into a
-                             fresh session dir. Print JSON
-                             {dir, board, settings, current_file, is_autosave}.
+  init                       Create a fresh empty session working dir and load
+                             global settings; if PINBOARD_OPEN_FILE is set,
+                             unpack that .pin into a fresh session dir; if
+                             PINBOARD_BOARD_DIR is set, use that dir instead.
+                             Print JSON {dir, board, settings, current_file, is_autosave}.
   save                       Read board.json JSON from stdin; write atomically
                              into the active working directory.
   save-settings              Read settings.json JSON from stdin; write globally.
@@ -26,7 +28,7 @@ Subcommands:
   delete-file <rel_path>     Delete an image file inside <work_dir>/images/.
 
 Optional environment variables:
-  PINBOARD_BOARD_DIR         Explicit working directory instead of autosave/.
+  PINBOARD_BOARD_DIR         Explicit working directory instead of a fresh session dir.
   PINBOARD_OPEN_FILE         .pin file to unpack and load on startup.
 """
 
@@ -574,23 +576,36 @@ def cmd_init():
             return
 
     override = os.environ.get("PINBOARD_BOARD_DIR", "").strip()
-    root = autosave_dir()
-    ensure_dirs(root)
-    board_path = root / "board.json"
-    board = None
-    if board_path.is_file():
-        try:
-            board = json.loads(board_path.read_text(encoding="utf-8"))
-        except Exception:
-            board = None
-    resolve_board_items(root, board)
+    if override:
+        root = Path(override).expanduser()
+        ensure_dirs(root)
+        board_path = root / "board.json"
+        board = None
+        if board_path.is_file():
+            try:
+                board = json.loads(board_path.read_text(encoding="utf-8"))
+            except Exception:
+                board = None
+        resolve_board_items(root, board)
+        print(json.dumps({
+            "dir": str(root),
+            "board": board,
+            "settings": settings,
+            "current_file": None,
+            "is_autosave": False,
+        }))
+        return
 
+    # Fresh window without a .pin file always starts as a clean blank canvas
+    # in its own isolated session directory (preserving global settings only).
+    root = new_session_dir()
+    ensure_dirs(root)
     print(json.dumps({
         "dir": str(root),
-        "board": board,
+        "board": None,
         "settings": settings,
         "current_file": None,
-        "is_autosave": (override == ""),
+        "is_autosave": False,
     }))
 
 

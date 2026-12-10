@@ -2,8 +2,8 @@
 //
 //   pleamar --scene apps/pinboard/pinboard.plm --no-hud
 //
-// Auto-saves to ~/.local/share/pinboard/autosave/ (board.json + images/),
-// matching the lossless directory layout for future .pin archives.
+// Fresh windows start blank in an isolated session directory; save/open uses
+// lossless .pin ZIP archives, and global preferences live in settings.json.
 
 language 0.15
 
@@ -43,6 +43,7 @@ scene Pinboard {
     fact pan_y = 360
     fact zoom = 1
     fact space_held = false
+    fact space_toggled = false
     fact canvas_locked = false
     fact drag_mode: none | pan | item | zooming | marquee = none
     fact sel_count = 0
@@ -57,9 +58,31 @@ scene Pinboard {
     fact show_grid = true
     text appearance_label = "Matte"
 
+    // Canvas & mouse preferences + Keybindings UI state (global in settings.json).
+    fact canvas_drag: pan | select = pan
+    fact drag_zoom_mod: alt | ctrl | shift | off = alt
+    fact scroll_zoom_mod: none | ctrl | alt | shift = none
+    fact kb_capturing = false
+    fact kb_modified_count = 0
+    fact req_quit = false
+    fact req_fullscreen = 0
+    text kb_summary = "Default"
+    text empty_title = "Paste with Ctrl+V or drop images or videos here"
+    text empty_hint = "Drag or Space+drag to pan · Scroll or Alt+drag to zoom · 0 to reset"
+    text sc_copy = "Ctrl+C"
+    text sc_paste = "Ctrl+V"
+    text sc_align_left = "Ctrl+←"
+    text sc_align_right = "Ctrl+→"
+    text sc_align_top = "Ctrl+↑"
+    text sc_align_bottom = "Ctrl+↓"
+    text sc_new = "Ctrl+N"
+    text sc_open = "Ctrl+O"
+    text sc_save = "Ctrl+S"
+    text sc_save_as = "Ctrl+Shift+S"
+
     // Morphing context menu & Settings widget (`scene/menu.plm`).
     fact menu_open = false
-    fact menu_page: ctx | file | cfg | look = ctx
+    fact menu_page: ctx | sel | file | cfg | look | keys = ctx
     fact menu_x = 0
     fact menu_y = 0
 
@@ -84,11 +107,23 @@ scene Pinboard {
     fact sel_progress = 0
     fact vid_scrubbing = false
     fact frames_open = false
+    fact film_hovered = false
     fact film_can_scroll = false
     fact film_scroll_norm = 0
     fact film_thumb_frac = 1
+    fact film_dragging = false
+    fact film_drag_x = 0
+    fact film_drag_y = 0
+    fact film_drag_over_canvas = false
     text sel_time_label = "0:00"
     text sel_speed_label = "x1"
+    text film_drag_label = ""
+
+    // Floating thumbnail preview while dragging a frame from the timeline.
+    model film_ghost max 1 {
+        pic: image 0, 0
+        ready: bool = false
+    }
 
     // Virtualized thumbnail strip slots (at most 32 visible frames in VRAM).
     model filmstrip max 32 {
@@ -99,6 +134,21 @@ scene Pinboard {
         pic: image 0, 0
         ready: bool = false
         active: bool = false
+    }
+
+    // Keybindings list rows (section headers + 21 rebindable actions).
+    model kb_rows max 32 {
+        key: text
+        action: number
+        label: text
+        is_header: bool = false
+        pri: text
+        sec: text
+        pri_empty: bool = false
+        sec_empty: bool = false
+        pri_cap: bool = false
+        sec_cap: bool = false
+        modified: bool = false
     }
 
     // Images & videos on the board, ordered bottom-to-top in z-order.
@@ -117,15 +167,20 @@ scene Pinboard {
     // --- Events to logic ---------------------------------------------------
     event canvas_press(px, py, alt, shift, ctrl) ->
     event pan_press(px, py) ->
+    event middle_pan_press(px, py) ->
+    event middle_pan_move(px, py) ->
     event zoom_press(px, py) ->
     event item_press(i, px, py, alt, shift, ctrl) ->
     event pointer_drag(px, py) ->
     event pointer_release ->
-    event canvas_scroll(wy, wx, px, py) ->
-    event canvas_pinch(s, px, py) ->
+    event canvas_scroll(wy, wx, px, py, w, h, mods) ->
+    event canvas_pinch(s, px, py, w, h) ->
     event paste_cmd(w, h) ->
     event copy_selected ->
     event select_all ->
+    event align_selected(dir) ->
+    event undo_cmd ->
+    event redo_cmd ->
     event delete_selected ->
     event clear_selection ->
     event reset_view(w, h) ->
@@ -140,6 +195,14 @@ scene Pinboard {
     event menu_toggle_lock ->
     event set_appearance(mode) ->
     event toggle_grid ->
+    event set_canvas_drag(mode) ->
+    event set_drag_zoom_mod(mode) ->
+    event set_scroll_zoom_mod(mode) ->
+    event kb_start_capture(idx, slot) ->
+    event kb_clear_slot(idx, slot) ->
+    event kb_reset_action(idx) ->
+    event kb_reset_all ->
+    event kb_cancel_capture ->
     event vid_toggle_play ->
     event vid_cycle_speed ->
     event vid_step(dir) ->
@@ -147,7 +210,9 @@ scene Pinboard {
     event vid_scrub_move(ratio) ->
     event vid_scrub_end ->
     event vid_toggle_frames ->
-    event film_pick(frame) ->
+    event film_thumb_press(frame, px, py) ->
+    event film_thumb_drag(px, py, w, h) ->
+    event film_thumb_release(px, py, w, h) ->
     event film_scroll(wy, wx) ->
     event film_bar_drag(ratio) ->
 
@@ -178,35 +243,18 @@ scene Pinboard {
     on change screen.width { emit view_sized(w: screen.width, h: screen.height) }
     on change screen.height { emit view_sized(w: screen.width, h: screen.height) }
 
-    // --- Keyboard bindings -------------------------------------------------
-    on key Ctrl+c { emit copy_selected }
-    on key Ctrl+C { emit copy_selected }
-    on key Ctrl+v { emit paste_cmd(w: screen.width, h: screen.height) }
-    on key Ctrl+V { emit paste_cmd(w: screen.width, h: screen.height) }
-    on key Ctrl+Shift+v { emit paste_cmd(w: screen.width, h: screen.height) }
-    on key Shift+Insert { emit paste_cmd(w: screen.width, h: screen.height) }
-    on key Ctrl+a { emit select_all }
-    on key Ctrl+A { emit select_all }
-    on key Delete { emit delete_selected }
-    on key BackSpace { emit delete_selected }
-    on key Escape while menu_open { menu_open = false; menu_page = ctx }
+    // --- Reserved keyboard bindings (configurable shortcuts are dispatched in pinboard.luau) ---
+    on key Escape while menu_open and kb_capturing { emit kb_cancel_capture }
+    on key Escape while menu_open and not kb_capturing { menu_open = false; menu_page = ctx }
     on key Escape while not menu_open { emit clear_selection }
-    on key 0 { emit reset_view(w: screen.width, h: screen.height) }
-    on key Home { emit reset_view(w: screen.width, h: screen.height) }
-    on key f { emit fit_view(w: screen.width, h: screen.height) }
-    on key Ctrl+n { emit menu_new }
-    on key Ctrl+o { emit menu_open_file }
-    on key Ctrl+s { emit menu_save }
-    on key Ctrl+Shift+s { emit menu_save_as }
-    on key Ctrl+Shift+S { emit menu_save_as }
-    on key Ctrl+q { quit }
-    on key F11 { toggle fullscreen self }
-    on key comma while sel_is_video and not menu_open { emit vid_step(dir: -1) }
-    on key period while sel_is_video and not menu_open { emit vid_step(dir: 1) }
-    on key k while sel_is_video and not menu_open { emit vid_toggle_play }
-    on key space { space_held = true }
-    on keyup space { space_held = false }
-    on blur { space_held = false; menu_open = false; menu_page = ctx; emit window_blur }
+    on key space while sel_is_video and not canvas_locked and not menu_open and not space_held and not space_toggled { space_toggled = true; emit vid_toggle_play }
+    on key space while not (sel_is_video and not canvas_locked and not menu_open) and not menu_open and not space_toggled { space_held = true }
+    on keyup space { space_held = false; space_toggled = false }
+    on blur { space_held = false; space_toggled = false; menu_open = false; menu_page = ctx; film_hovered = false; emit kb_cancel_capture; emit window_blur }
+    on change req_quit while req_quit { quit }
+    on change req_fullscreen while req_fullscreen > 0 { toggle fullscreen self }
+    on change menu_open while not menu_open { emit kb_cancel_capture }
+    on change menu_page while menu_page != keys { emit kb_cancel_capture }
 
     // --- Clipped window contents -------------------------------------------
     group {
@@ -298,14 +346,14 @@ scene Pinboard {
             color: #14171cc8
             show: appearance != matte
         }
-        text "Paste with Ctrl+V or drop images or videos here" {
+        text empty_title {
             at: w / 2, h / 2 - 10
             anchor: center center
             size: 15
             weight: 500
             color: ink_dim
         }
-        text "Drag or Space+drag to pan · Scroll or Alt+drag to zoom · 0 to reset" {
+        text empty_hint {
             at: w / 2, h / 2 + 16
             anchor: center center
             size: 12
@@ -313,19 +361,28 @@ scene Pinboard {
         }
     }
 
-    // 3. Base canvas zone (pan on empty space, Shift/Ctrl+drag marquee, scroll/pinch zoom, drop).
+    // 3. Base canvas zone (pan or marquee on empty space, scroll/pinch zoom, drop).
+    let dz_held = (drag_zoom_mod == alt and key.alt > 0) or (drag_zoom_mod == ctrl and key.ctrl > 0) or (drag_zoom_mod == shift and key.shift > 0)
     zone box canvas {
         from: 0, 0
         size: w, h
-        cursor: if(drag_mode == pan, grabbing, if(drag_mode == zooming, zoom_in, if(drag_mode == marquee, crosshair, if(space_held, grab, default))))
+        cursor: if(drag_mode == pan, grabbing, if(drag_mode == zooming, zoom_in, if(drag_mode == marquee or (canvas_drag == pan and (key.ctrl > 0 or key.shift > 0) and not dz_held and not canvas_locked and not space_held and key.super == 0), crosshair, if(space_held, grab, default))))
         label: "Canvas"
     }
     on press canvas { emit canvas_press(px: pointer.x, py: pointer.y, alt: key.alt, shift: key.shift, ctrl: key.ctrl) }
+    on press middle canvas { emit middle_pan_press(px: pointer.x, py: pointer.y) }
     on press right canvas { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
     on drag canvas { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release canvas { emit pointer_release }
-    on scroll canvas { emit canvas_scroll(wy: wheel.y, wx: wheel.x, px: pointer.x, py: pointer.y) }
-    on pinch canvas { emit canvas_pinch(s: pinch.scale, px: pointer.x, py: pointer.y) }
+    let film_sel_sx = pan_x + sel_x * zoom
+    let film_sel_sy = pan_y + sel_y * zoom
+    let film_sel_on_screen = film_sel_sx + sel_w * zoom > 0 and film_sel_sx < w and film_sel_sy + sel_h * zoom > 0 and film_sel_sy < h
+    let film_open_now = sel_is_video and film_sel_on_screen and frames_open and drag_mode == none and not menu_open
+    on change film_open_now while not film_open_now { film_hovered = false }
+    let film_cy = mod(cursor.y, 10000)
+    let over_film = film_open_now and (film_hovered or (cursor.x >= 10 and cursor.x <= max(w - 10, 210) and film_cy >= h - 96 and film_cy <= h - 10))
+    on scroll canvas while not over_film and not menu_open { emit canvas_scroll(wy: wheel.y, wx: wheel.x, px: pointer.x, py: pointer.y, w: w, h: h, mods: if(key.alt > 0, 1, 0) + if(key.shift > 0, 2, 0) + if(key.ctrl > 0, 4, 0)) }
+    on pinch canvas while not over_film and not menu_open { emit canvas_pinch(s: pinch.scale, px: pointer.x, py: pointer.y, w: w, h: h) }
 
     // 4. Reference images in world coordinates, bottom-to-top z-order.
     for img in items {
@@ -357,6 +414,7 @@ scene Pinboard {
                 selected: img.selected
             }
             on press hit { emit item_press(i: img.index, px: pointer.x, py: pointer.y, alt: key.alt, shift: key.shift, ctrl: key.ctrl) }
+            on press middle hit { emit middle_pan_press(px: pointer.x, py: pointer.y) }
             on press right hit { emit open_menu(px: pointer.x, py: pointer.y, item_i: img.index) }
             on drag hit { emit pointer_drag(px: pointer.x, py: pointer.y) }
             on release hit { emit pointer_release }
@@ -384,6 +442,53 @@ scene Pinboard {
     // 4b. Translucent liquid-glass video HUD pill & virtualized filmstrip.
     include "scene/video_hud.plm"
 
+    // 4c. Floating thumbnail preview while dragging a frame onto the canvas.
+    group {
+        show: film_dragging
+        opacity: if(film_drag_over_canvas, 0.96, 0.65)
+        let gx = film_drag_x - 46
+        let gy = film_drag_y - 27
+
+        box {
+            from: gx, gy
+            size: 92, 54
+            corner: 6
+            color: #0e1015e0
+        }
+        for fg in film_ghost {
+            group {
+                show: fg.ready
+                clip box { from: gx, gy; size: 92, 54; corner: 6 }
+                image fg.pic {
+                    at: gx, gy
+                    size: 92, 54
+                    fit: cover
+                }
+            }
+        }
+        box {
+            from: gx + 62, gy + 38
+            size: 27, 13
+            corner: 4
+            color: if(film_drag_over_canvas, accent, #0c0e13cc)
+        }
+        text film_drag_label {
+            at: gx + 75.5, gy + 44.5
+            anchor: center center
+            size: 9
+            weight: 600
+            color: if(film_drag_over_canvas, #101318, ink)
+            tight: true
+        }
+        box {
+            from: gx + 0.5, gy + 0.5
+            size: 91, 53
+            corner: 6
+            stroke: if(film_drag_over_canvas, 2, 1)
+            color: if(film_drag_over_canvas, accent, #ffffff44)
+        }
+    }
+
     // 5. Modifier overlays above images so Space+drag, Alt+drag, Super+drag,
     //    and dropping onto existing images always work anywhere on the window.
     zone box pan_overlay {
@@ -394,14 +499,16 @@ scene Pinboard {
         label: "Pan canvas"
     }
     on press pan_overlay { emit pan_press(px: pointer.x, py: pointer.y) }
+    on press middle pan_overlay { emit middle_pan_press(px: pointer.x, py: pointer.y) }
     on press right pan_overlay { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
     on drag pan_overlay { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release pan_overlay { emit pointer_release }
+    on change floor(cursor.x) + floor(cursor.y) * 4096 while drag_mode == pan { emit middle_pan_move(px: cursor.x, py: cursor.y) }
 
     zone box zoom_overlay {
         from: 0, 0
         size: w, h
-        active: (key.alt > 0 and key.super == 0 and not space_held) or drag_mode == zooming
+        active: (dz_held and key.super == 0 and not space_held) or drag_mode == zooming
         cursor: zoom_in
         label: "Zoom canvas"
     }

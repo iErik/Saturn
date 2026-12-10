@@ -2,11 +2,13 @@
 // widget (inspired by Marea's glass Control Center & Settings tiles).
 //
 // Included inside pinboard.plm's clipped window group. One glass `body`
-// smoothly springs its size and corner radius between four pages:
-//   * `ctx`  — compact right-click menu (File >, Lock canvas, Settings >)
+// smoothly springs its size and corner radius between six pages:
+//   * `ctx`  — compact right-click menu (Copy, Selection >, Paste, File >, Lock canvas, Settings >)
+//   * `sel`  — Selection alignment menu (< back to ctx, Align left/right/top/bottom)
 //   * `file` — File menu (< back to ctx, New, Open…, Save, Save as…)
-//   * `cfg`  — Marea-style Settings screen (< back to ctx, Appearance tile)
+//   * `cfg`  — Marea-style Settings screen (< back to ctx, Appearance & Keybindings tiles)
 //   * `look` — Appearance screen (< back to cfg, 3 preview tiles + Dot grid toggle)
+//   * `keys` — Keybindings screen (< back to cfg, Canvas & Mouse controls + 21 shortcut rows)
 
 part ContextMenu {
     zone box menu_backdrop {
@@ -19,12 +21,15 @@ part ContextMenu {
     on press right menu_backdrop { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
 
     let ctx_has_copy = sel_count > 0
+    let ctx_has_sel = sel_count >= 2 and not canvas_locked
     let ctx_has_paste = not canvas_locked
-    let clip_rows = if(ctx_has_copy, 1, 0) + if(ctx_has_paste, 1, 0)
+    let clip_rows = if(ctx_has_copy, 1, 0) + if(ctx_has_sel, 1, 0) + if(ctx_has_paste, 1, 0)
     let clip_off = if(clip_rows > 0, clip_rows * menu_row_h + 9, 0)
     let ctx_h = menu_h + clip_off
-    let target_mw = pick(menu_page, menu_w, file_w, settings_w, appear_w)
-    let target_mh = pick(menu_page, ctx_h, file_h, settings_h, appear_h)
+    let keys_cw = min(keys_w, max(360, w - 20))
+    let keys_ch = min(keys_h, max(320, h - 20))
+    let target_mw = pick(menu_page, menu_w, sel_menu_w, file_w, settings_w, appear_w, keys_cw)
+    let target_mh = pick(menu_page, ctx_h, sel_menu_h, file_h, settings_h, appear_h, keys_ch)
     let target_mr = if(menu_page == ctx, menu_corner, settings_corner)
 
     prop card_w = 196 ~260ms
@@ -35,19 +40,23 @@ part ContextMenu {
     follow card_r = target_mr
 
     // Clamp top-left origin live against the springing card size so expanding
-    // into File/Settings near the right or bottom edge glides cleanly back inside.
+    // into Selection/File/Settings near the right or bottom edge glides cleanly back inside.
     let mx = clamp(menu_x, 10, max(10, w - card_w - 10))
     let my = clamp(menu_y, 10, max(10, h - card_h - 10))
 
-    // Cross-fade springs for the four pages inside the morphing glass card.
+    // Cross-fade springs for the six pages inside the morphing glass card.
     prop pg_ctx = 1 ~180ms
+    prop pg_sel = 0 ~180ms
     prop pg_file = 0 ~180ms
     prop pg_cfg = 0 ~180ms
     prop pg_look = 0 ~180ms
+    prop pg_keys = 0 ~180ms
     follow pg_ctx = if(menu_page == ctx, 1, 0)
+    follow pg_sel = if(menu_page == sel, 1, 0)
     follow pg_file = if(menu_page == file, 1, 0)
     follow pg_cfg = if(menu_page == cfg, 1, 0)
     follow pg_look = if(menu_page == look, 1, 0)
+    follow pg_keys = if(menu_page == keys, 1, 0)
 
     // Slightly stronger frost & tint when sitting over a liquid-glass canvas
     // so the floating card always separates cleanly.
@@ -121,7 +130,8 @@ part ContextMenu {
                 let row_x = mx + menu_pad
                 let row_w = menu_w - menu_pad * 2
                 let copy_y = my + menu_pad
-                let paste_y = my + menu_pad + if(ctx_has_copy, menu_row_h, 0)
+                let m_sel_y = copy_y + if(ctx_has_copy, menu_row_h, 0)
+                let paste_y = m_sel_y + if(ctx_has_sel, menu_row_h, 0)
                 let row1_y = my + menu_pad + clip_off
                 let row2_y = row1_y + menu_row_h
                 let sep_y = row2_y + menu_row_h + 4
@@ -168,7 +178,7 @@ part ContextMenu {
                         weight: 500
                         color: ink
                     }
-                    text "Ctrl+C" {
+                    text sc_copy {
                         at: row_x + row_w - 10, copy_cy
                         anchor: right center
                         size: 10.5
@@ -188,7 +198,66 @@ part ContextMenu {
                     on press m_copy_hit { menu_open = false; menu_page = ctx; emit copy_selected }
                 }
 
-                // Item 0b: Paste image / media from clipboard (hidden while locked)
+                // Item 0b (contextual): Selection submenu (shown when 2+ items are selected)
+                group {
+                    show: ctx_has_sel
+                    prop m_sel_h = 0 ~quick
+                    box {
+                        from: row_x, m_sel_y
+                        size: row_w, menu_row_h
+                        corner: 10
+                        color: glass_veil_hi
+                        opacity: m_sel_h
+                    }
+                    let m_sel_cy = m_sel_y + menu_row_h / 2
+                    let m_sel_col = mix(ink_dim, ink, m_sel_h)
+                    // Clean multi-item selection frame glyph
+                    box {
+                        at: row_x + 17, m_sel_cy
+                        size: 12, 12
+                        corner: 2.5
+                        stroke: 1.3
+                        color: m_sel_col
+                    }
+                    box {
+                        at: row_x + 14.8, m_sel_cy - 1.8
+                        size: 3.4, 3.4
+                        corner: 0.8
+                        color: m_sel_col
+                    }
+                    box {
+                        at: row_x + 19.2, m_sel_cy + 1.8
+                        size: 3.4, 3.4
+                        corner: 0.8
+                        color: m_sel_col
+                    }
+                    text "Selection" {
+                        at: row_x + 34, m_sel_cy
+                        anchor: left center
+                        size: 13
+                        weight: 500
+                        color: ink
+                    }
+                    figure more_icon {
+                        at: row_x + row_w - 14, m_sel_cy
+                        size: 13, 13
+                        color: mix(ink_faint, ink_dim, m_sel_h)
+                    }
+                    zone box m_sel_hit {
+                        from: row_x, m_sel_y
+                        size: row_w, menu_row_h
+                        corner: 10
+                        cursor: pointer
+                        active: menu_open and menu_page == ctx and ctx_has_sel
+                        label: "Selection"
+                        role: item
+                    }
+                    on enter m_sel_hit { m_sel_h: 1 }
+                    on leave m_sel_hit { m_sel_h: 0 }
+                    on press m_sel_hit { menu_page = sel }
+                }
+
+                // Item 0c: Paste image / media from clipboard (hidden while locked)
                 group {
                     show: ctx_has_paste
                     prop m_paste_h = 0 ~quick
@@ -229,7 +298,7 @@ part ContextMenu {
                         weight: 500
                         color: ink
                     }
-                    text "Ctrl+V" {
+                    text sc_paste {
                         at: row_x + row_w - 10, paste_cy
                         anchor: right center
                         size: 10.5
@@ -394,6 +463,162 @@ part ContextMenu {
             }
 
             // ===============================================================
+            // PAGE 1a: Selection (`sel`) — Align left, right, top, bottom
+            // ===============================================================
+            group {
+                show: pg_sel > 0.02
+                opacity: pg_sel
+                move: (1 - pg_sel) * 18, 0
+
+                // Header: eyebrow + `< Selection` + `×`
+                text "PINBOARD" {
+                    at: mx + 44, my + 18
+                    anchor: left center
+                    size: 9.5
+                    weight: 600
+                    color: ink_faint
+                }
+
+                prop sel_back_h = 0 ~quick
+                box {
+                    at: mx + 24, my + 34
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: sel_back_h
+                }
+                figure back_icon {
+                    at: mx + 24, my + 34
+                    size: 15, 15
+                    color: mix(ink_dim, ink, sel_back_h)
+                }
+                zone box sel_back_hit {
+                    at: mx + 24, my + 34
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == sel
+                    label: "Back to menu"
+                    role: button
+                }
+                on enter sel_back_hit { sel_back_h: 1 }
+                on leave sel_back_hit { sel_back_h: 0 }
+                on press sel_back_hit { menu_page = ctx }
+
+                text "Selection" {
+                    at: mx + 44, my + 35
+                    anchor: left center
+                    size: 16
+                    weight: 600
+                    color: ink
+                }
+
+                prop sel_close_h = 0 ~quick
+                let sl_cx = mx + sel_menu_w - 26
+                let sl_cy = my + 28
+                box {
+                    at: sl_cx, sl_cy
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: sel_close_h
+                }
+                line { from: sl_cx - 4.5, sl_cy - 4.5; to: sl_cx + 4.5, sl_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, sel_close_h) }
+                line { from: sl_cx + 4.5, sl_cy - 4.5; to: sl_cx - 4.5, sl_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, sel_close_h) }
+                zone box sel_close_hit {
+                    at: sl_cx, sl_cy
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == sel
+                    label: "Close menu"
+                    role: button
+                }
+                on enter sel_close_hit { sel_close_h: 1 }
+                on leave sel_close_hit { sel_close_h: 0 }
+                on press sel_close_hit { menu_open = false; menu_page = ctx }
+
+                let sr_x = mx + 10
+                let sr_w = sel_menu_w - 20
+                let sr1_y = my + 56
+                let sr2_y = sr1_y + menu_row_h
+                let sr3_y = sr2_y + menu_row_h
+                let sr4_y = sr3_y + menu_row_h
+
+                // Selection 1: Align left (Ctrl+Left)
+                prop s_left_h = 0 ~quick
+                box { from: sr_x, sr1_y; size: sr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: s_left_h }
+                let s1_cy = sr1_y + menu_row_h / 2
+                let s1_col = mix(ink_dim, ink, s_left_h)
+                line { from: sr_x + 11.5, s1_cy - 5.5; to: sr_x + 11.5, s1_cy + 5.5; width: 1.4; color: s1_col }
+                box { from: sr_x + 14, s1_cy - 4; size: 9, 3; corner: 1; color: s1_col }
+                box { from: sr_x + 14, s1_cy + 1; size: 6, 3; corner: 1; color: s1_col }
+                text "Align left" { at: sr_x + 34, s1_cy; anchor: left center; size: 13; weight: 500; color: ink }
+                text sc_align_left { at: sr_x + sr_w - 12, s1_cy; anchor: right center; size: 11; color: ink_faint }
+                zone box s_left_hit {
+                    from: sr_x, sr1_y; size: sr_w, menu_row_h; corner: 10; cursor: pointer
+                    active: menu_open and menu_page == sel; label: "Align left"; role: item
+                }
+                on enter s_left_hit { s_left_h: 1 }
+                on leave s_left_hit { s_left_h: 0 }
+                on press s_left_hit { menu_open = false; menu_page = ctx; emit align_selected(dir: 0) }
+
+                // Selection 2: Align right
+                prop s_right_h = 0 ~quick
+                box { from: sr_x, sr2_y; size: sr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: s_right_h }
+                let s2_cy = sr2_y + menu_row_h / 2
+                let s2_col = mix(ink_dim, ink, s_right_h)
+                line { from: sr_x + 22.5, s2_cy - 5.5; to: sr_x + 22.5, s2_cy + 5.5; width: 1.4; color: s2_col }
+                box { from: sr_x + 11, s2_cy - 4; size: 9, 3; corner: 1; color: s2_col }
+                box { from: sr_x + 14, s2_cy + 1; size: 6, 3; corner: 1; color: s2_col }
+                text "Align right" { at: sr_x + 34, s2_cy; anchor: left center; size: 13; weight: 500; color: ink }
+                text sc_align_right { at: sr_x + sr_w - 12, s2_cy; anchor: right center; size: 11; color: ink_faint }
+                zone box s_right_hit {
+                    from: sr_x, sr2_y; size: sr_w, menu_row_h; corner: 10; cursor: pointer
+                    active: menu_open and menu_page == sel; label: "Align right"; role: item
+                }
+                on enter s_right_hit { s_right_h: 1 }
+                on leave s_right_hit { s_right_h: 0 }
+                on press s_right_hit { menu_open = false; menu_page = ctx; emit align_selected(dir: 1) }
+
+                // Selection 3: Align top
+                prop s_top_h = 0 ~quick
+                box { from: sr_x, sr3_y; size: sr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: s_top_h }
+                let s3_cy = sr3_y + menu_row_h / 2
+                let s3_col = mix(ink_dim, ink, s_top_h)
+                line { from: sr_x + 11.5, s3_cy - 5.5; to: sr_x + 22.5, s3_cy - 5.5; width: 1.4; color: s3_col }
+                box { from: sr_x + 13, s3_cy - 3; size: 3, 9; corner: 1; color: s3_col }
+                box { from: sr_x + 18, s3_cy - 3; size: 3, 6; corner: 1; color: s3_col }
+                text "Align top" { at: sr_x + 34, s3_cy; anchor: left center; size: 13; weight: 500; color: ink }
+                text sc_align_top { at: sr_x + sr_w - 12, s3_cy; anchor: right center; size: 11; color: ink_faint }
+                zone box s_top_hit {
+                    from: sr_x, sr3_y; size: sr_w, menu_row_h; corner: 10; cursor: pointer
+                    active: menu_open and menu_page == sel; label: "Align top"; role: item
+                }
+                on enter s_top_hit { s_top_h: 1 }
+                on leave s_top_hit { s_top_h: 0 }
+                on press s_top_hit { menu_open = false; menu_page = ctx; emit align_selected(dir: 2) }
+
+                // Selection 4: Align bottom
+                prop s_bot_h = 0 ~quick
+                box { from: sr_x, sr4_y; size: sr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: s_bot_h }
+                let s4_cy = sr4_y + menu_row_h / 2
+                let s4_col = mix(ink_dim, ink, s_bot_h)
+                line { from: sr_x + 11.5, s4_cy + 5.5; to: sr_x + 22.5, s4_cy + 5.5; width: 1.4; color: s4_col }
+                box { from: sr_x + 13, s4_cy - 6; size: 3, 9; corner: 1; color: s4_col }
+                box { from: sr_x + 18, s4_cy - 3; size: 3, 6; corner: 1; color: s4_col }
+                text "Align bottom" { at: sr_x + 34, s4_cy; anchor: left center; size: 13; weight: 500; color: ink }
+                text sc_align_bottom { at: sr_x + sr_w - 12, s4_cy; anchor: right center; size: 11; color: ink_faint }
+                zone box s_bot_hit {
+                    from: sr_x, sr4_y; size: sr_w, menu_row_h; corner: 10; cursor: pointer
+                    active: menu_open and menu_page == sel; label: "Align bottom"; role: item
+                }
+                on enter s_bot_hit { s_bot_h: 1 }
+                on leave s_bot_hit { s_bot_h: 0 }
+                on press s_bot_hit { menu_open = false; menu_page = ctx; emit align_selected(dir: 3) }
+            }
+
+            // ===============================================================
             // PAGE 1b: File (`file`) — New, Open…, Save, Save as…
             // ===============================================================
             group {
@@ -476,14 +701,14 @@ part ContextMenu {
                 let fr3_y = fr2_y + menu_row_h
                 let fr4_y = fr3_y + menu_row_h
 
-                // File 1: New (Ctrl+N)
+                // File 1: New
                 prop f_new_h = 0 ~quick
                 box { from: fr_x, fr1_y; size: fr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: f_new_h }
                 let fn_cy = fr1_y + menu_row_h / 2
                 line { from: fr_x + 17, fn_cy - 5; to: fr_x + 17, fn_cy + 5; width: 1.5; color: mix(ink_dim, ink, f_new_h) }
                 line { from: fr_x + 12, fn_cy; to: fr_x + 22, fn_cy; width: 1.5; color: mix(ink_dim, ink, f_new_h) }
                 text "New" { at: fr_x + 34, fn_cy; anchor: left center; size: 13; weight: 500; color: ink }
-                text "Ctrl+N" { at: fr_x + fr_w - 12, fn_cy; anchor: right center; size: 11; color: ink_faint }
+                text sc_new { at: fr_x + fr_w - 12, fn_cy; anchor: right center; size: 11; color: ink_faint }
                 zone box f_new_hit {
                     from: fr_x, fr1_y; size: fr_w, menu_row_h; corner: 10; cursor: pointer
                     active: menu_open and menu_page == file; label: "New"; role: item
@@ -492,7 +717,7 @@ part ContextMenu {
                 on leave f_new_hit { f_new_h: 0 }
                 on press f_new_hit { menu_open = false; menu_page = ctx; emit menu_new }
 
-                // File 2: Open… (Ctrl+O)
+                // File 2: Open…
                 prop f_open_h = 0 ~quick
                 box { from: fr_x, fr2_y; size: fr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: f_open_h }
                 let fo_cy = fr2_y + menu_row_h / 2
@@ -500,7 +725,7 @@ part ContextMenu {
                 box { at: fr_x + 17, fo_cy + 1; size: 13, 9.5; corner: 2; stroke: 1.4; color: fo_col }
                 line { from: fr_x + 11.5, fo_cy - 3.5; to: fr_x + 16, fo_cy - 3.5; width: 1.4; color: fo_col }
                 text "Open…" { at: fr_x + 34, fo_cy; anchor: left center; size: 13; weight: 500; color: ink }
-                text "Ctrl+O" { at: fr_x + fr_w - 12, fo_cy; anchor: right center; size: 11; color: ink_faint }
+                text sc_open { at: fr_x + fr_w - 12, fo_cy; anchor: right center; size: 11; color: ink_faint }
                 zone box f_open_hit {
                     from: fr_x, fr2_y; size: fr_w, menu_row_h; corner: 10; cursor: pointer
                     active: menu_open and menu_page == file; label: "Open"; role: item
@@ -509,7 +734,7 @@ part ContextMenu {
                 on leave f_open_hit { f_open_h: 0 }
                 on press f_open_hit { menu_open = false; menu_page = ctx; emit menu_open_file }
 
-                // File 3: Save (Ctrl+S)
+                // File 3: Save
                 prop f_save_h = 0 ~quick
                 box { from: fr_x, fr3_y; size: fr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: f_save_h }
                 let fs_cy = fr3_y + menu_row_h / 2
@@ -517,7 +742,7 @@ part ContextMenu {
                 box { at: fr_x + 17, fs_cy; size: 12, 12; corner: 2; stroke: 1.4; color: fs_col }
                 box { at: fr_x + 17, fs_cy - 3.5; size: 6, 4; corner: 0.5; stroke: 1.1; color: fs_col }
                 text "Save" { at: fr_x + 34, fs_cy; anchor: left center; size: 13; weight: 500; color: ink }
-                text "Ctrl+S" { at: fr_x + fr_w - 12, fs_cy; anchor: right center; size: 11; color: ink_faint }
+                text sc_save { at: fr_x + fr_w - 12, fs_cy; anchor: right center; size: 11; color: ink_faint }
                 zone box f_save_hit {
                     from: fr_x, fr3_y; size: fr_w, menu_row_h; corner: 10; cursor: pointer
                     active: menu_open and menu_page == file; label: "Save"; role: item
@@ -526,7 +751,7 @@ part ContextMenu {
                 on leave f_save_hit { f_save_h: 0 }
                 on press f_save_hit { menu_open = false; menu_page = ctx; emit menu_save }
 
-                // File 4: Save as… (Ctrl+Shift+S)
+                // File 4: Save as…
                 prop f_saveas_h = 0 ~quick
                 box { from: fr_x, fr4_y; size: fr_w, menu_row_h; corner: 10; color: glass_veil_hi; opacity: f_saveas_h }
                 let fa_cy = fr4_y + menu_row_h / 2
@@ -535,7 +760,7 @@ part ContextMenu {
                 line { from: fr_x + 20, fa_cy - 5; to: fr_x + 20, fa_cy - 1; width: 1.4; color: accent }
                 line { from: fr_x + 18, fa_cy - 3; to: fr_x + 22, fa_cy - 3; width: 1.4; color: accent }
                 text "Save as…" { at: fr_x + 34, fa_cy; anchor: left center; size: 13; weight: 500; color: ink }
-                text "Ctrl+Shift+S" { at: fr_x + fr_w - 12, fa_cy; anchor: right center; size: 11; color: ink_faint }
+                text sc_save_as { at: fr_x + fr_w - 12, fa_cy; anchor: right center; size: 11; color: ink_faint }
                 zone box f_saveas_hit {
                     from: fr_x, fr4_y; size: fr_w, menu_row_h; corner: 10; cursor: pointer
                     active: menu_open and menu_page == file; label: "Save as"; role: item
@@ -551,7 +776,7 @@ part ContextMenu {
             group {
                 show: pg_cfg > 0.02
                 opacity: pg_cfg
-                move: if(menu_page == look, (pg_cfg - 1) * 18, (1 - pg_cfg) * 18), 0
+                move: if(menu_page == look or menu_page == keys, (pg_cfg - 1) * 18, (1 - pg_cfg) * 18), 0
 
                 // Header: eyebrow + `< Settings` + `×`
                 text "PINBOARD" {
@@ -703,6 +928,75 @@ part ContextMenu {
                 on enter app_tile_hit { app_tile_h: 1 }
                 on leave app_tile_hit { app_tile_h: 0 }
                 on press app_tile_hit { menu_page = look }
+
+                // Marea-style tile: Keybindings (navigates to `keys`)
+                let ktile_y = tile_y + tile_h + 12
+                prop kb_tile_h = 0 ~quick
+                box {
+                    from: tile_x, ktile_y
+                    size: tile_w, tile_h
+                    corner: 16
+                    color: mix(glass_veil, glass_veil_hi, kb_tile_h)
+                }
+                box {
+                    from: tile_x + 0.5, ktile_y + 0.5
+                    size: tile_w - 1, tile_h - 1
+                    corner: 16
+                    stroke: 1
+                    color: mix(glass_tile_border, glass_rim, kb_tile_h)
+                }
+
+                // Round icon badge with keyboard glyph
+                let kbd_x = tile_x + 32
+                let kbd_y = ktile_y + 30
+                box {
+                    at: kbd_x, kbd_y
+                    size: 36, 36
+                    corner: 18
+                    color: #ffffff14
+                }
+                box {
+                    at: kbd_x, kbd_y
+                    size: 18, 12
+                    corner: 2.5
+                    stroke: 1.4
+                    color: accent
+                }
+                box { at: kbd_x - 4.5, kbd_y - 2; size: 2.2, 2.2; corner: 0.6; color: ink }
+                box { at: kbd_x, kbd_y - 2; size: 2.2, 2.2; corner: 0.6; color: ink }
+                box { at: kbd_x + 4.5, kbd_y - 2; size: 2.2, 2.2; corner: 0.6; color: ink }
+                box { at: kbd_x, kbd_y + 2.3; size: 9, 2; corner: 0.8; color: ink }
+
+                text "Keybindings" {
+                    at: tile_x + 16, ktile_y + 68
+                    anchor: left center
+                    size: 14
+                    weight: 600
+                    color: ink
+                }
+                text kb_summary {
+                    at: tile_x + 16, ktile_y + 88
+                    anchor: left center
+                    size: 12
+                    color: ink_dim
+                }
+                figure more_icon {
+                    at: tile_x + tile_w - 22, ktile_y + tile_h / 2
+                    size: 16, 16
+                    color: mix(ink_faint, ink, kb_tile_h)
+                }
+                zone box kb_tile_hit {
+                    from: tile_x, ktile_y
+                    size: tile_w, tile_h
+                    corner: 16
+                    cursor: pointer
+                    active: menu_open and menu_page == cfg
+                    label: "Keybindings"
+                    role: button
+                }
+                on enter kb_tile_hit { kb_tile_h: 1 }
+                on leave kb_tile_hit { kb_tile_h: 0 }
+                on press kb_tile_hit { menu_page = keys }
             }
 
             // ===============================================================
@@ -994,6 +1288,435 @@ part ContextMenu {
                 on enter grid_toggle_hit { grid_row_h: 1 }
                 on leave grid_toggle_hit { grid_row_h: 0 }
                 on press grid_toggle_hit { emit toggle_grid }
+            }
+
+            // ===============================================================
+            // PAGE 4: Keybindings (`keys`) — Canvas & Mouse + 21 shortcut rows
+            // ===============================================================
+            group {
+                show: pg_keys > 0.02
+                opacity: pg_keys
+                move: (1 - pg_keys) * 18, 0
+
+                // Header: eyebrow + `< Keybindings` + `Reset all` + `×`
+                text "SETTINGS" {
+                    at: mx + 44, my + 18
+                    anchor: left center
+                    size: 9.5
+                    weight: 600
+                    color: ink_faint
+                }
+
+                prop keys_back_h = 0 ~quick
+                box {
+                    at: mx + 24, my + 34
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: keys_back_h
+                }
+                figure back_icon {
+                    at: mx + 24, my + 34
+                    size: 15, 15
+                    color: mix(ink_dim, ink, keys_back_h)
+                }
+                zone box keys_back_hit {
+                    at: mx + 24, my + 34
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == keys
+                    label: "Back to settings"
+                    role: button
+                }
+                on enter keys_back_hit { keys_back_h: 1 }
+                on leave keys_back_hit { keys_back_h: 0 }
+                on press keys_back_hit { menu_page = cfg }
+
+                text "Keybindings" {
+                    at: mx + 44, my + 35
+                    anchor: left center
+                    size: 16
+                    weight: 600
+                    color: ink
+                }
+
+                // Reset all pill (visible when any keybinding or mouse preference is customized)
+                prop keys_rst_h = 0 ~quick
+                let kr_x = mx + keys_cw - 118
+                let kr_y = my + 16
+                group {
+                    show: kb_modified_count > 0
+                    box {
+                        from: kr_x, kr_y
+                        size: 70, 24
+                        corner: 12
+                        color: mix(glass_veil, glass_veil_hi, keys_rst_h)
+                    }
+                    box {
+                        from: kr_x + 0.5, kr_y + 0.5
+                        size: 69, 23
+                        corner: 12
+                        stroke: 1
+                        color: mix(glass_tile_border, glass_rim, keys_rst_h)
+                    }
+                    text "Reset all" {
+                        at: kr_x + 35, kr_y + 12
+                        anchor: center center
+                        size: 11
+                        weight: 600
+                        color: mix(ink_dim, ink, keys_rst_h)
+                    }
+                    zone box keys_rst_hit {
+                        from: kr_x, kr_y
+                        size: 70, 24
+                        corner: 12
+                        cursor: pointer
+                        active: menu_open and menu_page == keys and kb_modified_count > 0
+                        label: "Reset all keybindings"
+                        role: button
+                    }
+                    on enter keys_rst_hit { keys_rst_h: 1 }
+                    on leave keys_rst_hit { keys_rst_h: 0 }
+                    on press keys_rst_hit { emit kb_reset_all }
+                }
+
+                prop keys_close_h = 0 ~quick
+                let ky_cx = mx + keys_cw - 26
+                let ky_cy = my + 28
+                box {
+                    at: ky_cx, ky_cy
+                    size: 26, 26
+                    corner: 13
+                    color: glass_veil_hi
+                    opacity: keys_close_h
+                }
+                line { from: ky_cx - 4.5, ky_cy - 4.5; to: ky_cx + 4.5, ky_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, keys_close_h) }
+                line { from: ky_cx + 4.5, ky_cy - 4.5; to: ky_cx - 4.5, ky_cy + 4.5; width: 1.5; color: mix(ink_dim, ink, keys_close_h) }
+                zone box keys_close_hit {
+                    at: ky_cx, ky_cy
+                    size: 28, 28
+                    corner: 14
+                    cursor: pointer
+                    active: menu_open and menu_page == keys
+                    label: "Close keybindings"
+                    role: button
+                }
+                on enter keys_close_hit { keys_close_h: 1 }
+                on leave keys_close_hit { keys_close_h: 0 }
+                on press keys_close_hit { menu_open = false; menu_page = ctx }
+
+                // Canvas & Mouse section card
+                let cm_x = mx + 14
+                let cm_y = my + 56
+                let cm_w = keys_cw - 28
+                let cm_h = 122
+                box {
+                    from: cm_x, cm_y
+                    size: cm_w, cm_h
+                    corner: 14
+                    color: glass_veil
+                }
+                box {
+                    from: cm_x + 0.5, cm_y + 0.5
+                    size: cm_w - 1, cm_h - 1
+                    corner: 14
+                    stroke: 1
+                    color: glass_tile_border
+                }
+
+                // Row 1: Left-drag canvas (Pan | Select box)
+                let cm_r1 = cm_y + 22
+                text "Left-drag canvas" {
+                    at: cm_x + 12, cm_r1
+                    anchor: left center
+                    size: 12.5
+                    weight: 500
+                    color: ink
+                }
+                let cd_w = 188
+                let cd_x = cm_x + cm_w - cd_w - 10
+                let cd_y = cm_r1 - 13
+                let cd_sw = 92
+                box { from: cd_x, cd_y; size: cd_w, 26; corner: 9; color: #ffffff0e }
+                // Segment 1: Pan
+                box {
+                    from: cd_x + 2, cd_y + 2
+                    size: cd_sw - 1, 22
+                    corner: 7
+                    color: if(canvas_drag == pan, accent, #00000000)
+                }
+                text "Pan" {
+                    at: cd_x + 2 + (cd_sw - 1) / 2, cd_y + 13
+                    anchor: center center
+                    size: 11.5
+                    weight: 600
+                    color: if(canvas_drag == pan, #ffffff, ink_dim)
+                }
+                zone box cd_pan_hit {
+                    from: cd_x + 2, cd_y + 2; size: cd_sw - 1, 22; corner: 7; cursor: pointer
+                    active: menu_open and menu_page == keys; label: "Left-drag pan"; role: button
+                }
+                on press cd_pan_hit { emit set_canvas_drag(mode: 0) }
+                // Segment 2: Select box
+                box {
+                    from: cd_x + cd_sw + 3, cd_y + 2
+                    size: cd_sw - 1, 22
+                    corner: 7
+                    color: if(canvas_drag == select, accent, #00000000)
+                }
+                text "Select box" {
+                    at: cd_x + cd_sw + 3 + (cd_sw - 1) / 2, cd_y + 13
+                    anchor: center center
+                    size: 11.5
+                    weight: 600
+                    color: if(canvas_drag == select, #ffffff, ink_dim)
+                }
+                zone box cd_sel_hit {
+                    from: cd_x + cd_sw + 3, cd_y + 2; size: cd_sw - 1, 22; corner: 7; cursor: pointer
+                    active: menu_open and menu_page == keys; label: "Left-drag select box"; role: button
+                }
+                on press cd_sel_hit { emit set_canvas_drag(mode: 1) }
+
+                // Hairline divider
+                box { from: cm_x + 12, cm_y + 41; size: cm_w - 24, 1; color: glass_sep }
+
+                // Row 2: Drag-zoom key (Alt | Ctrl | Shift | Off)
+                let cm_r2 = cm_y + 61
+                text "Drag-zoom key" {
+                    at: cm_x + 12, cm_r2
+                    anchor: left center
+                    size: 12.5
+                    weight: 500
+                    color: ink
+                }
+                let dz_x = cd_x
+                let dz_y = cm_r2 - 13
+                let dz_sw = 45
+                box { from: dz_x, dz_y; size: cd_w, 26; corner: 9; color: #ffffff0e }
+                // Alt
+                box { from: dz_x + 2, dz_y + 2; size: dz_sw, 22; corner: 7; color: if(drag_zoom_mod == alt, accent, #00000000) }
+                text "Alt" { at: dz_x + 2 + dz_sw / 2, dz_y + 13; anchor: center center; size: 11; weight: 600; color: if(drag_zoom_mod == alt, #ffffff, ink_dim) }
+                zone box dz_alt_hit { from: dz_x + 2, dz_y + 2; size: dz_sw, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Drag zoom Alt"; role: button }
+                on press dz_alt_hit { emit set_drag_zoom_mod(mode: 0) }
+                // Ctrl
+                box { from: dz_x + 48, dz_y + 2; size: dz_sw, 22; corner: 7; color: if(drag_zoom_mod == ctrl, accent, #00000000) }
+                text "Ctrl" { at: dz_x + 48 + dz_sw / 2, dz_y + 13; anchor: center center; size: 11; weight: 600; color: if(drag_zoom_mod == ctrl, #ffffff, ink_dim) }
+                zone box dz_ctrl_hit { from: dz_x + 48, dz_y + 2; size: dz_sw, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Drag zoom Ctrl"; role: button }
+                on press dz_ctrl_hit { emit set_drag_zoom_mod(mode: 1) }
+                // Shift
+                box { from: dz_x + 94, dz_y + 2; size: dz_sw, 22; corner: 7; color: if(drag_zoom_mod == shift, accent, #00000000) }
+                text "Shift" { at: dz_x + 94 + dz_sw / 2, dz_y + 13; anchor: center center; size: 11; weight: 600; color: if(drag_zoom_mod == shift, #ffffff, ink_dim) }
+                zone box dz_shift_hit { from: dz_x + 94, dz_y + 2; size: dz_sw, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Drag zoom Shift"; role: button }
+                on press dz_shift_hit { emit set_drag_zoom_mod(mode: 2) }
+                // Off
+                box { from: dz_x + 140, dz_y + 2; size: dz_sw + 1, 22; corner: 7; color: if(drag_zoom_mod == off, accent, #00000000) }
+                text "Off" { at: dz_x + 140 + (dz_sw + 1) / 2, dz_y + 13; anchor: center center; size: 11; weight: 600; color: if(drag_zoom_mod == off, #ffffff, ink_dim) }
+                zone box dz_off_hit { from: dz_x + 140, dz_y + 2; size: dz_sw + 1, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Drag zoom Off"; role: button }
+                on press dz_off_hit { emit set_drag_zoom_mod(mode: 3) }
+
+                // Hairline divider
+                box { from: cm_x + 12, cm_y + 80; size: cm_w - 24, 1; color: glass_sep }
+
+                // Row 3: Scroll-zoom key (None | Ctrl | Alt | Shift)
+                let cm_r3 = cm_y + 100
+                text "Scroll-zoom key" {
+                    at: cm_x + 12, cm_r3
+                    anchor: left center
+                    size: 12.5
+                    weight: 500
+                    color: ink
+                }
+                let sz_x = cd_x
+                let sz_y = cm_r3 - 13
+                box { from: sz_x, sz_y; size: cd_w, 26; corner: 9; color: #ffffff0e }
+                // None
+                box { from: sz_x + 2, sz_y + 2; size: dz_sw, 22; corner: 7; color: if(scroll_zoom_mod == none, accent, #00000000) }
+                text "None" { at: sz_x + 2 + dz_sw / 2, sz_y + 13; anchor: center center; size: 11; weight: 600; color: if(scroll_zoom_mod == none, #ffffff, ink_dim) }
+                zone box sz_none_hit { from: sz_x + 2, sz_y + 2; size: dz_sw, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Scroll zoom None"; role: button }
+                on press sz_none_hit { emit set_scroll_zoom_mod(mode: 0) }
+                // Ctrl
+                box { from: sz_x + 48, sz_y + 2; size: dz_sw, 22; corner: 7; color: if(scroll_zoom_mod == ctrl, accent, #00000000) }
+                text "Ctrl" { at: sz_x + 48 + dz_sw / 2, sz_y + 13; anchor: center center; size: 11; weight: 600; color: if(scroll_zoom_mod == ctrl, #ffffff, ink_dim) }
+                zone box sz_ctrl_hit { from: sz_x + 48, sz_y + 2; size: dz_sw, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Scroll zoom Ctrl"; role: button }
+                on press sz_ctrl_hit { emit set_scroll_zoom_mod(mode: 1) }
+                // Alt
+                box { from: sz_x + 94, sz_y + 2; size: dz_sw, 22; corner: 7; color: if(scroll_zoom_mod == alt, accent, #00000000) }
+                text "Alt" { at: sz_x + 94 + dz_sw / 2, sz_y + 13; anchor: center center; size: 11; weight: 600; color: if(scroll_zoom_mod == alt, #ffffff, ink_dim) }
+                zone box sz_alt_hit { from: sz_x + 94, sz_y + 2; size: dz_sw, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Scroll zoom Alt"; role: button }
+                on press sz_alt_hit { emit set_scroll_zoom_mod(mode: 2) }
+                // Shift
+                box { from: sz_x + 140, sz_y + 2; size: dz_sw + 1, 22; corner: 7; color: if(scroll_zoom_mod == shift, accent, #00000000) }
+                text "Shift" { at: sz_x + 140 + (dz_sw + 1) / 2, sz_y + 13; anchor: center center; size: 11; weight: 600; color: if(scroll_zoom_mod == shift, #ffffff, ink_dim) }
+                zone box sz_shift_hit { from: sz_x + 140, sz_y + 2; size: dz_sw + 1, 22; corner: 7; cursor: pointer; active: menu_open and menu_page == keys; label: "Scroll zoom Shift"; role: button }
+                on press sz_shift_hit { emit set_scroll_zoom_mod(mode: 3) }
+
+                // Helper hint / capture prompt
+                text if(kb_capturing, "Press a key combo… (Esc cancels)", "Click a pill to rebind · Right-click to clear") {
+                    at: mx + 18, my + 190
+                    anchor: left center
+                    size: 11
+                    color: if(kb_capturing, accent, ink_faint)
+                }
+
+                // Scrollable keyboard shortcuts list + scrollbar
+                let klist_x = mx + 14
+                let klist_y = my + 204
+                let klist_w = keys_cw - 36
+                let klist_h = max(100, keys_ch - 218)
+
+                column kb_list {
+                    at: klist_x, klist_y
+                    gap: 6
+                    view: klist_w, klist_h
+                    step: 44
+
+                    for row in kb_rows {
+                        group {
+                            size: klist_w, if(row.is_header, 26, 38)
+
+                            // Section header row
+                            group {
+                                show: row.is_header
+                                text row.label {
+                                    at: 8, 17
+                                    anchor: left center
+                                    size: 10
+                                    weight: 600
+                                    color: ink_faint
+                                }
+                            }
+
+                            // Action binding row (label + Primary pill + Secondary pill + Reset)
+                            group {
+                                show: not row.is_header
+                                box {
+                                    from: 0, 0
+                                    size: klist_w, 38
+                                    corner: 10
+                                    color: glass_veil
+                                }
+                                text row.label {
+                                    at: 12, 19
+                                    anchor: left center
+                                    size: 12.5
+                                    weight: 500
+                                    color: ink
+                                }
+
+                                // Primary shortcut pill
+                                let p1_x = klist_w - 234
+                                box {
+                                    from: p1_x, 6
+                                    size: 96, 26
+                                    corner: 7
+                                    color: if(row.pri_cap, #3b82f644, #ffffff12)
+                                }
+                                box {
+                                    from: p1_x + 0.5, 6.5
+                                    size: 95, 25
+                                    corner: 7
+                                    stroke: 1
+                                    color: if(row.pri_cap, accent, #ffffff1c)
+                                }
+                                text if(row.pri_cap, "Press keys…", row.pri) {
+                                    at: p1_x + 48, 19
+                                    anchor: center center
+                                    size: 11
+                                    weight: 500
+                                    color: if(row.pri_cap, accent, if(row.pri_empty, ink_faint, ink))
+                                }
+                                zone box kb_pri {
+                                    from: p1_x, 6
+                                    size: 96, 26
+                                    corner: 7
+                                    cursor: pointer
+                                    active: menu_open and menu_page == keys and not row.is_header
+                                    label: "Primary shortcut"
+                                    role: button
+                                }
+                                on press kb_pri { emit kb_start_capture(idx: row.action, slot: 0) }
+                                on press right kb_pri { emit kb_clear_slot(idx: row.action, slot: 0) }
+
+                                // Secondary shortcut pill
+                                let p2_x = klist_w - 132
+                                box {
+                                    from: p2_x, 6
+                                    size: 96, 26
+                                    corner: 7
+                                    color: if(row.sec_cap, #3b82f644, #ffffff12)
+                                }
+                                box {
+                                    from: p2_x + 0.5, 6.5
+                                    size: 95, 25
+                                    corner: 7
+                                    stroke: 1
+                                    color: if(row.sec_cap, accent, #ffffff1c)
+                                }
+                                text if(row.sec_cap, "Press keys…", row.sec) {
+                                    at: p2_x + 48, 19
+                                    anchor: center center
+                                    size: 11
+                                    weight: 500
+                                    color: if(row.sec_cap, accent, if(row.sec_empty, ink_faint, ink))
+                                }
+                                zone box kb_sec {
+                                    from: p2_x, 6
+                                    size: 96, 26
+                                    corner: 7
+                                    cursor: pointer
+                                    active: menu_open and menu_page == keys and not row.is_header
+                                    label: "Secondary shortcut"
+                                    role: button
+                                }
+                                on press kb_sec { emit kb_start_capture(idx: row.action, slot: 1) }
+                                on press right kb_sec { emit kb_clear_slot(idx: row.action, slot: 1) }
+
+                                // Per-row Reset button (shown when this action differs from defaults)
+                                group {
+                                    show: row.modified
+                                    let rx = klist_w - 30
+                                    box {
+                                        from: rx, 7
+                                        size: 24, 24
+                                        corner: 12
+                                        color: #ffffff14
+                                    }
+                                    text "↺" {
+                                        at: rx + 12, 19
+                                        anchor: center center
+                                        size: 13
+                                        weight: 600
+                                        color: ink_dim
+                                    }
+                                    zone box kb_rst {
+                                        from: rx, 7
+                                        size: 24, 24
+                                        corner: 12
+                                        cursor: pointer
+                                        active: menu_open and menu_page == keys and not row.is_header and row.modified
+                                        label: "Reset shortcut"
+                                        role: button
+                                    }
+                                    on press kb_rst { emit kb_reset_action(idx: row.action) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Interactive scrollbar for `kb_list` (grows on approach, 1:1 drag, click-to-jump)
+                event seek_kb(v)
+                on seek_kb(v) { kb_list.scroll: v }
+                Scrollbar(
+                    kb_list.scroll,
+                    kb_list.content,
+                    klist_h,
+                    mx + keys_cw - scrollbar_inset,
+                    klist_y,
+                    menu_open and menu_page == keys,
+                    seek_kb
+                )
             }
         }
     }

@@ -18,6 +18,14 @@ decode height while keeping aspect ratio intact:
       into a session cache directory ($XDG_RUNTIME_DIR/pinboard-thumbs/<key>/)
       using a single fast `ffmpeg` pass and prints JSON mapping frame numbers
       to cached file paths. Already-cached chunks return immediately.
+
+  export <path> <pos_sec> <dest_png>
+      Extracts a single exact frame at full native resolution as a lossless
+      PNG to `dest_png` and prints JSON with its natural width and height.
+
+  copy-frame <path> <pos_sec>
+      Extracts a single exact frame at full native resolution as a lossless
+      PNG and copies it to the Wayland clipboard via `wl-copy --type image/png`.
 """
 
 import hashlib
@@ -34,6 +42,58 @@ from pathlib import Path
 
 DEFAULT_MAX_H = 1080
 THUMB_WIDTH = 160
+
+
+def stream_pid_file(key: str) -> Path | None:
+    safe = "".join(ch for ch in key if ch.isalnum() or ch in ("_", "-"))
+    if not safe:
+        return None
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    base = Path(runtime) if runtime and os.path.isdir(runtime) else Path(tempfile.gettempdir())
+    out = base / "pinboard-streams"
+    out.mkdir(parents=True, exist_ok=True)
+    return out / f"{safe}.pid"
+
+
+def register_stream_pid(key: str) -> None:
+    pf = stream_pid_file(key)
+    if pf is None:
+        return
+    try:
+        pf.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def stop_stream_pid(key: str) -> None:
+    pf = stream_pid_file(key)
+    if pf is None:
+        return
+    try:
+        raw = pf.read_text(encoding="utf-8").strip()
+    except OSError:
+        return
+    try:
+        pf.unlink()
+    except OSError:
+        pass
+    try:
+        pid = int(raw)
+    except ValueError:
+        return
+    if pid <= 1 or pid == os.getpid():
+        return
+    # Verify the target is still our feeder/ffmpeg process before signalling.
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return
+    if b"ffmpeg" not in cmdline and b"video_feed.py" not in cmdline:
+        return
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
 
 
 def is_nonseekable_anim(path: str) -> bool:
@@ -185,7 +245,9 @@ def run_play_nonseekable(path: str, start_sec: float, max_h: int, speed: float) 
             fast_passes = 0
 
 
-def run_play(path: str, start_sec: float, max_h: int, speed: float) -> None:
+def run_play(path: str, start_sec: float, max_h: int, speed: float, pid_key: str = "") -> None:
+    if pid_key:
+        register_stream_pid(pid_key)
     if is_nonseekable_anim(path):
         run_play_nonseekable(path, start_sec, max_h, speed)
         return
@@ -306,7 +368,9 @@ def extract_frame(
     return b""
 
 
-def run_still(path: str, pos_sec: float, max_h: int) -> None:
+def run_still(path: str, pos_sec: float, max_h: int, stop_key: str = "") -> None:
+    if stop_key:
+        stop_stream_pid(stop_key)
     vf = build_vf(max_h)
     pos = max(0.0, pos_sec)
 
@@ -416,6 +480,119 @@ def run_thumbs(path: str, start_frame: int, count: int, fps: float, total_frames
     print(json.dumps({"ok": True, "dir": str(cache), "start": start, "files": files}))
 
 
+def _extract_png_attempt(
+    path: str,
+    seek_args: list[str],
+    output_seek_args: list[str] | None = None,
+) -> bytes:
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        *seek_args,
+        "-i",
+        path,
+        *(output_seek_args or []),
+        "-frames:v",
+        "1",
+        "-an",
+        "-sn",
+        "-dn",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "-",
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+    if res.returncode == 0 and len(res.stdout) >= 24 and res.stdout[:8] == b"\x89PNG\r\n\x1a\n":
+        return res.stdout
+    return b""
+
+
+def extract_png_frame(path: str, pos_sec: float) -> tuple[bytes, int, int]:
+    """Extract a single frame at full native resolution as lossless PNG bytes."""
+    pos = max(0.0, pos_sec)
+    if is_nonseekable_anim(path):
+        out_seek = ["-ss", f"{pos:.6f}"] if pos > 0.0 else []
+        png = _extract_png_attempt(path, [], out_seek)
+        if not png and pos > 0.0:
+            last_sec = webp_last_frame_sec(path)
+            if last_sec is not None:
+                png = _extract_png_attempt(path, [], ["-ss", f"{last_sec:.6f}"])
+        if not png:
+            png = _extract_png_attempt(path, [])
+    else:
+        png = _extract_png_attempt(path, ["-ss", f"{pos:.6f}"])
+        if not png and pos > 0.0:
+            png = _extract_png_attempt(path, ["-sseof", "-0.1"])
+        if not png:
+            png = _extract_png_attempt(path, ["-ss", "0"])
+    if not png or len(png) < 24:
+        return b"", 0, 0
+    w, h = struct.unpack(">II", png[16:24])
+    return png, int(w), int(h)
+
+
+def run_export(path: str, pos_sec: float, dest_raw: str) -> None:
+    if not os.path.isfile(path):
+        print(json.dumps({"ok": False, "error": "missing"}))
+        return
+    png, w, h = extract_png_frame(path, pos_sec)
+    if not png or w <= 0 or h <= 0:
+        print(json.dumps({"ok": False, "error": "extract_failed"}))
+        return
+    dest = Path(dest_raw)
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".frame-", suffix=".png", dir=str(dest.parent))
+        try:
+            with os.fdopen(fd, "wb") as fp:
+                fp.write(png)
+            os.replace(tmp_name, dest)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+    except OSError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return
+    print(json.dumps({"ok": True, "path": str(dest), "w": w, "h": h}))
+
+
+def run_copy_frame(path: str, pos_sec: float) -> None:
+    wl_copy = shutil.which("wl-copy")
+    if not wl_copy or not os.environ.get("WAYLAND_DISPLAY"):
+        print(json.dumps({"ok": False, "reason": "no_wl_copy"}))
+        return
+    if not os.path.isfile(path):
+        print(json.dumps({"ok": False, "reason": "missing"}))
+        return
+    png, w, h = extract_png_frame(path, pos_sec)
+    if not png or w <= 0 or h <= 0:
+        print(json.dumps({"ok": False, "reason": "extract_failed"}))
+        return
+    try:
+        res = subprocess.run(
+            [wl_copy, "--type", "image/png"],
+            input=png,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+        if res.returncode != 0:
+            print(json.dumps({"ok": False, "reason": "wl_copy_failed"}))
+            return
+    except Exception as exc:
+        print(json.dumps({"ok": False, "reason": "error", "detail": str(exc)}))
+        return
+    print(json.dumps({"ok": True, "w": w, "h": h}))
+
+
 def main() -> None:
     if len(sys.argv) < 4:
         sys.exit(2)
@@ -439,6 +616,17 @@ def main() -> None:
         sec = max(0.0, float(sys.argv[3]))
     except ValueError:
         sec = 0.0
+
+    if mode == "export":
+        if len(sys.argv) < 5:
+            sys.exit(2)
+        run_export(path, sec, sys.argv[4])
+        return
+
+    if mode == "copy-frame":
+        run_copy_frame(path, sec)
+        return
+
     max_h = DEFAULT_MAX_H
     if len(sys.argv) >= 5:
         try:
@@ -453,9 +641,11 @@ def main() -> None:
                 speed = float(sys.argv[5])
             except ValueError:
                 speed = 1.0
-        run_play(path, sec, max_h, speed)
+        pid_key = sys.argv[6] if len(sys.argv) >= 7 else ""
+        run_play(path, sec, max_h, speed, pid_key)
     elif mode == "still":
-        run_still(path, sec, max_h)
+        stop_key = sys.argv[5] if len(sys.argv) >= 6 else ""
+        run_still(path, sec, max_h, stop_key)
     else:
         sys.exit(2)
 

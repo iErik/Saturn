@@ -55,11 +55,100 @@ library Style {
     let menu_pad = 6
     let menu_corner = 16
     let menu_h = menu_pad * 2 + menu_row_h * 3 + 9
+    let sel_menu_w = 252
+    let sel_menu_h = 202
     let file_w = 252
     let file_h = 202
     let settings_w = 348
-    let settings_h = 186
+    let settings_h = 306
     let appear_w = 386
     let appear_h = 262
+    let keys_w = 480
+    let keys_h = 540
     let settings_corner = 22
+    let scrollbar_w = 3
+    let scrollbar_hover_w = 7
+    let scrollbar_inset = 6
+    let scroll_step = 44
+
+    // Interactive overlay scrollbar matching Saturn Settings: grows smoothly when
+    // the pointer approaches or drags it, supports 1:1 thumb dragging,
+    // click-to-jump on the track, and wheel scrolling while hovered.
+    component Scrollbar(
+        scroll_pos: number,
+        content_h: number,
+        view_h: number,
+        x_right: number,
+        top: number,
+        active_when: bool,
+        on_seek: event
+    ) {
+        let can_scroll = content_h > view_h + 1
+        let max_s = max(content_h - view_h, 1)
+        let thumb_h = clamp(view_h * view_h / max(content_h, view_h), 28, view_h)
+        let track_span = max(view_h - thumb_h, 1)
+        let thumb_rel_y = track_span * clamp(scroll_pos / max_s, 0, 1)
+        let thumb_y = top + thumb_rel_y
+
+        prop sb_hover = 0 ~quick
+        prop sb_drag_vis = 0 ~quick
+        prop sb_dragging = 0
+        prop sb_start_s = 0
+
+        let sb_k = max(sb_hover, sb_drag_vis)
+        let cur_w = mix(scrollbar_w, scrollbar_hover_w, sb_k)
+        let track_w = scrollbar_hover_w + 4
+
+        group {
+            show: can_scroll
+
+            // Subtle track backdrop when hovered or dragged
+            box {
+                from: x_right - track_w + 2, top
+                size: track_w, view_h
+                corner: track_w / 2
+                color: glass_veil
+                opacity: 45% * sb_k
+            }
+
+            // Scroll thumb (expands inward from right edge)
+            box {
+                from: x_right - cur_w, thumb_y
+                size: cur_w, thumb_h
+                corner: cur_w / 2
+                color: ink
+                opacity: mix(28%, if(sb_dragging > 0.5, 75%, 54%), sb_k)
+            }
+
+            // Proximity + drag hit zone (kept outside the scroll column's view box
+            // so dragging the thumb never triggers content touch-scrolling)
+            zone box sb_hit {
+                from: x_right - 14, top
+                size: 14, view_h
+                cursor: if(sb_dragging > 0.5, grabbing, pointer)
+                active: active_when and can_scroll
+                label: "Scrollbar"
+                role: slider
+            }
+
+            on enter sb_hit { sb_hover: 1 }
+            on leave sb_hit { sb_hover: 0 }
+            on press sb_hit {
+                sb_drag_vis: 1
+                sb_dragging: 1
+                sb_start_s: if(local.y >= thumb_y and local.y <= thumb_y + thumb_h, scroll_pos, clamp((local.y - top - thumb_h / 2) * max_s / track_span, 0, max_s))
+                emit on_seek(if(local.y >= thumb_y and local.y <= thumb_y + thumb_h, scroll_pos, clamp((local.y - top - thumb_h / 2) * max_s / track_span, 0, max_s)))
+            }
+            on drag sb_hit {
+                emit on_seek(clamp(sb_start_s + drag.dy * max_s / track_span, 0, max_s))
+            }
+            on release sb_hit {
+                sb_drag_vis: 0
+                sb_dragging: 0
+            }
+            on scroll sb_hit {
+                emit on_seek(clamp(scroll_pos - wheel.y * scroll_step, 0, max_s))
+            }
+        }
+    }
 }

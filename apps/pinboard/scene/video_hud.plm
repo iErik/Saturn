@@ -362,6 +362,8 @@ part VideoHud {
             active: film_show
             label: "Frame timeline"
         }
+        on enter film_bg { film_hovered = true }
+        on leave film_bg { film_hovered = false }
         on scroll film_bg { emit film_scroll(wy: wheel.y, wx: wheel.x) }
 
         // Clipped viewport for the virtualized thumbnail cards.
@@ -424,12 +426,14 @@ part VideoHud {
                         from: cx, fcard_y
                         size: fcard_w, fcard_h
                         corner: 6
-                        cursor: pointer
+                        cursor: if(film_dragging, grabbing, pointer)
                         active: film_show and visible
                         label: "Frame"
                         role: button
                     }
-                    on press thumb_hit { emit film_pick(frame: th.frame) }
+                    on press thumb_hit { emit film_thumb_press(frame: th.frame, px: pointer.x, py: pointer.y) }
+                    on drag thumb_hit { emit film_thumb_drag(px: pointer.x, py: pointer.y, w: w, h: h) }
+                    on release thumb_hit { emit film_thumb_release(px: pointer.x, py: pointer.y, w: w, h: h) }
                 }
             }
         }
