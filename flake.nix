@@ -35,6 +35,8 @@
             pleamar = pleamarPkg;
             pinboardSrc = ./apps/pinboard;
             rimLightShader = ./shells/pleamar/shaders/rim_light.wgsl;
+            commonScrollbar = ./shells/pleamar/common/scrollbar.plm;
+            commonGlassSurface = ./shells/pleamar/common/glass_surface.plm;
           };
 
           saturn-shell = pkgs.callPackage ./nix/packages/saturn-shell.nix {

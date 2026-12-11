@@ -56,41 +56,27 @@ part VideoHud {
         opacity: vhud_k
         move: 0, (1 - vhud_k) * 5
 
-        let vhud_over = vid_hud_bg.hover > 0.5
-        prop vhud_glass_hover = 0 ~240ms
-        follow vhud_glass_hover = if(vhud_over, 1, 0)
-        prop vhud_gpx = 0 ~55ms
-        prop vhud_gpy = 0 ~55ms
-        follow vhud_gpx = if(vhud_over, cursor.x - vhud_x, vhud_gpx)
-        follow vhud_gpy = if(vhud_over, mod(cursor.y, 10000) - vhud_y, vhud_gpy)
-
-        body {
-            color: glass_plate
-            glass: glass_amt
-            lens: if(appearance == matte, 1, 0)
-            frost: mix(72%, 84%, v_on_glass)
-            tint: mix(30%, 38%, v_on_glass)
-            smoke: mix(26%, 34%, v_on_glass)
-            refraction: 32%
-            dispersion: 14%
-            highlight: 0
-            shine: vhud_x - 80, vhud_y - 120
-            border: 0, #00000000
-            shadow: 0, 6, 16, 26%
-            box {
-                from: vhud_x, vhud_y
-                size: vhud_w, vhud_h
-                corner: 19
-            }
-        }
-        group {
-            shader: rim_light, 1.0, 0, 0, vhud_glass_hover, vhud_gpx, vhud_gpy, 261159, 0.70
-            box {
-                from: vhud_x, vhud_y
-                size: vhud_w, vhud_h
-                corner: 19
-            }
-        }
+        GlassSurface(
+            vhud_w,
+            vhud_h,
+            19,
+            use_lens: appearance == matte,
+            fx: vhud_x,
+            fy: vhud_y,
+            panel_mode: 0,
+            shadow_on: true,
+            shadow_y: 6,
+            shadow_blur: 16,
+            shadow_alpha: 26%,
+            hover_active: vhud_show,
+            body_color: glass_plate,
+            glass_val: glass_amt,
+            frost_val: mix(72%, 84%, v_on_glass),
+            tint_val: mix(30%, 38%, v_on_glass),
+            smoke_val: mix(26%, 34%, v_on_glass),
+            refract_val: 32%,
+            disperse_val: 14%
+        )
 
         // Absorb stray clicks on pill chrome so they don't deselect the video.
         zone box vid_hud_bg {
@@ -318,41 +304,27 @@ part VideoHud {
         opacity: film_k
         move: 0, (1 - film_k) * 12
 
-        let film_over = film_bg.hover > 0.5
-        prop film_glass_hover = 0 ~240ms
-        follow film_glass_hover = if(film_over, 1, 0)
-        prop film_gpx = 0 ~55ms
-        prop film_gpy = 0 ~55ms
-        follow film_gpx = if(film_over, cursor.x - film_x, film_gpx)
-        follow film_gpy = if(film_over, mod(cursor.y, 10000) - film_y, film_gpy)
-
-        body {
-            color: glass_plate
-            glass: glass_amt
-            lens: if(appearance == matte, 1, 0)
-            frost: mix(74%, 86%, v_on_glass)
-            tint: mix(30%, 38%, v_on_glass)
-            smoke: mix(26%, 34%, v_on_glass)
-            refraction: 26%
-            dispersion: 12%
-            highlight: 0
-            shine: film_x - 60, film_y - 100
-            border: 0, #00000000
-            shadow: 0, 2, 8, 22%
-            box {
-                from: film_x, film_y
-                size: film_w, film_h
-                corner: 14
-            }
-        }
-        group {
-            shader: rim_light, 1.0, 0, 1, film_glass_hover, film_gpx, film_gpy, 261159, 0.70
-            box {
-                from: film_x, film_y
-                size: film_w, film_h
-                corner: 14
-            }
-        }
+        GlassSurface(
+            film_w,
+            film_h,
+            14,
+            use_lens: appearance == matte,
+            fx: film_x,
+            fy: film_y,
+            panel_mode: 1,
+            shadow_on: true,
+            shadow_y: 2,
+            shadow_blur: 8,
+            shadow_alpha: 22%,
+            hover_active: film_show,
+            body_color: glass_plate,
+            glass_val: glass_amt,
+            frost_val: mix(74%, 86%, v_on_glass),
+            tint_val: mix(30%, 38%, v_on_glass),
+            smoke_val: mix(26%, 34%, v_on_glass),
+            refract_val: 26%,
+            disperse_val: 12%
+        )
 
         // Scrollable backdrop inside the filmstrip card.
         zone box film_bg {

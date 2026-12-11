@@ -10,6 +10,8 @@
   util-linux,
   pinboardSrc,
   rimLightShader,
+  commonScrollbar,
+  commonGlassSurface,
 }:
 
 let
@@ -40,7 +42,8 @@ stdenvNoCC.mkDerivation {
 
     app_dir="$out/share/saturn/apps/pinboard"
     shader_dir="$out/share/saturn/shells/pleamar/shaders"
-    mkdir -p "$app_dir" "$shader_dir" "$out/bin" \
+    common_dir="$out/share/saturn/shells/pleamar/common"
+    mkdir -p "$app_dir" "$shader_dir" "$common_dir" "$out/bin" \
       "$out/share/applications" \
       "$out/share/icons/hicolor/scalable/apps" \
       "$out/share/mime/packages"
@@ -49,8 +52,10 @@ stdenvNoCC.mkDerivation {
     find "$app_dir" -name '__pycache__' -type d -exec rm -rf {} +
     chmod +x "$app_dir"/scripts/*.sh "$app_dir"/scripts/*.py 2>/dev/null || true
 
-    # Preserve relative shader reference (`../../shells/pleamar/shaders/rim_light.wgsl`)
+    # Preserve relative references (`../../shells/pleamar/{shaders,common}/...`)
     cp "${rimLightShader}" "$shader_dir/rim_light.wgsl"
+    cp "${commonScrollbar}" "$common_dir/scrollbar.plm"
+    cp "${commonGlassSurface}" "$common_dir/glass_surface.plm"
 
     makeWrapper "$app_dir/scripts/open.sh" "$out/bin/pinboard" \
       --prefix PATH : "${runtimePrefixPath}" \
