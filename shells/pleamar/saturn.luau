@@ -57,7 +57,7 @@ local function moving()
 	-- One screenshot near the end of the motion, if it leaves something
 	-- open (saturn.plm, `cc_peek`).
 	after(PEEK_AT_MS, function()
-		if token == moving_token and (fact.cc_open or fact.toolbar_open) then
+		if token == moving_token and (fact.cc_open or fact.toolbar_open or fact.notif_open) then
 			fact.cc_peek = true
 			after(PEEK_MS, function()
 				fact.cc_peek = false
@@ -118,23 +118,37 @@ local GENERIC_ICON = "application-x-executable"
 -- entry's file name (`org.gnome.Nautilus`, which is the app id its Windows
 -- give), by the last part of it (`nautilus`), and by its StartupWMClass.
 local app_icons: { [string]: string } = {}
+local app_names: { [string]: string } = {}
 
 sys.watch("apps", function(list)
 	local icons = {}
+	local names = {}
 	for _, app in list or {} do
 		local icon = app.icon
+		local nice = app.local_name
+		if type(nice) ~= "string" or nice == "" then
+			nice = app.name
+		end
+		local id = string.lower(app.id or "")
+		local short = string.match(id, "([^%.]+)$") or id
+		local wm = string.lower(app.wmclass or "")
 		if type(icon) == "string" and icon ~= "" then
-			local id = string.lower(app.id or "")
-			local short = string.match(id, "([^%.]+)$") or id
-			local wm = string.lower(app.wmclass or "")
 			for _, key in { short, wm, id } do
 				if key ~= "" then
 					icons[key] = icon
 				end
 			end
 		end
+		if type(nice) == "string" and nice ~= "" then
+			for _, key in { short, wm, id } do
+				if key ~= "" then
+					names[key] = nice
+				end
+			end
+		end
 	end
 	app_icons = icons
+	app_names = names
 	publish_workspaces()
 end)
 
@@ -1105,6 +1119,9 @@ on("fact:cc_open", function(open)
 	end
 	if open then
 		picker_close()
+		if fact.notif_open then
+			fact.notif_open = false
+		end
 	end
 	moving()
 	want_scan()
@@ -1358,6 +1375,9 @@ on("color_model_step", function(n)
 end)
 
 on("fact:toolbar_open", function(open)
+	if open and fact.notif_open then
+		fact.notif_open = false
+	end
 	moving()
 	-- The colour picker stands on it.
 	if not open then
@@ -1646,6 +1666,9 @@ end
 if type(saved.clock_24h) == "boolean" then
 	fact.clock_24h = saved.clock_24h
 end
+if type(saved.notif_dnd) == "boolean" then
+	fact.notif_dnd = saved.notif_dnd
+end
 
 local function save_settings()
 	sys.call("files.write", SETTINGS, {
@@ -1669,6 +1692,7 @@ local function save_settings()
 		blur_frost = fact.blur_frost,
 		refraction_intensity = fact.refraction_intensity,
 		clock_24h = fact.clock_24h,
+		notif_dnd = fact.notif_dnd,
 	})
 end
 
@@ -1692,6 +1716,7 @@ on("fact:blur_saturation", save_settings)
 on("fact:blur_frost", save_settings)
 on("fact:refraction_intensity", save_settings)
 on("fact:clock_24h", save_settings)
+on("fact:notif_dnd", save_settings)
 
 ---------------------------------------------------------------------------
 -- Calendar, Weather & Reminders (Clock popover)
@@ -2112,6 +2137,1081 @@ every(1800000, function()
 end)
 
 ---------------------------------------------------------------------------
+-- Notifications: D-Bus receiver, chronological run-length grouping, toasts,
+-- Do Not Disturb, and cross-session persistent history.
+---------------------------------------------------------------------------
+
+local NOTIF_FILE = "notifications.json"
+local NOTIF_MAX_HISTORY = 100
+local NOTIF_MAX_AGE_SECS = 7 * 86400
+local NOTIF_TOAST_MS = 5000
+local NOTIF_MAX_TOASTS = 3
+local NOTIF_MAX_GROUPS = 24
+local NOTIF_MAX_ITEMS = 16
+local NOTIF_GROUP_GAP = 8
+local NOTIF_TOAST_GAP = 10
+local NOTIF_HEADER_H = 42
+local NOTIF_COMPACT_H = 62
+
+local MONTH_TITLE = {
+	"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+	"Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+}
+
+type NotifAction = { key: string, label: string }
+type NotifRecord = {
+	uid: string,
+	dbus_id: number?,
+	app: string,
+	app_key: string,
+	app_icon: string,
+	thumb: string,
+	has_thumb: boolean,
+	title: string,
+	body: string,
+	urgency: number,
+	time: number,
+	actions: { NotifAction },
+	has_default: boolean,
+	seen: boolean,
+}
+type NotifGroupView = {
+	key: string,
+	items: { NotifRecord },
+}
+
+local notif_active: { NotifRecord } = {}
+local notif_history: { NotifRecord } = {}
+local notif_seq = 0
+local notif_known_dbus: { [number]: NotifRecord } = {}
+local notif_suppressed_dbus: { [number]: boolean } = {}
+local notif_collapsed: { [string]: boolean } = {}
+local notif_expanded: { [string]: boolean } = {}
+local notif_current_groups: { NotifGroupView } = {}
+
+local toast_queue: { string } = {} -- uids, newest first
+local toast_remaining_ms: { [string]: number } = {}
+local toast_hovered = false
+local notif_cfg_max_history = NOTIF_MAX_HISTORY
+local notif_cfg_max_age_days = 7
+local notif_cfg_toast_ms = NOTIF_TOAST_MS
+
+local function notif_next_uid(prefix: string, ts: number): string
+	notif_seq += 1
+	return string.format("%s_%d_%d", prefix, ts, notif_seq)
+end
+
+local function notif_trim_str(s: any): string
+	if type(s) ~= "string" then
+		return ""
+	end
+	return (string.match(s, "^%s*(.-)%s*$") or "")
+end
+
+local function notif_clean_body(s: any): string
+	if type(s) ~= "string" then
+		return ""
+	end
+	local t = string.gsub(s, "\r\n", "\n")
+	t = string.gsub(t, "\r", "\n")
+	return (string.match(t, "^%s*(.-)%s*$") or "")
+end
+
+local function notif_count_lines(s: string, chars_per_line: number, max_lines: number): number
+	if s == "" then
+		return 0
+	end
+	local lines = 0
+	local start = 1
+	local len = #s
+	while start <= len do
+		local nl = string.find(s, "\n", start, true)
+		local seg_len = if nl then (nl - start) else (len - start + 1)
+		local wrapped = math.max(1, math.ceil(seg_len / chars_per_line))
+		lines += wrapped
+		if lines >= max_lines then
+			return max_lines
+		end
+		if not nl then
+			break
+		end
+		start = nl + 1
+	end
+	return math.max(1, math.min(lines, max_lines))
+end
+
+local function notif_format_time(ts: number): string
+	local now_ts = os.time()
+	local now_t = os.date("*t", now_ts)
+	local t = os.date("*t", if ts > 0 then ts else now_ts)
+	if type(t) ~= "table" or type(now_t) ~= "table" then
+		return ""
+	end
+	local clock_str: string
+	if fact.clock_24h then
+		clock_str = string.format("%02d:%02d", t.hour, t.min)
+	else
+		local h12 = t.hour % 12
+		if h12 == 0 then
+			h12 = 12
+		end
+		local ap = if t.hour >= 12 then "pm" else "am"
+		clock_str = string.format("%d:%02d%s", h12, t.min, ap)
+	end
+	if t.year == now_t.year and t.month == now_t.month and t.day == now_t.day then
+		return clock_str
+	end
+	local yest = os.date("*t", now_ts - 86400)
+	if type(yest) == "table" and t.year == yest.year and t.month == yest.month and t.day == yest.day then
+		return "Yesterday · " .. clock_str
+	end
+	local mname = MONTH_TITLE[t.month] or ""
+	return string.format("%s %d · %s", mname, t.day, clock_str)
+end
+
+local function notif_resolve_app(raw_app: string, desktop: string): (string, string)
+	local app = notif_trim_str(raw_app)
+	local desk = notif_trim_str(desktop)
+	if app == "" and desk ~= "" then
+		local dl = string.lower(desk)
+		local short = string.match(dl, "([^%.]+)$") or dl
+		app = app_names[dl] or app_names[short] or (string.match(desk, "([^%.]+)$") or desk)
+	end
+	if app == "" then
+		app = "Notification"
+	end
+	local key = string.lower(if desk ~= "" then desk else app)
+	return app, key
+end
+
+local function notif_decode_path(raw: string): string
+	local s = notif_trim_str(raw)
+	if string.sub(s, 1, 7) == "file://" then
+		s = string.sub(s, 8)
+	end
+	if string.sub(s, 1, 1) == "/" and string.find(s, "%%", 1, true) then
+		s = string.gsub(s, "%%(%x%x)", function(hex)
+			local n = tonumber(hex, 16)
+			return if n then string.char(n) else ("%" .. hex)
+		end)
+	end
+	return s
+end
+
+local function notif_resolve_icon(raw_icon: string, desktop: string, raw_app: string): string
+	local ic = notif_decode_path(raw_icon)
+	if ic ~= "" then
+		return ic
+	end
+	for _, cand in { desktop, raw_app } do
+		local c = string.lower(notif_trim_str(cand))
+		if c ~= "" then
+			local short = string.match(c, "([^%.]+)$") or c
+			if app_icons[c] then
+				return app_icons[c]
+			end
+			if app_icons[short] then
+				return app_icons[short]
+			end
+		end
+	end
+	return ""
+end
+
+local function notif_parse_urgency(raw: any): number
+	if raw == "critical" or raw == 2 then
+		return 2
+	end
+	if raw == "low" or raw == 0 then
+		return 0
+	end
+	return 1
+end
+
+local function resolve_focused_output(): (number, string)
+	local by_name = screen_names()
+	local ws_by_id: { [string]: any } = {}
+	for _, w in workspaces do
+		if type(w.id) == "string" then
+			ws_by_id[w.id] = w
+		end
+	end
+	for _, win in windows do
+		if win.is_focused == true then
+			local w = ws_by_id[win.workspace_id or ""]
+			if w and type(w.output) == "string" and by_name[w.output] ~= nil then
+				return by_name[w.output], w.output
+			end
+		end
+	end
+	for _, w in workspaces do
+		if w.is_active == true and type(w.output) == "string" and by_name[w.output] ~= nil then
+			return by_name[w.output], w.output
+		end
+	end
+	local fallback = screen_name(0)
+	if fallback then
+		return 0, fallback
+	end
+	return 0, ""
+end
+
+local function notif_set_target_output(scr: number?)
+	if scr ~= nil and scr >= 0 then
+		local name = screen_name(scr)
+		if name and name ~= "" then
+			fact.notif_screen = scr
+			text.notif_output = name
+			return
+		end
+	end
+	local fscr, fname = resolve_focused_output()
+	fact.notif_screen = fscr
+	if fname ~= "" then
+		text.notif_output = fname
+	end
+end
+
+local function notif_serialize_list(list: { NotifRecord }): { any }
+	local out = {}
+	for _, r in list do
+		table.insert(out, {
+			uid = r.uid,
+			app = r.app,
+			app_key = r.app_key,
+			app_icon = r.app_icon,
+			thumb = r.thumb,
+			has_thumb = r.has_thumb,
+			title = r.title,
+			body = r.body,
+			urgency = r.urgency,
+			time = r.time,
+			seen = r.seen,
+		})
+	end
+	return out
+end
+
+local function notif_prune_records()
+	local max_age = math.max(1, notif_cfg_max_age_days) * 86400
+	local cutoff = os.time() - max_age
+	local max_cap = math.max(10, notif_cfg_max_history)
+	local function prune(list: { NotifRecord })
+		local i = #list
+		while i >= 1 do
+			local r = list[i]
+			if r.dbus_id == nil and r.time > 0 and r.time < cutoff then
+				table.remove(list, i)
+			end
+			i -= 1
+		end
+		while #list > max_cap do
+			table.remove(list)
+		end
+	end
+	prune(notif_active)
+	prune(notif_history)
+end
+
+local function notif_save()
+	notif_prune_records()
+	pcall(sys.call, "files.write", NOTIF_FILE, {
+		version = 1,
+		config = {
+			max_history = notif_cfg_max_history,
+			max_age_days = notif_cfg_max_age_days,
+			toast_ms = notif_cfg_toast_ms,
+		},
+		active = notif_serialize_list(notif_active),
+		history = notif_serialize_list(notif_history),
+	})
+end
+
+local function notif_find_by_uid(list: { NotifRecord }, uid: string): (NotifRecord?, number?)
+	for idx, r in list do
+		if r.uid == uid then
+			return r, idx
+		end
+	end
+	return nil, nil
+end
+
+local function toast_remove_uid(uid: string)
+	for i = #toast_queue, 1, -1 do
+		if toast_queue[i] == uid then
+			table.remove(toast_queue, i)
+		end
+	end
+	toast_remaining_ms[uid] = nil
+end
+
+local function publish_toasts()
+	local rows = {}
+	local total_h = 0
+	for i = #toast_queue, 1, -1 do
+		local uid = toast_queue[i]
+		local r = notif_find_by_uid(notif_active, uid)
+		if not r then
+			table.remove(toast_queue, i)
+			toast_remaining_ms[uid] = nil
+		end
+	end
+	for _, uid in toast_queue do
+		if #rows >= NOTIF_MAX_TOASTS then
+			break
+		end
+		local r = notif_find_by_uid(notif_active, uid)
+		if r then
+			local body_lines = notif_count_lines(r.body, 34, 2)
+			local body_h = body_lines * 17
+			local act_n = math.min(#r.actions, 3)
+			local text_h = 18 + (if body_h > 0 then (3 + body_h) else 0)
+			local content_h = math.max(if r.has_thumb then 42 else 28, text_h)
+			local card_h = 34 + content_h + (if act_n > 0 then 38 else 0) + 12
+			total_h += card_h + (if #rows > 0 then NOTIF_TOAST_GAP else 0)
+			table.insert(rows, {
+				key = r.uid,
+				uid = r.uid,
+				app_name = r.app,
+				app_icon = r.app_icon,
+				has_app_icon = r.app_icon ~= "",
+				title = if r.title ~= "" then r.title else r.app,
+				body = r.body,
+				has_body = r.body ~= "",
+				time_lbl = notif_format_time(r.time),
+				thumb = r.thumb,
+				has_thumb = r.has_thumb,
+				urgency = r.urgency,
+				act_n = act_n,
+				act0 = if r.actions[1] then r.actions[1].label else "",
+				act1 = if r.actions[2] then r.actions[2].label else "",
+				act2 = if r.actions[3] then r.actions[3].label else "",
+				card_h = card_h,
+				body_h = body_h,
+			})
+		end
+	end
+	model.notif_toasts = rows
+	fact.notif_toast_n = #rows
+	fact.notif_toast_total_h = total_h
+end
+
+local function publish_notifications()
+	-- Counts & unread badge
+	local unread = 0
+	for _, r in notif_active do
+		if not r.seen then
+			unread += 1
+		end
+	end
+	fact.notif_active_n = #notif_active
+	fact.notif_unread_n = unread
+	fact.notif_history_n = #notif_history
+
+	local source = if fact.notif_tab == "history" then notif_history else notif_active
+
+	-- Chronological run-length grouping: strictly preserves arrival order while
+	-- grouping consecutive notifications from the same app.
+	local runs: { { app_key: string, app_name: string, app_icon: string, items: { NotifRecord } } } = {}
+	for _, r in source do
+		local last = runs[#runs]
+		if last and last.app_key == r.app_key and #last.items < NOTIF_MAX_ITEMS then
+			table.insert(last.items, r)
+			if last.app_icon == "" and r.app_icon ~= "" then
+				last.app_icon = r.app_icon
+			end
+		else
+			if #runs >= NOTIF_MAX_GROUPS then
+				break
+			end
+			table.insert(runs, {
+				app_key = r.app_key,
+				app_name = r.app,
+				app_icon = r.app_icon,
+				items = { r },
+			})
+		end
+	end
+
+	local group_rows = {}
+	local group_views: { NotifGroupView } = {}
+	local total_h = 0
+
+	for _, run in runs do
+		local anchor = run.items[#run.items]
+		local gkey = (if fact.notif_tab == "history" then "h:" else "a:") .. anchor.uid
+		local collapsed = notif_collapsed[gkey] == true
+		local item_rows = {}
+		local items_h = 0
+
+		for _, r in run.items do
+			local act_n = math.min(#r.actions, 3)
+			local exp_override = notif_expanded[r.uid]
+			local expanded = if exp_override ~= nil then exp_override else (act_n > 0)
+			local can_expand = (r.body ~= "" or act_n > 0 or #r.title > 24)
+			local time_lbl = notif_format_time(r.time)
+			local title_str = if r.title ~= "" then r.title else r.app
+
+			local body_h = 0
+			local body_y = 44
+			local row_h = NOTIF_COMPACT_H
+			if expanded then
+				local title_lines = notif_count_lines(title_str, 26, 2)
+				local body_lines = notif_count_lines(r.body, 32, 6)
+				body_h = body_lines * 17
+				body_y = 25 + title_lines * 18 + 3
+				local text_h = 15 + title_lines * 18 + (if body_h > 0 then (4 + body_h) else 0)
+				local upper_h = math.max(if r.has_thumb then 44 else 32, text_h)
+				row_h = 10 + upper_h + (if act_n > 0 then 38 else 0) + 10
+			end
+
+			if not collapsed then
+				items_h += row_h
+			end
+
+			table.insert(item_rows, {
+				key = r.uid,
+				uid = r.uid,
+				title = title_str,
+				body = r.body,
+				has_body = r.body ~= "",
+				time_lbl = time_lbl,
+				thumb = r.thumb,
+				has_thumb = r.has_thumb,
+				urgency = r.urgency,
+				expanded = expanded,
+				can_expand = can_expand,
+				has_default = r.has_default and r.dbus_id ~= nil,
+				act_n = act_n,
+				act0 = if r.actions[1] then r.actions[1].label else "",
+				act1 = if r.actions[2] then r.actions[2].label else "",
+				act2 = if r.actions[3] then r.actions[3].label else "",
+				row_h = row_h,
+				body_h = body_h,
+				body_y = body_y,
+			})
+		end
+
+		local card_h = NOTIF_HEADER_H + (if collapsed then 0 else (items_h + 6))
+		total_h += card_h + (if #group_rows > 0 then NOTIF_GROUP_GAP else 0)
+
+		table.insert(group_rows, {
+			key = gkey,
+			app_name = run.app_name,
+			app_icon = run.app_icon,
+			has_icon = run.app_icon ~= "",
+			n_items = #run.items,
+			collapsed = collapsed,
+			card_h = card_h,
+			items = item_rows,
+		})
+		table.insert(group_views, {
+			key = gkey,
+			items = run.items,
+		})
+	end
+
+	notif_current_groups = group_views
+	model.notif_groups = group_rows
+	fact.notif_view_n = #group_rows
+	fact.notif_content_h = total_h
+	publish_toasts()
+end
+
+local function notif_archive_record(r: NotifRecord, close_dbus: boolean)
+	-- Remove from active list and toasts
+	local _, idx = notif_find_by_uid(notif_active, r.uid)
+	if idx then
+		table.remove(notif_active, idx)
+	end
+	toast_remove_uid(r.uid)
+	if r.dbus_id ~= nil then
+		local id = r.dbus_id
+		notif_known_dbus[id] = nil
+		if close_dbus then
+			notif_suppressed_dbus[id] = true
+			pcall(sys.call, "notifications.dismiss", id)
+		end
+		r.dbus_id = nil
+	end
+	r.actions = {}
+	r.has_default = false
+	r.seen = true
+	-- Insert into history in chronological order (newest first) without duplicating uid
+	if not notif_find_by_uid(notif_history, r.uid) then
+		local insert_at = 1
+		for i, h in notif_history do
+			if r.time >= h.time then
+				insert_at = i
+				break
+			end
+			insert_at = i + 1
+		end
+		table.insert(notif_history, insert_at, r)
+	end
+end
+
+local function notif_delete_from_history(r: NotifRecord)
+	local _, idx = notif_find_by_uid(notif_history, r.uid)
+	if idx then
+		table.remove(notif_history, idx)
+	end
+	notif_expanded[r.uid] = nil
+end
+
+-- Load persisted notifications from disk (`notifications.json`)
+do
+	local saved_n = sys.ask("files.read", NOTIF_FILE, "json")
+	if type(saved_n) == "table" then
+		if type(saved_n.config) == "table" then
+			if type(saved_n.config.max_history) == "number" and saved_n.config.max_history >= 10 then
+				notif_cfg_max_history = math.floor(saved_n.config.max_history)
+			end
+			if type(saved_n.config.max_age_days) == "number" and saved_n.config.max_age_days >= 1 then
+				notif_cfg_max_age_days = math.floor(saved_n.config.max_age_days)
+			end
+			if type(saved_n.config.toast_ms) == "number" and saved_n.config.toast_ms >= 1000 then
+				notif_cfg_toast_ms = math.floor(saved_n.config.toast_ms)
+			end
+		end
+		local function load_list(raw: any, dest: { NotifRecord })
+			if type(raw) ~= "table" then
+				return
+			end
+			for _, item in raw do
+				if type(item) == "table" then
+					local ts = tonumber(item.time) or 0
+					local app = notif_trim_str(item.app)
+					if app == "" then
+						app = "Notification"
+					end
+					local akey = notif_trim_str(item.app_key)
+					if akey == "" then
+						akey = string.lower(app)
+					end
+					local uid = notif_trim_str(item.uid)
+					if uid == "" then
+						uid = notif_next_uid("r", ts)
+					end
+					local thumb = notif_trim_str(item.thumb)
+					table.insert(dest, {
+						uid = uid,
+						dbus_id = nil,
+						app = app,
+						app_key = akey,
+						app_icon = notif_trim_str(item.app_icon),
+						thumb = thumb,
+						has_thumb = thumb ~= "",
+						title = notif_trim_str(item.title),
+						body = notif_clean_body(item.body),
+						urgency = notif_parse_urgency(item.urgency),
+						time = ts,
+						actions = {},
+						has_default = false,
+						seen = item.seen == true,
+					})
+				end
+			end
+		end
+		load_list(saved_n.active, notif_active)
+		load_list(saved_n.history, notif_history)
+		notif_prune_records()
+	end
+end
+
+-- Watch Pleamar's org.freedesktop.Notifications service and enable keep(true)
+-- once the watcher is attached (and re-assert on reports in case another daemon
+-- handed off ownership after startup).
+local notif_keep_set = false
+local function ensure_notif_keep()
+	if not notif_keep_set then
+		local ok = pcall(sys.call, "notifications.keep", true)
+		if ok then
+			notif_keep_set = true
+		end
+	end
+end
+
+sys.watch("notifications", function(list)
+	ensure_notif_keep()
+	if type(list) ~= "table" then
+		return
+	end
+	local present_ids: { [number]: boolean } = {}
+	local changed = false
+	local new_toast = false
+
+	-- Walk oldest-to-newest so inserting at index 1 keeps newest at top
+	for idx = #list, 1, -1 do
+		local n = list[idx]
+		if type(n) ~= "table" then
+			continue
+		end
+		local id = tonumber(n.id)
+		if not id then
+			continue
+		end
+		present_ids[id] = true
+		if notif_suppressed_dbus[id] then
+			continue
+		end
+
+		local app_name, app_key = notif_resolve_app(n.app or "", n.desktop or "")
+		local app_icon = notif_resolve_icon(n.icon or "", n.desktop or "", n.app or "")
+		local img = notif_decode_path(n.image or "")
+		local thumb = if img ~= "" then img else app_icon
+		local title = notif_trim_str(n.title)
+		local body = notif_clean_body(n.body)
+		local urgency = notif_parse_urgency(n.urgency)
+		local ts = tonumber(n.time) or os.time()
+
+		local acts: { NotifAction } = {}
+		local has_default = false
+		if type(n.actions) == "table" then
+			for _, a in n.actions do
+				if type(a) == "table" then
+					local k = notif_trim_str(a.key)
+					local lbl = notif_trim_str(a.label)
+					if k == "default" then
+						has_default = true
+					elseif k ~= "" and lbl ~= "" and #acts < 3 then
+						table.insert(acts, { key = k, label = lbl })
+					end
+				end
+			end
+		end
+
+		local existing = notif_known_dbus[id]
+		if existing then
+			local updated = (existing.title ~= title or existing.body ~= body or existing.thumb ~= thumb or existing.urgency ~= urgency)
+			existing.app = app_name
+			existing.app_key = app_key
+			existing.app_icon = app_icon
+			existing.thumb = thumb
+			existing.has_thumb = thumb ~= ""
+			existing.title = title
+			existing.body = body
+			existing.urgency = urgency
+			existing.time = ts
+			existing.actions = acts
+			existing.has_default = has_default
+			if updated then
+				changed = true
+			end
+		else
+			local rec: NotifRecord = {
+				uid = notif_next_uid("d" .. tostring(id), ts),
+				dbus_id = id,
+				app = app_name,
+				app_key = app_key,
+				app_icon = app_icon,
+				thumb = thumb,
+				has_thumb = thumb ~= "",
+				title = title,
+				body = body,
+				urgency = urgency,
+				time = ts,
+				actions = acts,
+				has_default = has_default,
+				seen = fact.notif_open == true and fact.notif_tab == "active",
+			}
+			notif_known_dbus[id] = rec
+			table.insert(notif_active, 1, rec)
+			changed = true
+
+			-- Queue a live bottom-right toast unless Center is open or DND suppresses it
+			if not fact.notif_open and (not fact.notif_dnd or urgency == 2) then
+				table.insert(toast_queue, 1, rec.uid)
+				toast_remaining_ms[rec.uid] = if urgency == 2 then math.huge else notif_cfg_toast_ms
+				while #toast_queue > NOTIF_MAX_TOASTS do
+					local dropped = table.remove(toast_queue)
+					if dropped then
+						toast_remaining_ms[dropped] = nil
+					end
+				end
+				new_toast = true
+			end
+		end
+	end
+
+	-- Notifications that disappeared from D-Bus without the user dismissing them
+	-- stay in `notif_active` so nothing silently vanishes from the Center; only
+	-- detach their dead D-Bus handle & actions.
+	for id, rec in notif_known_dbus do
+		if not present_ids[id] then
+			notif_known_dbus[id] = nil
+			rec.dbus_id = nil
+			if #rec.actions > 0 or rec.has_default then
+				rec.actions = {}
+				rec.has_default = false
+				changed = true
+			end
+		end
+	end
+	for id, _ in notif_suppressed_dbus do
+		if not present_ids[id] then
+			notif_suppressed_dbus[id] = nil
+		end
+	end
+
+	if new_toast and not fact.notif_open then
+		notif_set_target_output(nil)
+	end
+	if changed or new_toast then
+		notif_save()
+		publish_notifications()
+	end
+end)
+ensure_notif_keep()
+
+-- 250ms toast countdown ticker (pauses while hovered; critical stays pinned)
+every(250, function()
+	if #toast_queue == 0 or toast_hovered then
+		return
+	end
+	local expired = false
+	for i = #toast_queue, 1, -1 do
+		local uid = toast_queue[i]
+		local rem = toast_remaining_ms[uid]
+		if rem ~= nil and rem ~= math.huge then
+			rem -= 250
+			if rem <= 0 then
+				table.remove(toast_queue, i)
+				toast_remaining_ms[uid] = nil
+				expired = true
+			else
+				toast_remaining_ms[uid] = rem
+			end
+		end
+	end
+	if expired then
+		publish_toasts()
+	end
+end)
+
+-- Refresh relative/24h timestamps when clock format changes or every minute
+on("fact:clock_24h", function()
+	publish_notifications()
+end)
+every(60000, function()
+	if fact.notif_open or #toast_queue > 0 then
+		publish_notifications()
+	end
+end)
+
+local function notif_mark_active_seen()
+	local dirty = false
+	for _, r in notif_active do
+		if not r.seen then
+			r.seen = true
+			dirty = true
+		end
+	end
+	if dirty then
+		notif_save()
+	end
+end
+
+local function notif_open_on(scr: number?)
+	notif_set_target_output(scr)
+	-- Mutually exclusive with Control Center & Toolbar
+	if fact.cc_open then
+		fact.cc_open = false
+		cc_closed()
+	end
+	if fact.toolbar_open then
+		fact.toolbar_open = false
+		picker_close()
+	end
+	-- Opening the Center clears live popups (they are right inside Active)
+	toast_queue = {}
+	toast_remaining_ms = {}
+	toast_hovered = false
+	fact.notif_tab = "active"
+	notif_mark_active_seen()
+	fact.notif_open = true
+	moving()
+	publish_notifications()
+end
+
+local function notif_close_now()
+	if not fact.notif_open then
+		return
+	end
+	fact.notif_open = false
+	moving()
+	after(GROW_MS, function()
+		if not fact.notif_open then
+			fact.notif_tab = "active"
+			publish_notifications()
+		end
+	end)
+end
+
+on("fact:notif_open", function(open)
+	if open then
+		if fact.cc_open then
+			fact.cc_open = false
+			cc_closed()
+		end
+		if fact.toolbar_open then
+			fact.toolbar_open = false
+			picker_close()
+		end
+		toast_queue = {}
+		toast_remaining_ms = {}
+		toast_hovered = false
+		notif_mark_active_seen()
+		publish_notifications()
+	end
+	moving()
+end)
+
+on("notif_toggle", function(p)
+	local scr = tonumber(arg(p, "s", 1))
+	if fact.notif_open then
+		if scr ~= nil and scr >= 0 and scr ~= fact.notif_screen then
+			notif_open_on(scr)
+		else
+			notif_close_now()
+		end
+	else
+		notif_open_on(scr)
+	end
+end)
+
+on("notif_close", function()
+	notif_close_now()
+end)
+
+on("notif_dnd_toggle", function()
+	fact.notif_dnd = not fact.notif_dnd
+	save_settings()
+end)
+
+on("notif_tab_toggle", function()
+	fact.notif_tab = if fact.notif_tab == "active" then "history" else "active"
+	if fact.notif_tab == "active" then
+		notif_mark_active_seen()
+	end
+	moving()
+	publish_notifications()
+end)
+
+on("notif_clear_all", function()
+	if fact.notif_tab == "history" then
+		notif_history = {}
+		notif_expanded = {}
+	else
+		local snapshot = {}
+		for _, r in notif_active do
+			table.insert(snapshot, r)
+		end
+		for _, r in snapshot do
+			notif_archive_record(r, true)
+		end
+	end
+	moving()
+	notif_save()
+	publish_notifications()
+end)
+
+on("notif_group_toggle", function(p)
+	local gi = tonumber(arg(p, "g", 1))
+	if gi == nil then
+		return
+	end
+	local gv = notif_current_groups[gi + 1]
+	if not gv then
+		return
+	end
+	notif_collapsed[gv.key] = not (notif_collapsed[gv.key] == true)
+	moving()
+	publish_notifications()
+end)
+
+on("notif_group_clear", function(p)
+	local gi = tonumber(arg(p, "g", 1))
+	if gi == nil then
+		return
+	end
+	local gv = notif_current_groups[gi + 1]
+	if not gv then
+		return
+	end
+	if fact.notif_tab == "history" then
+		for _, r in gv.items do
+			notif_delete_from_history(r)
+		end
+	else
+		for _, r in gv.items do
+			notif_archive_record(r, true)
+		end
+	end
+	notif_collapsed[gv.key] = nil
+	moving()
+	notif_save()
+	publish_notifications()
+end)
+
+on("notif_item_toggle", function(p)
+	local gi = tonumber(arg(p, "g", 1))
+	local ii = tonumber(arg(p, "i", 2))
+	if gi == nil or ii == nil then
+		return
+	end
+	local gv = notif_current_groups[gi + 1]
+	if not gv or not gv.items[ii + 1] then
+		return
+	end
+	local r = gv.items[ii + 1]
+	local cur = if notif_expanded[r.uid] ~= nil then notif_expanded[r.uid] else (#r.actions > 0)
+	notif_expanded[r.uid] = not cur
+	moving()
+	publish_notifications()
+end)
+
+on("notif_item_dismiss", function(p)
+	local gi = tonumber(arg(p, "g", 1))
+	local ii = tonumber(arg(p, "i", 2))
+	if gi == nil or ii == nil then
+		return
+	end
+	local gv = notif_current_groups[gi + 1]
+	if not gv or not gv.items[ii + 1] then
+		return
+	end
+	local r = gv.items[ii + 1]
+	if fact.notif_tab == "history" then
+		notif_delete_from_history(r)
+	else
+		notif_archive_record(r, true)
+	end
+	moving()
+	notif_save()
+	publish_notifications()
+end)
+
+on("notif_item_click", function(p)
+	local gi = tonumber(arg(p, "g", 1))
+	local ii = tonumber(arg(p, "i", 2))
+	if gi == nil or ii == nil then
+		return
+	end
+	local gv = notif_current_groups[gi + 1]
+	if not gv or not gv.items[ii + 1] then
+		return
+	end
+	local r = gv.items[ii + 1]
+	if fact.notif_tab == "active" and r.dbus_id ~= nil and r.has_default then
+		local id = r.dbus_id
+		pcall(sys.call, "notifications.invoke", id, "default")
+		notif_archive_record(r, true)
+		notif_save()
+		publish_notifications()
+		notif_close_now()
+		return
+	end
+	local cur = if notif_expanded[r.uid] ~= nil then notif_expanded[r.uid] else (#r.actions > 0)
+	notif_expanded[r.uid] = not cur
+	moving()
+	publish_notifications()
+end)
+
+on("notif_item_action", function(p)
+	local gi = tonumber(arg(p, "g", 1))
+	local ii = tonumber(arg(p, "i", 2))
+	local ai = tonumber(arg(p, "a", 3))
+	if gi == nil or ii == nil or ai == nil then
+		return
+	end
+	local gv = notif_current_groups[gi + 1]
+	if not gv or not gv.items[ii + 1] then
+		return
+	end
+	local r = gv.items[ii + 1]
+	local act = r.actions[ai + 1]
+	if r.dbus_id ~= nil and act then
+		local id = r.dbus_id
+		pcall(sys.call, "notifications.invoke", id, act.key)
+		notif_archive_record(r, true)
+		notif_save()
+		publish_notifications()
+	end
+end)
+
+on("notif_toast_hover", function(p)
+	local v = tonumber(arg(p, "v", 1)) or 0
+	toast_hovered = (v > 0.5)
+end)
+
+on("notif_toast_dismiss", function(p)
+	local ti = tonumber(arg(p, "t", 1))
+	if ti == nil then
+		return
+	end
+	local uid = toast_queue[ti + 1]
+	if not uid then
+		return
+	end
+	local r = notif_find_by_uid(notif_active, uid)
+	if r then
+		notif_archive_record(r, true)
+		notif_save()
+	else
+		toast_remove_uid(uid)
+	end
+	publish_notifications()
+end)
+
+on("notif_toast_click", function(p)
+	local ti = tonumber(arg(p, "t", 1))
+	if ti == nil then
+		return
+	end
+	local uid = toast_queue[ti + 1]
+	if not uid then
+		return
+	end
+	local r = notif_find_by_uid(notif_active, uid)
+	if r and r.dbus_id ~= nil and r.has_default then
+		local id = r.dbus_id
+		pcall(sys.call, "notifications.invoke", id, "default")
+		notif_archive_record(r, true)
+		notif_save()
+		publish_notifications()
+		return
+	end
+	notif_open_on(fact.notif_screen)
+end)
+
+on("notif_toast_action", function(p)
+	local ti = tonumber(arg(p, "t", 1))
+	local ai = tonumber(arg(p, "a", 2))
+	if ti == nil or ai == nil then
+		return
+	end
+	local uid = toast_queue[ti + 1]
+	if not uid then
+		return
+	end
+	local r = notif_find_by_uid(notif_active, uid)
+	if not r then
+		return
+	end
+	local act = r.actions[ai + 1]
+	if r.dbus_id ~= nil and act then
+		local id = r.dbus_id
+		pcall(sys.call, "notifications.invoke", id, act.key)
+		notif_archive_record(r, true)
+		notif_save()
+		publish_notifications()
+	end
+end)
+
+publish_notifications()
+
+---------------------------------------------------------------------------
 -- Start
 ---------------------------------------------------------------------------
 
@@ -2128,6 +3228,9 @@ local function check_screens()
 		last_screens = now
 		publish_workspaces()
 		publish_brightness()
+		if text.notif_output == "" or screen_names()[text.notif_output] == nil then
+			notif_set_target_output(nil)
+		end
 	end
 end
 

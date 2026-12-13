@@ -1,0 +1,144 @@
+// Dedicated bottom-right Notification Pill (`screens: each`):
+//   * Same 44px height and 14px bottom baseline as the Control Bar.
+//   * Always visible while the Control Bar is pinned; auto-hides below the
+//     bottom-right edge when unpinned, using the same 450ms edge-charge hover
+//     and 800ms away timer as `scene/autohide.plm`.
+//   * Morphs away on the Output where the Notification Center is open (the
+//     unified Notification Center replaces it in the bottom-right corner).
+//   * Left-click opens/closes the Center on this Output; right-click toggles DND.
+
+part NotifPill {
+    surface notif_pill {
+        size: 164, 78
+        anchor: bottom_right
+        screens: each
+        level: top
+        reserve: -1
+
+        let np_sw = 164
+        let np_sh = 78
+        let np_here_open = notif_open and notif_screen == screen.index
+        let np_morphed = (notif_open or nc_grow > 0.01) and notif_screen == screen.index
+        let np_revealed = notif_pill_rev == screen.index
+
+        // 0 shown, 1 hidden below the bottom edge (strictly for pin/unpin autohide;
+        // opening the Center hands off cleanly on the exact same pixel to notif_panel).
+        prop np_slide = 0 ~280ms
+        follow np_slide = if(pinned or np_revealed, 0, 1)
+
+        // Bottom-right edge hover zone when unpinned (mirrors scene/autohide.plm).
+        zone box np_edge {
+            from: np_sw - 116, np_sh - 6
+            size: 116, 6
+            active: not pinned and not np_morphed
+            agent: hidden
+        }
+        prop np_charge = 0 ~450ms
+        follow np_charge = if(np_edge.hover > 0.5, 1, 0)
+        on hover np_edge for 450ms while not pinned and not np_morphed { notif_pill_rev = screen.index }
+        on away np_edge, np_btn for 800ms while notif_pill_rev == screen.index { notif_pill_rev = -1 }
+
+        // Subtle charge indicator along the bottom-right edge while hidden.
+        group {
+            opacity: np_slide * if(np_morphed, 0, 1)
+            show: not pinned and not np_morphed and np_slide > 0.02
+            let np_ind_cx = np_sw - 40
+            box { at: np_ind_cx, np_sh - 4; size: 28 + 30 * np_charge, 4; corner: 2; color: ink_faint }
+            box { at: np_ind_cx, np_sh - 4 - 2 * np_charge; size: (28 + 30 * np_charge) * np_charge, 4; corner: 2; color: if(notif_unread_n > 0 and not notif_dnd, accent, ink); opacity: max(np_charge, if(notif_unread_n > 0 and not notif_dnd, 0.75, 0)) }
+        }
+
+        // Dynamic pill width: compact when 0 active, widens smoothly for count badge.
+        let np_has_badge = notif_active_n > 0
+        let np_target_w = if(notif_active_n >= 10, 86, if(np_has_badge, 78, 48))
+        prop np_w = 48 ~260ms
+        follow np_w = np_target_w
+
+        let np_r = min(pill_corner, pill_h / 2)
+        let np_x = np_sw - 14 - np_w
+        let np_y = np_sh - 14 - pill_h
+        let np_cy = np_y + pill_h / 2
+
+        prop np_hover = 0 ~quick
+
+        group {
+            move: 0, 74 * np_slide
+            opacity: 1 - np_slide
+            show: np_slide < 0.99 and not np_morphed
+
+            // Shared Liquid Glass frame (reacts live to all Appearance settings).
+            GlassFrame(
+                np_w,
+                pill_h,
+                np_r,
+                use_lens: true,
+                fx: np_x,
+                fy: np_y,
+                panel_mode: 0,
+                shadow_on: true,
+                track_hover: true,
+                opacity_k: 1 - np_slide
+            )
+
+            // Subtle inner hover wash.
+            box {
+                from: np_x + 3, np_y + 3
+                size: max(np_w - 6, 0), pill_h - 6
+                corner: max(np_r - 3, 6)
+                color: veil
+                opacity: np_hover * 75%
+            }
+
+            // Bell / DND icon.
+            let np_icon_x = if(np_has_badge, np_x + 22, np_x + np_w / 2)
+            figure ic_bell {
+                at: np_icon_x, np_cy
+                size: 18, 18
+                color: if(notif_unread_n > 0, accent, ink)
+                show: not notif_dnd
+            }
+            figure ic_bell_off {
+                at: np_icon_x, np_cy
+                size: 18, 18
+                color: warn
+                show: notif_dnd
+            }
+
+            // Active / Unread count badge pill.
+            group {
+                show: np_has_badge
+                let nb_w = if(notif_active_n >= 10, 32, 24)
+                let nb_cx = np_x + np_w - 10 - nb_w / 2
+                let nb_lit = notif_unread_n > 0 and not notif_dnd
+                box {
+                    at: nb_cx, np_cy
+                    size: nb_w, 22
+                    corner: 11
+                    color: if(nb_lit, accent, veil)
+                }
+                text "{notif_active_n}" {
+                    at: nb_cx, np_cy
+                    anchor: center center
+                    size: 11.5
+                    weight: 600
+                    family: "Geist Mono"
+                    color: if(nb_lit, on_accent, ink)
+                }
+            }
+
+            // Hit zone: left-click opens Center on this Output; right-click toggles DND.
+            zone box np_btn {
+                from: np_x, np_y
+                size: np_w, pill_h
+                corner: np_r
+                cursor: pointer
+                active: np_slide < 0.15 and not np_morphed
+                label: if(notif_dnd, "Notifications (Do Not Disturb)", "Notifications")
+                role: button
+            }
+            on enter np_btn { np_hover: 1 }
+            on leave np_btn { np_hover: 0 }
+            on press np_btn { emit notif_toggle(screen.index) }
+            on press right np_btn { emit notif_dnd_toggle }
+        }
+    }
+}

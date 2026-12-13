@@ -15,6 +15,7 @@
 import "pleamar:ui"
 import "common/skins.plm"
 import "common/scrollbar.plm"
+import "common/glass_surface.plm"
 
 scene Saturn {
     // Tall enough for the Control Center above the pill (`surf_h`); the empty
@@ -33,7 +34,7 @@ scene Saturn {
 
     permissions {
         run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "sh scripts/snap.sh", "python3 scripts/weather.py", "pleamar", "wl-copy"
-        services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write"
+        services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write", "notifications", "notifications.*"
     }
 
     font file "fonts/Geist-Regular.otf"
@@ -207,7 +208,7 @@ scene Saturn {
     // in the motion.
     fact cc_peek = false
     // Not while picking: the magnifier shows what is behind it as it is.
-    lens hold while (cc_open or toolbar_open or cc_moving) and not cc_peek and not picking
+    lens hold while (cc_open or toolbar_open or notif_open or cc_moving) and not cc_peek and not picking
 
     // The Wi-Fi page: the line under its title, and the password prompt for
     // `wifi_target` (its field is `wifi_pw`).
@@ -273,6 +274,90 @@ scene Saturn {
     event wx_refresh ->
     event wx_set_city ->
     event wx_auto_city ->
+
+    // --- Notifications (Bottom-Right Pill, Popups & Center) ---------------
+    fact notif_open = false
+    fact notif_screen = 0
+    fact notif_pill_rev = -1
+    fact notif_tab: active | history = active
+    fact notif_dnd = false
+    fact notif_active_n = 0
+    fact notif_unread_n = 0
+    fact notif_history_n = 0
+    fact notif_view_n = 0
+    fact notif_content_h = 0
+    fact notif_toast_n = 0
+    fact notif_toast_total_h = 0
+    text notif_output = ""
+    let notif_here = notif_open and notif_screen == screen.index
+
+    model notif_groups max 24 {
+        key: text
+        app_name: text
+        app_icon: image 20, 20
+        has_icon: bool
+        n_items: number
+        collapsed: bool
+        card_h: number
+        list items max 16 {
+            key: text
+            uid: text
+            title: text
+            body: text
+            has_body: bool
+            time_lbl: text
+            thumb: image 40, 40
+            has_thumb: bool
+            urgency: number
+            expanded: bool
+            can_expand: bool
+            has_default: bool
+            act_n: number
+            act0: text
+            act1: text
+            act2: text
+            row_h: number
+            body_h: number
+            body_y: number
+        }
+    }
+
+    model notif_toasts max 3 {
+        key: text
+        uid: text
+        app_name: text
+        app_icon: image 18, 18
+        has_app_icon: bool
+        title: text
+        body: text
+        has_body: bool
+        time_lbl: text
+        thumb: image 40, 40
+        has_thumb: bool
+        urgency: number
+        act_n: number
+        act0: text
+        act1: text
+        act2: text
+        card_h: number
+        body_h: number
+    }
+
+    event notif_toggle(s) ->
+    event notif_close ->
+    event notif_dnd_toggle ->
+    event notif_tab_toggle ->
+    event notif_clear_all ->
+    event notif_group_toggle(g) ->
+    event notif_group_clear(g) ->
+    event notif_item_toggle(g, i) ->
+    event notif_item_dismiss(g, i) ->
+    event notif_item_click(g, i) ->
+    event notif_item_action(g, i, a) ->
+    event notif_toast_hover(v) ->
+    event notif_toast_click(t) ->
+    event notif_toast_dismiss(t) ->
+    event notif_toast_action(t, a) ->
 
     // --- Events the logic answers -----------------------------------------
     event activate(i) ->
@@ -342,62 +427,87 @@ scene Saturn {
     let panel_w = clamp(pill_w - 48, 300, 360)
     let inner = panel_w - 36
 
+    include "common/glass_frame.plm"
     include "scene/declarations.plm"
     include "scene/control_center/sizes.plm"
     include "scene/control_center/components.plm"
     include "scene/autohide.plm"
+    include "scene/notifications/notif_pill.plm"
+    include "scene/notifications/notif_panel.plm"
 
     // Full-screen transparent click-outside backdrop opened ONLY while the
-    // Control Center or Toolbar is open (and NOT while the Color Picker is
-    // open). Cuts out the exact bottom-center `surf_w x surf_h` main surface
-    // rectangle on the active monitor so clicks on the Pill/Toolbar/Control
-    // Center pass straight through, while any click outside closes the panel.
+    // Control Center, Toolbar, or Notification Center is open (and NOT while
+    // the Color Picker is open). Cuts out the exact active panel surface
+    // rectangle on the active Output so clicks inside pass straight through,
+    // while any click outside closes the open panel.
     surface dismiss {
         size: full, full
         anchor: top_left
         screens: each
         level: top
         reserve: -1
-        open: (cc_open or toolbar_open) and not picker_open
+        open: ((cc_open or toolbar_open) and not picker_open) or notif_open
         let dm_w = dismiss.width
         let dm_h = dismiss.height
         let dm_hole_w = min(surf_w, dm_w)
         let dm_hole_h = min(surf_h, dm_h)
         let dm_side_w = max((dm_w - dm_hole_w) / 2, 0)
         let dm_top_h = max(dm_h - dm_hole_h, 0)
-        let dm_on_this = cc_here or toolbar_here
+        let dm_cc_on_this = (cc_here or toolbar_here) and not notif_open
+
+        let dm_nhole_w = min(564, dm_w)
+        let dm_nhole_h = min(680, dm_h)
+        let dm_ntop_h = max(dm_h - dm_nhole_h, 0)
+        let dm_nleft_w = max(dm_w - dm_nhole_w, 0)
+        let dm_n_on_this = notif_here
 
         zone box dm_other {
             from: 0, 0
             size: dm_w, dm_h
-            active: not dm_on_this
+            active: not dm_cc_on_this and not dm_n_on_this
             label: "Close panel"
             agent: hidden
         }
         zone box dm_top {
             from: 0, 0
             size: dm_w, dm_top_h
-            active: dm_on_this and dm_top_h > 0
+            active: dm_cc_on_this and dm_top_h > 0
             label: "Close panel"
             agent: hidden
         }
         zone box dm_left {
             from: 0, dm_top_h
             size: dm_side_w, dm_hole_h
-            active: dm_on_this and dm_side_w > 0
+            active: dm_cc_on_this and dm_side_w > 0
             label: "Close panel"
             agent: hidden
         }
         zone box dm_right {
             from: dm_w - dm_side_w, dm_top_h
             size: dm_side_w, dm_hole_h
-            active: dm_on_this and dm_side_w > 0
+            active: dm_cc_on_this and dm_side_w > 0
             label: "Close panel"
             agent: hidden
         }
-        on press dm_other { cc_moving = true; cc_open = false; toolbar_open = false }
-        on press dm_top { cc_moving = true; cc_open = false; toolbar_open = false }
-        on press dm_left { cc_moving = true; cc_open = false; toolbar_open = false }
-        on press dm_right { cc_moving = true; cc_open = false; toolbar_open = false }
+        zone box dm_ntop {
+            from: 0, 0
+            size: dm_w, dm_ntop_h
+            active: dm_n_on_this and dm_ntop_h > 0
+            label: "Close notifications"
+            agent: hidden
+        }
+        zone box dm_nleft {
+            from: 0, dm_ntop_h
+            size: dm_nleft_w, dm_nhole_h
+            active: dm_n_on_this and dm_nleft_w > 0
+            label: "Close notifications"
+            agent: hidden
+        }
+        on press dm_other { cc_moving = true; cc_open = false; toolbar_open = false; emit notif_close }
+        on press dm_top { cc_moving = true; cc_open = false; toolbar_open = false; emit notif_close }
+        on press dm_left { cc_moving = true; cc_open = false; toolbar_open = false; emit notif_close }
+        on press dm_right { cc_moving = true; cc_open = false; toolbar_open = false; emit notif_close }
+        on press dm_ntop { emit notif_close }
+        on press dm_nleft { emit notif_close }
     }
 }

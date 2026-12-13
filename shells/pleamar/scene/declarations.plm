@@ -45,6 +45,15 @@ part Declarations {
     figure wx_storm = file "../icons/cloud-lightning.svg"
     figure wx_fog = file "../icons/cloud-fog.svg"
     figure ic_check = file "../icons/check.svg"
+    // Notification system icons (notifications/).
+    figure ic_bell = file "../icons/bell.svg"
+    figure ic_bell_off = file "../icons/bell-off.svg"
+    figure ic_history = file "../icons/history.svg"
+    figure ic_trash = file "../icons/trash-2.svg"
+    figure ic_x = file "../icons/x.svg"
+    figure ic_chev_down = file "../icons/chevron-down.svg"
+    figure ic_chev_up = file "../icons/chevron-up.svg"
+    figure ic_broom = file "../icons/brush-cleaning.svg"
 
     let icon = 18
 }

@@ -1,0 +1,1132 @@
+// Notification Center & Live Popups (`surface notif_panel`):
+//   * Anchored bottom-right on the target Output (`screens: notif_output`).
+//   * Closed Center + live popups -> stacked Liquid Glass toasts above the
+//     bottom-right Pill (or bottom-right edge when unpinned), pause on hover.
+//   * Open Center -> single unified Liquid Glass frame (`notif_glass_outline.plm`
+//     + `rim_light.wgsl`) with a bottom-left concave-fillet utility tab
+//     ([History] [DND] [Clear] [Close]) and chronological run-length grouped
+//     app cards inside.
+
+part NotifPanel {
+    // Scene-level open/close & toast springs so `surface notif_panel`'s `open:`
+    // stays true until exit animations finish cleanly.
+    prop nc_grow = 0 ~300ms
+    follow nc_grow = if(notif_open, 1, 0)
+    prop toast_vis = 0 ~220ms
+    follow toast_vis = if(not notif_open and notif_toast_n > 0, 1, 0)
+
+    surface notif_panel {
+        size: 564, 680
+        anchor: bottom_right
+        screens: notif_output
+        level: top
+        reserve: -1
+        keyboard: exclusive while notif_open
+        open: notif_open or nc_grow > 0.01 or toast_vis > 0.01
+
+        let np_w_s = 564
+        let np_h_s = 680
+
+        // Semantic coral-red dismiss colors (adapted to Light / Dark mode).
+        let nc_coral = if(light_mode, #dc5959, #eb7a7a)
+        let nc_coral_hi = if(light_mode, #c84444, #f58c8c)
+        let nc_on_coral = if(light_mode, #ffffff, #1b1012)
+        let nc_card_bg = if(light_mode, #0000000d, #ffffff10)
+        let nc_card_hi = if(light_mode, #00000018, #ffffff1a)
+        let nc_btn_bg = if(light_mode, #00000012, #ffffff16)
+        let nc_btn_hi = if(light_mode, #00000020, #ffffff26)
+        let nc_inner_r = max(card_corner - 6, 12)
+
+        let nc_max_h = 608
+        let nc_hist_bar_h = if(notif_tab == history, 28, 0)
+        let nc_raw_h = if(notif_view_n == 0, 128 + nc_hist_bar_h, notif_content_h + 24 + nc_hist_bar_h)
+        let nc_target_h = clamp(nc_raw_h, 128, nc_max_h)
+        prop nc_h = 128 ~260ms
+        follow nc_h = nc_target_h
+
+        // Liquid morph geometry: starts at the exact bottom-right Pill rect
+        // (`nc_pill_w x pill_h`) at `nc_grow = 0`, spreads horizontally first
+        // (`nc_wide`), and rises organically upward into the Notification
+        // Center with a concave fillet into the bottom-left utility tab.
+        let nc_w = 384
+        let nt_w = 148
+        let nt_h = pill_h
+        let nc_pill_has_badge = notif_active_n > 0
+        let nc_pill_w = if(notif_active_n >= 10, 86, if(nc_pill_has_badge, 78, 48))
+
+        let nc_wide = 1 - (1 - nc_grow) * (1 - nc_grow)
+        let nc_base_w = mix(nc_pill_w, nc_w + nt_w, nc_wide)
+        let nc_r = np_w_s - 14
+        let nc_b = np_h_s - 14
+        let nt_l = nc_r - nc_base_w
+        let nt_t = nc_b - nt_h
+        let nt_r = min(pill_corner, nt_h / 2)
+
+        // Rising main panel above the 44px pill baseline.
+        let nc_p_h = max(nc_h - nt_h, 0) * nc_grow
+        let nc_t = nt_t - nc_p_h
+        let nc_cur_h = nc_b - nc_t
+        let nt_f = min(16, nc_p_h / 2)
+        let nc_tl_r = min(card_corner, nc_p_h / 2)
+        let nc_tr_r = min(mix(nt_r, card_corner, nc_grow), nc_cur_h / 2)
+        let nc_p_l = max(nc_r - nc_w, nt_l + nt_r + nt_f)
+        let nc_l = nc_r - nc_w
+        let nc_r_c = nc_tr_r
+
+        // Cross-fade curves: pill icon dissolves out early; panel contents &
+        // utility tab buttons fade in cleanly once the glass has opened room.
+        let nc_pill_fade = clamp(1 - nc_grow * 3.5, 0, 1)
+        let nc_body_fade = clamp((nc_grow - 0.28) / 0.72, 0, 1)
+        let nc_tab_fade = clamp((nc_grow - 0.35) / 0.65, 0, 1)
+
+        // Live popups dynamic baseline above the bottom-right Pill.
+        prop toast_base_y = 612 ~280ms
+        follow toast_base_y = if(pinned or notif_pill_rev == notif_screen, np_h_s - 68, np_h_s - 14)
+
+        event seek_notif(v)
+        on seek_notif(v) { notif_scroll.scroll: v }
+
+        on key Escape while notif_open { emit notif_close }
+
+        // =====================================================================
+        // 1. OPEN NOTIFICATION CENTER (Morphing Liquid Glass + Fillet Tab)
+        // =====================================================================
+        group {
+            show: nc_grow > 0.01
+
+            // Catch clicks on transparent surface margins outside the glass.
+            zone box nc_outside_hit {
+                from: 0, 0
+                size: np_w_s, np_h_s
+                active: notif_open
+                label: "Close notifications"
+                agent: hidden
+            }
+            on press nc_outside_hit { emit notif_close }
+
+            // Passive hover trackers for smooth rim_light pointer reflection.
+            zone box nc_panel_hit {
+                from: nc_p_l, nc_t
+                size: max(nc_r - nc_p_l, 1), max(nc_cur_h, 1)
+                corner: nc_tr_r
+                active: notif_open
+                agent: hidden
+            }
+            zone box nc_tab_hit {
+                from: nt_l, nt_t
+                size: max(nc_base_w, 1), nt_h
+                corner: nt_r
+                active: notif_open
+                agent: hidden
+            }
+            let nc_over = nc_panel_hit.hover > 0.5 or nc_tab_hit.hover > 0.5
+            prop nc_hover = 0 ~240ms
+            follow nc_hover = if(nc_over, 1, 0)
+            prop nc_px = 0 ~55ms
+            prop nc_py = 0 ~55ms
+            follow nc_px = if(nc_over, cursor.x - nt_l, nc_px)
+            follow nc_py = if(nc_over, mod(cursor.y, 10000) - nc_t, nc_py)
+
+            // Unified Liquid Glass body (morphs optics smoothly from pill -> panel).
+            body {
+                color: plate
+                glass: glass_amt
+                frost: if(blur_enabled and blur_intensity > 0, clamp(100% - 0.00001 * (blur_intensity + blur_noise), 99%, 100%), 0%)
+                tint: tint_amt
+                smoke: smoke_amt + if(light_mode, 0%, frost_amt * 30%)
+                milk: if(light_mode, frost_amt * 48%, frost_amt * 10%)
+                refraction: mix(refract, refract * 0.65, nc_grow)
+                dispersion: mix(disperse, disperse * 0.55, nc_grow)
+                mirror: mirror_amt * mix(1, 0.45, nc_grow)
+                vivid: if(blur_enabled and blur_intensity > 0, clamp(blur_saturation, 0, 200) / 100, 100%)
+                dome: mix(dome_amt, dome_amt * 0.35, nc_grow)
+                highlight: 0
+                shine: nc_p_l + nc_w * 0.18, nc_t - nc_cur_h * 0.35
+                border: if(glass_amt > 0, 0, 1), rim_line
+                shadow: 0, mix(4, 6, nc_grow), 20, shadow_a
+                include "notif_glass_outline.plm"
+            }
+
+            // Physical 3D Liquid Glass bevel / caustic / specular shader.
+            group {
+                show: glass_amt > 0 and edge_amt > 0
+                shader: rim_light, edge_amt, if(light_mode, 1, 0), nc_grow, nc_hover, nc_px, nc_py, glass_acc_packed, disperse
+                include "notif_glass_outline.plm"
+            }
+
+            // Dissolving closed-pill bell + badge during the initial/final morph
+            // so the handoff with `notif_pill` is completely seamless.
+            group {
+                show: nc_pill_fade > 0.01
+                opacity: nc_pill_fade
+                let mp_x = nc_r - nc_pill_w
+                let mp_cy = nt_t + nt_h / 2
+                let mp_icon_x = if(nc_pill_has_badge, mp_x + 22, mp_x + nc_pill_w / 2)
+                figure ic_bell {
+                    at: mp_icon_x, mp_cy
+                    size: 18, 18
+                    color: if(notif_unread_n > 0, accent, ink)
+                    show: not notif_dnd
+                }
+                figure ic_bell_off {
+                    at: mp_icon_x, mp_cy
+                    size: 18, 18
+                    color: warn
+                    show: notif_dnd
+                }
+                group {
+                    show: nc_pill_has_badge
+                    let mnb_w = if(notif_active_n >= 10, 32, 24)
+                    let mnb_cx = mp_x + nc_pill_w - 10 - mnb_w / 2
+                    let mnb_lit = notif_unread_n > 0 and not notif_dnd
+                    box { at: mnb_cx, mp_cy; size: mnb_w, 22; corner: 11; color: if(mnb_lit, accent, veil) }
+                    text "{notif_active_n}" {
+                        at: mnb_cx, mp_cy
+                        anchor: center center
+                        size: 11.5
+                        weight: 600
+                        family: "Geist Mono"
+                        color: if(mnb_lit, on_accent, ink)
+                    }
+                }
+            }
+
+            // -----------------------------------------------------------------
+            // Bottom-Left Concave-Fillet Utility Tab: [History] [DND] [Clear] [Close]
+            // -----------------------------------------------------------------
+            group {
+                show: nc_tab_fade > 0.01
+                opacity: nc_tab_fade
+                let ut_cy = nt_t + nt_h / 2
+                let ut_x0 = nt_l + 23
+                let ut_step = 34
+
+            // Button 0: History toggle
+            prop ut_h0 = 0 ~quick
+            let ut_hist_on = notif_tab == history
+            box {
+                at: ut_x0, ut_cy
+                size: 30, 30
+                corner: 15
+                color: if(ut_hist_on, accent, nc_btn_bg)
+                opacity: if(ut_hist_on, 24% + 14% * ut_h0, 60% * ut_h0)
+            }
+            box {
+                at: ut_x0, ut_cy
+                size: 30, 30
+                corner: 15
+                stroke: 1
+                color: accent
+                opacity: if(ut_hist_on, 55%, 0%)
+            }
+            figure ic_history {
+                at: ut_x0, ut_cy
+                size: 15, 15
+                color: if(ut_hist_on, accent, mix(ink_dim, ink, ut_h0))
+            }
+            zone box ut_btn_hist {
+                at: ut_x0, ut_cy
+                size: 32, 32
+                corner: 16
+                cursor: pointer
+                active: notif_open
+                label: if(ut_hist_on, "Show active notifications", "Show notification history")
+                role: toggle
+                checked: ut_hist_on
+            }
+            on enter ut_btn_hist { ut_h0: 1 }
+            on leave ut_btn_hist { ut_h0: 0 }
+            on press ut_btn_hist { emit notif_tab_toggle }
+
+            // Button 1: Do Not Disturb toggle
+            prop ut_h1 = 0 ~quick
+            box {
+                at: ut_x0 + ut_step, ut_cy
+                size: 30, 30
+                corner: 15
+                color: if(notif_dnd, warn, nc_btn_bg)
+                opacity: if(notif_dnd, 22% + 14% * ut_h1, 60% * ut_h1)
+            }
+            box {
+                at: ut_x0 + ut_step, ut_cy
+                size: 30, 30
+                corner: 15
+                stroke: 1
+                color: warn
+                opacity: if(notif_dnd, 55%, 0%)
+            }
+            figure ic_bell_off {
+                at: ut_x0 + ut_step, ut_cy
+                size: 15, 15
+                color: warn
+                show: notif_dnd
+            }
+            figure ic_bell {
+                at: ut_x0 + ut_step, ut_cy
+                size: 15, 15
+                color: mix(ink_dim, ink, ut_h1)
+                show: not notif_dnd
+            }
+            zone box ut_btn_dnd {
+                at: ut_x0 + ut_step, ut_cy
+                size: 32, 32
+                corner: 16
+                cursor: pointer
+                active: notif_open
+                label: if(notif_dnd, "Disable Do Not Disturb", "Enable Do Not Disturb")
+                role: toggle
+                checked: notif_dnd
+            }
+            on enter ut_btn_dnd { ut_h1: 1 }
+            on leave ut_btn_dnd { ut_h1: 0 }
+            on press ut_btn_dnd { emit notif_dnd_toggle }
+
+            // Button 2: Clear All (archives Active to History, or wipes History)
+            prop ut_h2 = 0 ~quick
+            let ut_can_clear = notif_view_n > 0
+            box {
+                at: ut_x0 + ut_step * 2, ut_cy
+                size: 30, 30
+                corner: 15
+                color: if(ut_hist_on, nc_coral, nc_btn_bg)
+                opacity: if(ut_can_clear, if(ut_hist_on, 24% * ut_h2, 70% * ut_h2), 0%)
+            }
+            figure ic_trash {
+                at: ut_x0 + ut_step * 2, ut_cy
+                size: 15, 15
+                color: if(not ut_can_clear, ink_faint, if(ut_hist_on, mix(ink_dim, nc_coral, ut_h2), mix(ink_dim, ink, ut_h2)))
+            }
+            zone box ut_btn_clear {
+                at: ut_x0 + ut_step * 2, ut_cy
+                size: 32, 32
+                corner: 16
+                cursor: pointer
+                active: notif_open and ut_can_clear
+                label: if(ut_hist_on, "Clear notification history", "Clear all notifications")
+                role: button
+            }
+            on enter ut_btn_clear { ut_h2: 1 }
+            on leave ut_btn_clear { ut_h2: 0 }
+            on press ut_btn_clear { emit notif_clear_all }
+
+            // Button 3: Close panel
+            prop ut_h3 = 0 ~quick
+            box {
+                at: ut_x0 + ut_step * 3, ut_cy
+                size: 30, 30
+                corner: 15
+                color: nc_btn_bg
+                opacity: 75% * ut_h3
+            }
+            figure ic_x {
+                at: ut_x0 + ut_step * 3, ut_cy
+                size: 15, 15
+                color: mix(ink_dim, ink, ut_h3)
+            }
+            zone box ut_btn_close {
+                at: ut_x0 + ut_step * 3, ut_cy
+                size: 32, 32
+                corner: 16
+                cursor: pointer
+                active: notif_open
+                label: "Close notification center"
+                role: button
+            }
+            on enter ut_btn_close { ut_h3: 1 }
+            on leave ut_btn_close { ut_h3: 0 }
+            on press ut_btn_close { emit notif_close }
+            }
+
+            // -----------------------------------------------------------------
+            // Panel Contents (clipped cleanly to the morphing glass silhouette)
+            // -----------------------------------------------------------------
+            let nc_pad_l = 12
+            let nc_pad_r = 12
+            let nc_card_w = nc_w - nc_pad_l - nc_pad_r
+            let nc_list_top = nc_t + 12 + nc_hist_bar_h
+            let nc_list_h = max(nc_h - 24 - nc_hist_bar_h, 60)
+
+            group {
+                show: nc_body_fade > 0.01
+                opacity: nc_body_fade
+                clip inset 0 box {
+                    from: nc_p_l, nc_t
+                    size: max(nc_r - nc_p_l, 1), max(nc_cur_h, 1)
+                    corner: nc_tr_r
+                }
+
+            // Mode strip shown only in History view (Active stays clean like the reference).
+            group {
+                show: notif_tab == history
+                figure ic_history {
+                    at: nc_l + 20, nc_t + 22
+                    size: 13, 13
+                    color: accent
+                }
+                text "Notification History" {
+                    at: nc_l + 32, nc_t + 22
+                    anchor: left center
+                    size: 12
+                    weight: 600
+                    family: "Geist"
+                    color: ink
+                }
+                text "{notif_history_n}" {
+                    at: nc_r - 16, nc_t + 22
+                    anchor: right center
+                    size: 11.5
+                    weight: 600
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+            }
+
+            // Empty state
+            group {
+                show: notif_view_n == 0
+                let em_cx = nc_l + nc_w / 2
+                let em_cy = nc_list_top + nc_list_h / 2
+                figure ic_bell_off {
+                    at: em_cx, em_cy - 18
+                    size: 22, 22
+                    color: warn
+                    show: notif_tab == active and notif_dnd
+                }
+                figure ic_bell {
+                    at: em_cx, em_cy - 18
+                    size: 22, 22
+                    color: ink_faint
+                    show: notif_tab == active and not notif_dnd
+                }
+                figure ic_history {
+                    at: em_cx, em_cy - 18
+                    size: 22, 22
+                    color: ink_faint
+                    show: notif_tab == history
+                }
+                text if(notif_tab == history, "No notification history", "No notifications") {
+                    at: em_cx, em_cy + 8
+                    anchor: center center
+                    size: 13.5
+                    weight: 600
+                    family: "Geist"
+                    color: ink_dim
+                }
+                text pick(if(notif_tab == history, 0, if(notif_dnd, 1, 2)), "Dismissed notifications appear here", "Do Not Disturb is on", "You're all caught up") {
+                    at: em_cx, em_cy + 27
+                    anchor: center center
+                    size: 11.5
+                    family: "Geist"
+                    color: ink_faint
+                }
+            }
+
+            // Scrollable chronological run-length grouped app cards
+            group {
+                show: notif_view_n > 0
+
+                column notif_scroll {
+                    at: nc_l + nc_pad_l, nc_list_top
+                    gap: 8
+                    view: nc_card_w, nc_list_h
+                    step: 56
+                    keep: visible
+
+                    for g in notif_groups key g.key {
+                        group {
+                            size: nc_card_w, g.card_h
+
+                            // Translucent inner card container (veil, never nested glass).
+                            box {
+                                from: 0, 0
+                                size: nc_card_w, g.card_h
+                                corner: nc_inner_r
+                                color: nc_card_bg
+                            }
+                            box {
+                                from: 0.5, 0.5
+                                size: nc_card_w - 1, max(g.card_h - 1, 0)
+                                corner: nc_inner_r
+                                stroke: 1
+                                color: rim_line
+                                opacity: 70%
+                            }
+
+                            // -------------------------------------------------
+                            // Group Header (42px): [App Icon] [App Name]   [N ^] [Clear 🧹]
+                            // -------------------------------------------------
+                            group {
+                                size: nc_card_w, 42
+
+                                // App icon (20x20 rounded)
+                                group {
+                                    show: g.has_icon
+                                    clip inset 0 box { from: 12, 11; size: 20, 20; corner: 6 }
+                                    image g.app_icon { at: 12, 11; size: 20, 20; fit: cover }
+                                }
+                                box {
+                                    from: 12, 11
+                                    size: 20, 20
+                                    corner: 6
+                                    color: nc_btn_bg
+                                    show: not g.has_icon
+                                }
+                                figure ic_bell {
+                                    at: 22, 21
+                                    size: 12, 12
+                                    color: ink_dim
+                                    show: not g.has_icon
+                                }
+
+                                // App name
+                                text g.app_name {
+                                    at: 40, 21
+                                    anchor: left center
+                                    width: nc_card_w - 178
+                                    lines: 1
+                                    size: 13
+                                    weight: 600
+                                    family: "Geist"
+                                    color: ink
+                                }
+
+                                // Collapse/expand count pill (`4 ^` or `^`)
+                                prop gh_col_h = 0 ~quick
+                                let gh_col_w = if(g.n_items > 1, 44, 28)
+                                let gh_clr_w = 68
+                                let gh_clr_x = nc_card_w - 10 - gh_clr_w
+                                let gh_col_x = gh_clr_x - 6 - gh_col_w
+
+                                box {
+                                    from: gh_col_x, 9
+                                    size: gh_col_w, 24
+                                    corner: 12
+                                    color: mix(nc_btn_bg, nc_btn_hi, gh_col_h)
+                                }
+                                text "{g.n_items}" {
+                                    at: gh_col_x + 15, 21
+                                    anchor: center center
+                                    size: 11.5
+                                    weight: 600
+                                    family: "Geist Mono"
+                                    color: ink
+                                    show: g.n_items > 1
+                                }
+                                figure ic_chev_up {
+                                    at: gh_col_x + if(g.n_items > 1, 31, 14), 21
+                                    size: 13, 13
+                                    color: ink
+                                    show: not g.collapsed
+                                }
+                                figure ic_chev_down {
+                                    at: gh_col_x + if(g.n_items > 1, 31, 14), 21
+                                    size: 13, 13
+                                    color: ink
+                                    show: g.collapsed
+                                }
+                                zone box gh_col_hit {
+                                    from: gh_col_x, 7
+                                    size: gh_col_w, 28
+                                    corner: 12
+                                    cursor: pointer
+                                    active: notif_open
+                                    label: if(g.collapsed, "Expand group", "Collapse group")
+                                    role: toggle
+                                    checked: not g.collapsed
+                                }
+                                on enter gh_col_hit { gh_col_h: 1 }
+                                on leave gh_col_hit { gh_col_h: 0 }
+                                on press gh_col_hit { emit notif_group_toggle(g.index) }
+
+                                // Group `Clear [broom]` pill
+                                prop gh_clr_h = 0 ~quick
+                                box {
+                                    from: gh_clr_x, 9
+                                    size: gh_clr_w, 24
+                                    corner: 12
+                                    color: mix(nc_btn_bg, nc_btn_hi, gh_clr_h)
+                                }
+                                text "Clear" {
+                                    at: gh_clr_x + 10, 21
+                                    anchor: left center
+                                    size: 11.5
+                                    weight: 500
+                                    family: "Geist"
+                                    color: ink
+                                }
+                                figure ic_broom {
+                                    at: gh_clr_x + gh_clr_w - 15, 21
+                                    size: 12.5, 12.5
+                                    color: ink_dim
+                                }
+                                zone box gh_clr_hit {
+                                    from: gh_clr_x, 7
+                                    size: gh_clr_w, 28
+                                    corner: 12
+                                    cursor: pointer
+                                    active: notif_open
+                                    label: "Clear {g.app_name} notifications"
+                                    role: button
+                                }
+                                on enter gh_clr_hit { gh_clr_h: 1 }
+                                on leave gh_clr_hit { gh_clr_h: 0 }
+                                on press gh_clr_hit { emit notif_group_clear(g.index) }
+                            }
+
+                            // -------------------------------------------------
+                            // Notification Items inside the Group
+                            // -------------------------------------------------
+                            column {
+                                at: 0, 42
+                                gap: 0
+                                show: not g.collapsed
+
+                                for it in g.items {
+                                    group {
+                                        size: nc_card_w, it.row_h
+                                        prop rh = 0 ~quick
+                                        prop eh = 0 ~quick
+                                        prop xh = 0 ~quick
+
+                                        // Subtle separator between consecutive items
+                                        box {
+                                            from: 12, 0
+                                            size: nc_card_w - 24, 1
+                                            color: rim_line
+                                            opacity: 45%
+                                            show: it.index > 0
+                                        }
+
+                                        // Row hover wash
+                                        box {
+                                            from: 4, 2
+                                            size: nc_card_w - 8, max(it.row_h - 4, 0)
+                                            corner: 10
+                                            color: nc_card_hi
+                                            opacity: rh * 70%
+                                        }
+
+                                        // Critical urgency indicator bar
+                                        box {
+                                            from: 4, 12
+                                            size: 3, max(it.row_h - 24, 16)
+                                            corner: 1.5
+                                            color: nc_coral
+                                            show: it.urgency == 2
+                                        }
+
+                                        // Row click zone (declared BEFORE buttons so buttons win clicks)
+                                        zone box it_row_hit {
+                                            from: 4, 2
+                                            size: nc_card_w - 8, max(it.row_h - 4, 0)
+                                            corner: 10
+                                            cursor: pointer
+                                            active: notif_open and not g.collapsed
+                                            label: it.title
+                                            role: item
+                                        }
+                                        on enter it_row_hit { rh: 1 }
+                                        on leave it_row_hit { rh: 0 }
+                                        on press it_row_hit { emit notif_item_click(g.index, it.index) }
+
+                                        // Left 40x40 rounded thumbnail / avatar
+                                        let th_y = 11
+                                        box {
+                                            from: 12, th_y
+                                            size: 40, 40
+                                            corner: 10
+                                            color: nc_btn_bg
+                                        }
+                                        group {
+                                            show: it.has_thumb
+                                            clip inset 0 box { from: 12, th_y; size: 40, 40; corner: 10 }
+                                            image it.thumb { at: 12, th_y; size: 40, 40; fit: cover }
+                                        }
+                                        figure ic_bell {
+                                            at: 32, th_y + 20
+                                            size: 16, 16
+                                            color: ink_dim
+                                            show: not it.has_thumb
+                                        }
+
+                                        // --- COMPACT TEXT (1-line title • time + 1-line body) ---
+                                        group {
+                                            show: not it.expanded
+                                            row {
+                                                at: 62, 13
+                                                gap: 5
+                                                align: center
+                                                text it.title {
+                                                    width: 158
+                                                    lines: 1
+                                                    tight: true
+                                                    size: 13
+                                                    weight: 600
+                                                    family: "Geist"
+                                                    color: ink
+                                                }
+                                                text "• {it.time_lbl}" {
+                                                    lines: 1
+                                                    tight: true
+                                                    size: 11
+                                                    family: "Geist"
+                                                    color: ink_dim
+                                                }
+                                            }
+                                            text it.body {
+                                                at: 62, 33
+                                                width: nc_card_w - 134
+                                                lines: 1
+                                                size: 12
+                                                family: "Geist"
+                                                color: ink
+                                                opacity: 84%
+                                                show: it.has_body
+                                            }
+                                        }
+
+                                        // --- EXPANDED TEXT (time above bold title + wrapped body) ---
+                                        group {
+                                            show: it.expanded
+                                            text it.time_lbl {
+                                                at: 62, 10
+                                                width: nc_card_w - 134
+                                                lines: 1
+                                                size: 11
+                                                family: "Geist"
+                                                color: ink_dim
+                                            }
+                                            text it.title {
+                                                at: 62, 25
+                                                width: nc_card_w - 134
+                                                lines: 2
+                                                size: 13
+                                                weight: 600
+                                                family: "Geist"
+                                                color: ink
+                                            }
+                                            text it.body {
+                                                at: 62, it.body_y
+                                                width: nc_card_w - 134
+                                                lines: 6
+                                                line_height: 1.35
+                                                size: 12
+                                                family: "Geist"
+                                                color: ink
+                                                opacity: 86%
+                                                show: it.has_body
+                                            }
+
+                                            // Action buttons row (up to 3 evenly distributed pill buttons)
+                                            group {
+                                                show: it.act_n > 0
+                                                let ab_y = it.row_h - 38
+                                                let ab_gap = 8
+                                                let ab_total = nc_card_w - 24
+                                                let ab_w = floor((ab_total - ab_gap * max(it.act_n - 1, 0)) / max(it.act_n, 1))
+
+                                                // Action 0
+                                                prop ah0 = 0 ~quick
+                                                box {
+                                                    from: 12, ab_y
+                                                    size: ab_w, 28
+                                                    corner: 10
+                                                    color: mix(nc_btn_bg, nc_btn_hi, ah0)
+                                                }
+                                                box {
+                                                    from: 12.5, ab_y + 0.5
+                                                    size: max(ab_w - 1, 0), 27
+                                                    corner: 10
+                                                    stroke: 1
+                                                    color: rim_line
+                                                    opacity: 55% + 35% * ah0
+                                                }
+                                                text it.act0 {
+                                                    at: 12 + ab_w / 2, ab_y + 14
+                                                    anchor: center center
+                                                    width: max(ab_w - 12, 20)
+                                                    lines: 1
+                                                    align: center
+                                                    size: 12
+                                                    weight: 500
+                                                    family: "Geist"
+                                                    color: ink
+                                                }
+                                                zone box it_act0_hit {
+                                                    from: 12, ab_y
+                                                    size: ab_w, 28
+                                                    corner: 10
+                                                    cursor: pointer
+                                                    active: notif_open and not g.collapsed and it.expanded and it.act_n >= 1
+                                                    label: it.act0
+                                                    role: button
+                                                }
+                                                on enter it_act0_hit { ah0: 1 }
+                                                on leave it_act0_hit { ah0: 0 }
+                                                on press it_act0_hit { emit notif_item_action(g.index, it.index, 0) }
+
+                                                // Action 1
+                                                group {
+                                                    show: it.act_n >= 2
+                                                    prop ah1 = 0 ~quick
+                                                    let ax1 = 12 + ab_w + ab_gap
+                                                    box {
+                                                        from: ax1, ab_y
+                                                        size: ab_w, 28
+                                                        corner: 10
+                                                        color: mix(nc_btn_bg, nc_btn_hi, ah1)
+                                                    }
+                                                    box {
+                                                        from: ax1 + 0.5, ab_y + 0.5
+                                                        size: max(ab_w - 1, 0), 27
+                                                        corner: 10
+                                                        stroke: 1
+                                                        color: rim_line
+                                                        opacity: 55% + 35% * ah1
+                                                    }
+                                                    text it.act1 {
+                                                        at: ax1 + ab_w / 2, ab_y + 14
+                                                        anchor: center center
+                                                        width: max(ab_w - 12, 20)
+                                                        lines: 1
+                                                        align: center
+                                                        size: 12
+                                                        weight: 500
+                                                        family: "Geist"
+                                                        color: ink
+                                                    }
+                                                    zone box it_act1_hit {
+                                                        from: ax1, ab_y
+                                                        size: ab_w, 28
+                                                        corner: 10
+                                                        cursor: pointer
+                                                        active: notif_open and not g.collapsed and it.expanded and it.act_n >= 2
+                                                        label: it.act1
+                                                        role: button
+                                                    }
+                                                    on enter it_act1_hit { ah1: 1 }
+                                                    on leave it_act1_hit { ah1: 0 }
+                                                    on press it_act1_hit { emit notif_item_action(g.index, it.index, 1) }
+                                                }
+
+                                                // Action 2
+                                                group {
+                                                    show: it.act_n >= 3
+                                                    prop ah2 = 0 ~quick
+                                                    let ax2 = 12 + (ab_w + ab_gap) * 2
+                                                    box {
+                                                        from: ax2, ab_y
+                                                        size: ab_w, 28
+                                                        corner: 10
+                                                        color: mix(nc_btn_bg, nc_btn_hi, ah2)
+                                                    }
+                                                    box {
+                                                        from: ax2 + 0.5, ab_y + 0.5
+                                                        size: max(ab_w - 1, 0), 27
+                                                        corner: 10
+                                                        stroke: 1
+                                                        color: rim_line
+                                                        opacity: 55% + 35% * ah2
+                                                    }
+                                                    text it.act2 {
+                                                        at: ax2 + ab_w / 2, ab_y + 14
+                                                        anchor: center center
+                                                        width: max(ab_w - 12, 20)
+                                                        lines: 1
+                                                        align: center
+                                                        size: 12
+                                                        weight: 500
+                                                        family: "Geist"
+                                                        color: ink
+                                                    }
+                                                    zone box it_act2_hit {
+                                                        from: ax2, ab_y
+                                                        size: ab_w, 28
+                                                        corner: 10
+                                                        cursor: pointer
+                                                        active: notif_open and not g.collapsed and it.expanded and it.act_n >= 3
+                                                        label: it.act2
+                                                        role: button
+                                                    }
+                                                    on enter it_act2_hit { ah2: 1 }
+                                                    on leave it_act2_hit { ah2: 0 }
+                                                    on press it_act2_hit { emit notif_item_action(g.index, it.index, 2) }
+                                                }
+                                            }
+                                        }
+
+                                        // Right-side Expand chevron (`v` / `^`)
+                                        let ctrl_cy = 31
+                                        group {
+                                            show: it.can_expand
+                                            ellipse {
+                                                at: nc_card_w - 54, ctrl_cy
+                                                radius: 11
+                                                color: mix(nc_btn_bg, nc_btn_hi, eh)
+                                            }
+                                            figure ic_chev_down {
+                                                at: nc_card_w - 54, ctrl_cy
+                                                size: 12, 12
+                                                color: ink_dim
+                                                show: not it.expanded
+                                            }
+                                            figure ic_chev_up {
+                                                at: nc_card_w - 54, ctrl_cy
+                                                size: 12, 12
+                                                color: ink
+                                                show: it.expanded
+                                            }
+                                            zone box it_exp_hit {
+                                                at: nc_card_w - 54, ctrl_cy
+                                                size: 26, 26
+                                                corner: 13
+                                                cursor: pointer
+                                                active: notif_open and not g.collapsed and it.can_expand
+                                                label: if(it.expanded, "Collapse notification", "Expand notification")
+                                                role: toggle
+                                                checked: it.expanded
+                                            }
+                                            on enter it_exp_hit { eh: 1 }
+                                            on leave it_exp_hit { eh: 0 }
+                                            on press it_exp_hit { emit notif_item_toggle(g.index, it.index) }
+                                        }
+
+                                        // Right-side soft coral-red circular Dismiss (`X`) button
+                                        ellipse {
+                                            at: nc_card_w - 23, ctrl_cy
+                                            radius: 13
+                                            color: mix(nc_coral, nc_coral_hi, xh)
+                                            opacity: 84% + 16% * xh
+                                        }
+                                        figure ic_x {
+                                            at: nc_card_w - 23, ctrl_cy
+                                            size: 13, 13
+                                            color: nc_on_coral
+                                        }
+                                        zone box it_x_hit {
+                                            at: nc_card_w - 23, ctrl_cy
+                                            size: 28, 28
+                                            corner: 14
+                                            cursor: pointer
+                                            active: notif_open and not g.collapsed
+                                            label: if(notif_tab == history, "Delete notification from history", "Dismiss notification")
+                                            role: button
+                                        }
+                                        on enter it_x_hit { xh: 1 }
+                                        on leave it_x_hit { xh: 0 }
+                                        on press it_x_hit { emit notif_item_dismiss(g.index, it.index) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Interactive edge-hugging scrollbar
+                Scrollbar(
+                    notif_scroll.scroll,
+                    notif_scroll.content,
+                    nc_list_h,
+                    nc_r - 7,
+                    nc_list_top,
+                    notif_open and notif_view_n > 0,
+                    seek_notif
+                )
+            }
+            }
+        }
+
+        // =====================================================================
+        // 2. LIVE POPUPS / TOASTS (Stacked above bottom-right Pill / Corner)
+        // =====================================================================
+        group {
+            show: not notif_open and toast_vis > 0.01
+            opacity: toast_vis
+            move: (1 - toast_vis) * 28, 0
+
+            let nt_toast_w = 368
+            let nt_toast_x = nc_r - nt_toast_w
+            let nt_stack_y = max(14, toast_base_y - notif_toast_total_h)
+
+            column {
+                at: nt_toast_x, nt_stack_y
+                gap: 10
+
+                for tm in notif_toasts key tm.key {
+                    group {
+                        size: nt_toast_w, tm.card_h
+                        prop txh = 0 ~quick
+                        let tc_r = min(card_corner, 20)
+
+                        GlassFrame(
+                            nt_toast_w,
+                            tm.card_h,
+                            tc_r,
+                            use_lens: true,
+                            fx: 0,
+                            fy: 0,
+                            panel_mode: 1,
+                            shadow_on: true,
+                            track_hover: true,
+                            opacity_k: toast_vis
+                        )
+
+                        // Critical urgency accent strip
+                        box {
+                            from: 5, 14
+                            size: 3, max(tm.card_h - 28, 16)
+                            corner: 1.5
+                            color: nc_coral
+                            show: tm.urgency == 2
+                        }
+
+                        // Click body to invoke default action or open Center
+                        zone box tm_body_hit {
+                            from: 0, 0
+                            size: nt_toast_w, tm.card_h
+                            corner: tc_r
+                            cursor: pointer
+                            active: not notif_open and notif_toast_n > 0
+                            label: tm.title
+                            role: button
+                        }
+                        on enter tm_body_hit { emit notif_toast_hover(1) }
+                        on press tm_body_hit { emit notif_toast_click(tm.index) }
+                        on away tm_body_hit, tm_x_hit, tm_act0, tm_act1, tm_act2 for 200ms { emit notif_toast_hover(0) }
+
+                        // Header row: App icon + App name + Time + Coral X
+                        group {
+                            show: tm.has_app_icon
+                            clip inset 0 box { from: 12, 9; size: 18, 18; corner: 5 }
+                            image tm.app_icon { at: 12, 9; size: 18, 18; fit: cover }
+                        }
+                        figure ic_bell {
+                            at: 21, 18
+                            size: 13, 13
+                            color: if(tm.urgency == 2, nc_coral, accent)
+                            show: not tm.has_app_icon
+                        }
+                        text tm.app_name {
+                            at: 36, 18
+                            anchor: left center
+                            width: 196
+                            lines: 1
+                            size: 12
+                            weight: 600
+                            family: "Geist"
+                            color: ink
+                        }
+                        text tm.time_lbl {
+                            at: nt_toast_w - 44, 18
+                            anchor: right center
+                            size: 11
+                            family: "Geist"
+                            color: ink_dim
+                        }
+
+                        // Coral-red circular dismiss button
+                        ellipse {
+                            at: nt_toast_w - 22, 18
+                            radius: 11
+                            color: mix(nc_coral, nc_coral_hi, txh)
+                            opacity: 84% + 16% * txh
+                        }
+                        figure ic_x {
+                            at: nt_toast_w - 22, 18
+                            size: 11.5, 11.5
+                            color: nc_on_coral
+                        }
+                        zone box tm_x_hit {
+                            at: nt_toast_w - 22, 18
+                            size: 26, 26
+                            corner: 13
+                            cursor: pointer
+                            active: not notif_open and notif_toast_n > 0
+                            label: "Dismiss notification"
+                            role: button
+                        }
+                        on enter tm_x_hit { txh: 1; emit notif_toast_hover(1) }
+                        on leave tm_x_hit { txh: 0 }
+                        on press tm_x_hit { emit notif_toast_dismiss(tm.index) }
+
+                        // Body section: optional 40x40 thumbnail + Title + Body
+                        let tb_x = if(tm.has_thumb, 62, 14)
+                        let tb_w = nt_toast_w - tb_x - 14
+                        group {
+                            show: tm.has_thumb
+                            box { from: 12, 34; size: 40, 40; corner: 10; color: nc_btn_bg }
+                            group {
+                                clip inset 0 box { from: 12, 34; size: 40, 40; corner: 10 }
+                                image tm.thumb { at: 12, 34; size: 40, 40; fit: cover }
+                            }
+                        }
+                        text tm.title {
+                            at: tb_x, 35
+                            width: tb_w
+                            lines: 1
+                            size: 13
+                            weight: 600
+                            family: "Geist"
+                            color: ink
+                        }
+                        text tm.body {
+                            at: tb_x, 54
+                            width: tb_w
+                            lines: 2
+                            line_height: 1.35
+                            size: 12
+                            family: "Geist"
+                            color: ink
+                            opacity: 86%
+                            show: tm.has_body
+                        }
+
+                        // Toast inline action buttons (up to 3)
+                        group {
+                            show: tm.act_n > 0
+                            let ta_y = tm.card_h - 38
+                            let ta_gap = 8
+                            let ta_total = nt_toast_w - 24
+                            let ta_w = floor((ta_total - ta_gap * max(tm.act_n - 1, 0)) / max(tm.act_n, 1))
+
+                            prop tah0 = 0 ~quick
+                            box { from: 12, ta_y; size: ta_w, 28; corner: 10; color: mix(nc_btn_bg, nc_btn_hi, tah0) }
+                            box { from: 12.5, ta_y + 0.5; size: max(ta_w - 1, 0), 27; corner: 10; stroke: 1; color: rim_line; opacity: 55% + 35% * tah0 }
+                            text tm.act0 { at: 12 + ta_w / 2, ta_y + 14; anchor: center center; width: max(ta_w - 12, 20); lines: 1; align: center; size: 12; weight: 500; family: "Geist"; color: ink }
+                            zone box tm_act0 { from: 12, ta_y; size: ta_w, 28; corner: 10; cursor: pointer; active: not notif_open and tm.act_n >= 1; label: tm.act0; role: button }
+                            on enter tm_act0 { tah0: 1 }
+                            on leave tm_act0 { tah0: 0 }
+                            on press tm_act0 { emit notif_toast_action(tm.index, 0) }
+
+                            group {
+                                show: tm.act_n >= 2
+                                prop tah1 = 0 ~quick
+                                let tax1 = 12 + ta_w + ta_gap
+                                box { from: tax1, ta_y; size: ta_w, 28; corner: 10; color: mix(nc_btn_bg, nc_btn_hi, tah1) }
+                                box { from: tax1 + 0.5, ta_y + 0.5; size: max(ta_w - 1, 0), 27; corner: 10; stroke: 1; color: rim_line; opacity: 55% + 35% * tah1 }
+                                text tm.act1 { at: tax1 + ta_w / 2, ta_y + 14; anchor: center center; width: max(ta_w - 12, 20); lines: 1; align: center; size: 12; weight: 500; family: "Geist"; color: ink }
+                                zone box tm_act1 { from: tax1, ta_y; size: ta_w, 28; corner: 10; cursor: pointer; active: not notif_open and tm.act_n >= 2; label: tm.act1; role: button }
+                                on enter tm_act1 { tah1: 1 }
+                                on leave tm_act1 { tah1: 0 }
+                                on press tm_act1 { emit notif_toast_action(tm.index, 1) }
+                            }
+
+                            group {
+                                show: tm.act_n >= 3
+                                prop tah2 = 0 ~quick
+                                let tax2 = 12 + (ta_w + ta_gap) * 2
+                                box { from: tax2, ta_y; size: ta_w, 28; corner: 10; color: mix(nc_btn_bg, nc_btn_hi, tah2) }
+                                box { from: tax2 + 0.5, ta_y + 0.5; size: max(ta_w - 1, 0), 27; corner: 10; stroke: 1; color: rim_line; opacity: 55% + 35% * tah2 }
+                                text tm.act2 { at: tax2 + ta_w / 2, ta_y + 14; anchor: center center; width: max(ta_w - 12, 20); lines: 1; align: center; size: 12; weight: 500; family: "Geist"; color: ink }
+                                zone box tm_act2 { from: tax2, ta_y; size: ta_w, 28; corner: 10; cursor: pointer; active: not notif_open and tm.act_n >= 3; label: tm.act2; role: button }
+                                on enter tm_act2 { tah2: 1 }
+                                on leave tm_act2 { tah2: 0 }
+                                on press tm_act2 { emit notif_toast_action(tm.index, 2) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

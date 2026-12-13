@@ -1,0 +1,27 @@
+// Unified closed clockwise path that morphs seamlessly from the bottom-right
+// 44px Notification Pill (`nc_grow = 0`) into the full Notification Center with
+// its bottom-left concave-fillet utility tab (`nc_grow = 1`).
+//
+// Included in both the Liquid Glass `body` and the `rim_light.wgsl` shader
+// group (`notif_panel.plm`) so the silhouette expands as one continuous piece
+// of glass with zero internal lit seams (same approach as `scene/glass_outline.plm`).
+
+part NotifGlassOutline {
+    path {
+        at: 0, 0
+        move nt_l + nt_r, nt_t
+        line nc_p_l - nt_f, nt_t
+        curve nc_p_l, nt_t - nt_f via nc_p_l, nt_t
+        line nc_p_l, nc_t + nc_tl_r
+        curve nc_p_l + nc_tl_r, nc_t via nc_p_l, nc_t
+        line nc_r - nc_tr_r, nc_t
+        curve nc_r, nc_t + nc_tr_r via nc_r, nc_t
+        line nc_r, nc_b - nt_r
+        curve nc_r - nt_r, nc_b via nc_r, nc_b
+        line nt_l + nt_r, nc_b
+        curve nt_l, nc_b - nt_r via nt_l, nc_b
+        line nt_l, nt_t + nt_r
+        curve nt_l + nt_r, nt_t via nt_l, nt_t
+        close
+    }
+}
