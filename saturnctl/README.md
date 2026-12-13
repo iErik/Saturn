@@ -4,7 +4,7 @@ saturnctl is the Saturn Daemon and its command-line client, in one Odin binary. 
 
 ## Build and test
 
-Requires a recent Odin (developed with `dev-2026-10`) and Linux.
+Requires a recent Odin (developed with `dev-2026-12`, the version the flake pins; older ones fail to build `jsonx`) and Linux.
 
 ```sh
 make            # debug build: build/saturnctl

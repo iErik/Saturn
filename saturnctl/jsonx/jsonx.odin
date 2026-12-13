@@ -145,7 +145,7 @@ get_id :: proc(v: json.Value, key: string, allocator := context.allocator) -> (i
 // works, including json.Value.
 write_value :: proc(b: ^strings.Builder, v: any) -> bool {
 	opt := json.Marshal_Options{}
-	return json.marshal_to_builder(b, v, &opt) == nil
+	return json.marshal_to_builder(b, v, opt) == nil
 }
 
 // write_string_literal appends s as a quoted, escaped JSON string.
@@ -175,7 +175,7 @@ to_json :: proc(v: any, allocator := context.allocator) -> string {
 is_slice_type :: proc(id: typeid) -> bool {
 	ti := runtime.type_info_base(type_info_of(id))
 	#partial switch _ in ti.variant {
-	case runtime.Type_Info_Slice, runtime.Type_Info_Dynamic_Array:
+	case ^runtime.Type_Info_Slice, ^runtime.Type_Info_Dynamic_Array:
 		return true
 	}
 	return false
