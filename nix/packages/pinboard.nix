@@ -6,6 +6,7 @@
   python3,
   wl-clipboard,
   ffmpeg,
+  imagemagick,
   coreutils,
   util-linux,
   pinboardSrc,
@@ -20,6 +21,7 @@ let
     python3
     wl-clipboard
     ffmpeg
+    imagemagick
   ];
 
   runtimeSuffixPath = lib.makeBinPath [

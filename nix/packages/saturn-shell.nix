@@ -4,6 +4,7 @@
   makeWrapper,
   pleamar,
   saturnctl,
+  pinboard,
   python3,
   wl-clipboard,
   cliphist,
@@ -11,6 +12,12 @@
   imagemagick,
   libnotify,
   jq,
+  ddcutil,
+  tesseract,
+  ffmpeg,
+  gawk,
+  awww,
+  matugen,
   coreutils,
   util-linux,
   fontconfig,
@@ -21,6 +28,10 @@
 }:
 
 let
+  # Snap's OCR runs tesseract without `-l`, so English is all it needs; the
+  # default package bundles every language. Override `tesseract` for more.
+  tesseractEng = tesseract.override { enableLanguages = [ "eng" ]; };
+
   runtimePrefixPath = lib.makeBinPath [
     pleamar
     saturnctl
@@ -31,15 +42,24 @@ let
     imagemagick
     libnotify
     jq
+    ddcutil
+    tesseractEng
+    ffmpeg
+    pinboard
   ];
 
+  # Suffixed: a user's own awww (whose client must match the running daemon)
+  # or matugen takes precedence.
   runtimeSuffixPath = lib.makeBinPath [
     coreutils
+    gawk
     util-linux
     fontconfig
     xdg-utils
     glib
     pciutils
+    awww
+    matugen
   ];
 in
 stdenvNoCC.mkDerivation {
@@ -77,6 +97,10 @@ stdenvNoCC.mkDerivation {
 
     runHook postInstall
   '';
+
+  # The awww the shell bundles, so the Home Manager module can run the
+  # matching awww-daemon.
+  passthru = { inherit awww; };
 
   meta = with lib; {
     description = "Saturn Pleamar desktop shell (Control Bar, Control Center, Toolbar, Settings, Snap)";

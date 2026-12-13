@@ -11,7 +11,7 @@ Saturn provides a Nix flake (`x86_64-linux`, `aarch64-linux`) that pins [`github
 | Output | Description |
 |---|---|
 | `packages.<system>.default` | Alias for `saturn-shell` |
-| `packages.<system>.saturn-shell` | Pleamar Shell + Settings + Snap wrappers (`saturn-shell`, `saturn-settings`, `saturn-snap`) |
+| `packages.<system>.saturn-shell` | Pleamar Shell + Settings + Snap wrappers (`saturn-shell`, `saturn-settings`, `saturn-snap`), with every program they need on their PATH, `ddcutil`, `tesseract` (English), `awww`, `matugen` and `pinboard` included |
 | `packages.<system>.saturnctl` | `saturnctl` compositor Daemon & CLI (Odin release build) |
 | `packages.<system>.pinboard` | Pinboard app (`pinboard`), `.desktop` entry, icon, and `.pin` MIME registration |
 | `packages.<system>.pleamar` | Re-exported `pleamar` runtime from `github:k4ditano/pleamar` |
@@ -36,8 +36,8 @@ Add Saturn to your flake inputs and import `homeManagerModules.default`:
 
   programs.saturn = {
     enable = true;
-    # Optional extras (wallpaper, dynamic color, OCR, DDC brightness):
-    # extraPackages = with pkgs; [ awww matugen tesseract ddcutil ];
+    # Idle tools for Settings → Power, which writes their config (run the daemon yourself):
+    # extraPackages = with pkgs; [ hypridle hyprlock wlopm ];
   };
 }
 ```
@@ -54,8 +54,21 @@ Add Saturn to your flake inputs and import `homeManagerModules.default`:
 | `pinboard.package` | `package` | `pinboard` | Pinboard package to install |
 | `saturnctl.enable` | `bool` | `enable` | Install `saturnctl` and run `saturnctl.service` (`saturnctl daemon`) on `graphical-session.target` |
 | `saturnctl.package` | `package` | `saturnctl` | `saturnctl` package to install |
+| `clipboard.enable` | `bool` | `enable`, unless `services.cliphist.enable` | Record the clipboard history with `saturn-clipboard.service` (`wl-paste --watch cliphist store`) on `graphical-session.target` |
+| `clipboard.package` | `package` | `pkgs.cliphist` | `cliphist` package the service stores copies with |
+| `clipboard.wl-clipboard` | `package` | `pkgs.wl-clipboard` | `wl-clipboard` package whose `wl-paste` watches the clipboard |
+| `wallpaper.enable` | `bool` | `enable`, unless another Home Manager wallpaper service is on | Run `awww-daemon` with `saturn-wallpaper.service` on `graphical-session.target`, and install `awww` |
+| `wallpaper.package` | `package` | the Shell's bundled `awww` | `awww` package to run the daemon from |
+| `wallpaper.extraArgs` | `listOf str` | `[ ]` | Arguments given to `awww-daemon` |
 | `systemd.enable` | `bool` | `enable` | Auto-start `saturn-shell.service` on `graphical-session.target` |
 | `extraPackages` | `listOf package` | `[ ]` | Extra optional packages installed alongside Saturn |
+
+Some of what the Shell uses is system-level and can't be set up by a Home Manager module. On NixOS:
+
+- **External monitors' brightness:** `ddcutil` needs `/dev/i2c-*`: set `hardware.i2c.enable = true;` and add your user to the `i2c` group.
+- **Wi-Fi, Bluetooth and volume:** NetworkManager or iwd, BlueZ (`hardware.bluetooth.enable`) and PipeWire (`services.pipewire.enable`).
+- **Power profiles:** `services.power-profiles-daemon.enable`, which also puts `powerprofilesctl` on PATH.
+- **Idle and lock:** Settings → Power only writes a config for `hypridle` (`~/.config/hypr/saturn-idle.conf`) or `swayidle` (`~/.config/swayidle/saturn-idle`). Install the idle daemon, a locker and `wlopm` yourself and run the daemon with that config.
 
 Update Pleamar and nixpkgs lock pins with:
 
@@ -67,7 +80,7 @@ nix flake update pleamar
 
 ### Prerequisites
 
-- **Build:** `odin` (recent, developed with `dev-2026-10`), `make`
+- **Build:** `odin` (recent, developed with `dev-2026-12`, the version the flake pins), `make`
 - **Runtime (Core):** [`pleamar`](https://github.com/k4ditano/pleamar) (`>= 0.8.11`), `python3` (`>= 3.10`, standard library only), `wl-clipboard`, `cliphist`, `grim`, `imagemagick` (v7, `magick`), `libnotify`, `jq`, `ffmpeg` (including `ffprobe`, for Pinboard video playback), `util-linux` (`setsid`, `lsblk`)
 - **Runtime (Desktop & Settings):** `glib` (`gsettings`), `fontconfig` (`fc-list`), `xdg-utils` (`xdg-mime`, `xdg-settings`, `xdg-open`), `pciutils` (`lspci`); `shared-mime-info` and `desktop-file-utils` for Pinboard's desktop MIME registration (`install-desktop.sh`)
 - **System Services:** A supported Wayland compositor (**Niri** or **Hyprland**), **NetworkManager** or **iwd** (Wi-Fi), **BlueZ** (Bluetooth), **PipeWire** or **PulseAudio** (audio), a notification daemon (Snap), and **systemd** (Settings → Services, timezone, and suspend/hibernate)

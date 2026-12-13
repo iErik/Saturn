@@ -41,7 +41,7 @@
 
           saturn-shell = pkgs.callPackage ./nix/packages/saturn-shell.nix {
             pleamar = pleamarPkg;
-            inherit saturnctl;
+            inherit saturnctl pinboard;
             src = ./shells/pleamar;
           };
         in
