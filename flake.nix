@@ -114,21 +114,26 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          p = self.packages.${system};
         in
         {
+          # The wrappers' own tools, so `./run` works like the installed
+          # Shell, plus what building saturnctl needs.
           default = pkgs.mkShell {
-            packages = with pkgs; [
-              odin
-              python3
-              wl-clipboard
-              cliphist
-              grim
-              imagemagick
-              libnotify
-              jq
-              ffmpeg
-              pleamar.packages.${system}.pleamar
-            ];
+            packages =
+              [
+                pkgs.odin
+                pkgs.gnumake
+              ]
+              ++ p.saturn-shell.runtimeTools
+              ++ p.pinboard.runtimeTools;
+
+            # A saturnctl built in this checkout comes before an installed one.
+            shellHook = ''
+              if root=$(git rev-parse --show-toplevel 2>/dev/null); then
+                export PATH="$root/saturnctl/build:$PATH"
+              fi
+            '';
           };
         }
       );

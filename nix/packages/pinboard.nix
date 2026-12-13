@@ -9,14 +9,22 @@
   imagemagick,
   coreutils,
   util-linux,
+  bash,
   pinboardSrc,
   rimLightShader,
   commonScrollbar,
   commonGlassSurface,
+  # An absolute path to a Saturn checkout (a string, so Nix never copies it).
+  # When set, `pinboard` runs the app from it, so edits apply live.
+  devCheckout ? null,
 }:
 
+assert devCheckout == null || (builtins.isString devCheckout && lib.hasPrefix "/" devCheckout);
+
+
 let
-  runtimePrefixPath = lib.makeBinPath [
+  # Everything Pinboard runs; the devShell uses it too.
+  runtimeTools = [
     pleamar
     python3
     wl-clipboard
@@ -24,13 +32,16 @@ let
     imagemagick
   ];
 
-  runtimeSuffixPath = lib.makeBinPath [
+  runtimeSuffixTools = [
     coreutils
     util-linux
   ];
+
+  runtimePrefixPath = lib.makeBinPath runtimeTools;
+  runtimeSuffixPath = lib.makeBinPath runtimeSuffixTools;
 in
 stdenvNoCC.mkDerivation {
-  pname = "pinboard";
+  pname = if devCheckout == null then "pinboard" else "pinboard-dev";
   version = "0.1.0";
 
   src = pinboardSrc;
@@ -59,7 +70,15 @@ stdenvNoCC.mkDerivation {
     cp "${commonScrollbar}" "$common_dir/scrollbar.plm"
     cp "${commonGlassSurface}" "$common_dir/glass_surface.plm"
 
-    makeWrapper "$app_dir/scripts/open.sh" "$out/bin/pinboard" \
+    # The icon, .desktop entry and MIME type stay from this copy; a dev build
+    # runs the app itself from the checkout, through sh because makeWrapper
+    # checks its target exists and the checkout is out of the build's reach.
+    ${
+      if devCheckout == null then
+        ''makeWrapper "$app_dir/scripts/open.sh" "$out/bin/pinboard" \''
+      else
+        ''makeWrapper "${lib.getExe' bash "sh"}" "$out/bin/pinboard" --add-flags "${devCheckout}/apps/pinboard/scripts/open.sh" \''
+    }
       --prefix PATH : "${runtimePrefixPath}" \
       --suffix PATH : "${runtimeSuffixPath}"
 
@@ -91,4 +110,6 @@ stdenvNoCC.mkDerivation {
     platforms = platforms.linux;
     mainProgram = "pinboard";
   };
+
+  passthru.runtimeTools = runtimeTools ++ runtimeSuffixTools;
 }

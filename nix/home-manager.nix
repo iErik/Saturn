@@ -20,6 +20,37 @@ let
     "random-background"
     "linux-wallpaperengine"
   ];
+
+  # Dev mode: run Saturn from a checkout instead of the store.
+  dev = cfg.devCheckout != null;
+
+  # A package built from this flake takes a devCheckout through override.
+  devOverride =
+    name: pkg:
+    if !dev then
+      pkg
+    else if pkg ? override then
+      pkg.override { inherit (cfg) devCheckout; }
+    else
+      throw "programs.saturn.devCheckout: programs.saturn.${name} has no override; use this flake's package";
+
+  shellPackage = devOverride "package" cfg.package;
+  pinboardPackage = devOverride "pinboard.package" cfg.pinboard.package;
+
+  devSaturnctlBin = "${cfg.devCheckout}/saturnctl/build/saturnctl";
+
+  # In dev mode, the saturnctl built in the checkout, else the installed one
+  # (until `make` has run there). Used by the service and on your PATH.
+  saturnctlPackage =
+    if dev then
+      pkgs.writeShellScriptBin "saturnctl" ''
+        if [ -x ${lib.escapeShellArg devSaturnctlBin} ]; then
+          exec ${lib.escapeShellArg devSaturnctlBin} "$@"
+        fi
+        exec ${lib.getExe cfg.saturnctl.package} "$@"
+      ''
+    else
+      cfg.saturnctl.package;
 in
 {
   options.programs.saturn = {
@@ -134,6 +165,20 @@ in
       };
     };
 
+    devCheckout = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "/.*");
+      default = null;
+      example = "/home/you/src/Saturn";
+      description = ''
+        Dev mode: an absolute path to a Saturn checkout (a string, never copied into the store).
+        `saturn-shell`, `saturn-settings`, `saturn-snap` and `pinboard` then run the scenes from it,
+        so edits apply live, with the same programs on PATH as the packaged Shell. saturnctl (the
+        service and the CLI) runs `saturnctl/build/saturnctl` from it once built there (`make` in
+        `saturnctl/`), and the service restarts whenever that file changes. Point it at a symlink
+        to switch worktrees without a rebuild.
+      '';
+    };
+
     systemd = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -158,10 +203,10 @@ in
 
   config = lib.mkIf (cfg.enable || cfg.pleamar.enable || cfg.pinboard.enable || cfg.saturnctl.enable || cfg.clipboard.enable || cfg.wallpaper.enable) {
     home.packages =
-      lib.optional cfg.enable cfg.package
+      lib.optional cfg.enable shellPackage
       ++ lib.optional cfg.pleamar.enable cfg.pleamar.package
-      ++ lib.optional cfg.pinboard.enable cfg.pinboard.package
-      ++ lib.optional cfg.saturnctl.enable cfg.saturnctl.package
+      ++ lib.optional cfg.pinboard.enable pinboardPackage
+      ++ lib.optional cfg.saturnctl.enable saturnctlPackage
       ++ lib.optional cfg.wallpaper.enable cfg.wallpaper.package
       ++ cfg.extraPackages;
 
@@ -174,7 +219,7 @@ in
             After = [ "graphical-session.target" ];
           };
           Service = {
-            ExecStart = "${lib.getExe cfg.saturnctl.package} daemon";
+            ExecStart = "${lib.getExe saturnctlPackage} daemon";
             Restart = "on-failure";
             RestartSec = 2;
           };
@@ -221,6 +266,16 @@ in
         };
       })
 
+      (lib.mkIf (dev && cfg.saturnctl.enable) {
+        saturnctl-dev-restart = {
+          Unit.Description = "Restart saturnctl after a rebuild in the Saturn checkout";
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${config.systemd.user.systemctlPath} --user try-restart saturnctl.service";
+          };
+        };
+      })
+
       (lib.mkIf (cfg.enable && cfg.systemd.enable) {
         saturn-shell = {
           Unit = {
@@ -232,7 +287,7 @@ in
             Wants = lib.optional cfg.saturnctl.enable "saturnctl.service";
           };
           Service = {
-            ExecStart = lib.getExe cfg.package;
+            ExecStart = lib.getExe shellPackage;
             Restart = "on-failure";
             RestartSec = 2;
           };
@@ -242,5 +297,17 @@ in
         };
       })
     ];
+
+    # Dev mode: restart the Daemon when `make` rebuilds it in the checkout.
+    systemd.user.paths = lib.mkIf (dev && cfg.saturnctl.enable) {
+      saturnctl-dev = {
+        Unit.Description = "Restart saturnctl when it is rebuilt in the Saturn checkout";
+        Path = {
+          PathChanged = devSaturnctlBin;
+          Unit = "saturnctl-dev-restart.service";
+        };
+        Install.WantedBy = [ "graphical-session.target" ];
+      };
+    };
   };
 }

@@ -41,6 +41,8 @@ It finds saturnctl at `$SATURNCTL_SOCKET`, else `$XDG_RUNTIME_DIR/saturnctl.sock
 
 ## Running the Pleamar Shell
 
+On NixOS, enter `nix develop` first: it has every program the Shell and Pinboard run, and puts `saturnctl/build` first on PATH. `./run <target>` (`./run --help`) starts each app from the checkout.
+
 ```sh
 pleamar --check shells/pleamar/saturn.plm                # after every edit: parts and library included
 pleamar --layout shells/pleamar/saturn.plm               # texts that overlap or are cut

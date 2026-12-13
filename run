@@ -23,11 +23,13 @@ Targets:
   quickshell, qs     Run the Quickshell Shell (shells/quickshell)
   pinboard [file]    Run Pinboard, optionally opening a .pin board
   settings           Run Saturn Settings (shells/pleamar/settings.plm)
+  snap [output]      Run the Snap screenshot tool (shells/pleamar/snap.plm)
   picker             Run the Pleamar colour picker overlay
   daemon             Build and run the saturnctl Daemon
   saturnctl, ctl     Build and run the saturnctl CLI
 
-Any extra arguments are passed through to the underlying command.
+Any extra arguments are passed through to the underlying command. A saturnctl
+built here (saturnctl/build/) comes first on PATH for every target.
 
 Examples:
   $(basename -- "$0") daemon --debug
@@ -54,11 +56,20 @@ build_saturnctl() {
 	fi
 }
 
-# Make a repo-built saturnctl discoverable by Pleamar scenes if not already on PATH.
+# Put a repo-built saturnctl first on PATH, so the scenes' CLI matches the
+# Daemon built here rather than an installed one.
 ensure_saturnctl_in_path() {
 	if [ -x "$saturnctl_bin" ]; then
-		PATH="$PATH:$root/saturnctl/build"
+		PATH="$root/saturnctl/build:$PATH"
 		export PATH
+	fi
+}
+
+# Warn when a systemd user service (e.g. from the Home Manager module) is
+# already running what this target starts.
+warn_if_active() {
+	if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "$1" 2>/dev/null; then
+		echo "run: $1 is running too; stop it with: systemctl --user stop $1" >&2
 	fi
 }
 
@@ -77,6 +88,7 @@ case "$target" in
 shell|pleamar)
 	require_cmd pleamar
 	ensure_saturnctl_in_path
+	warn_if_active saturn-shell.service
 	exec pleamar --scene "$root/shells/pleamar/saturn.plm" "$@" --no-hud
 	;;
 quickshell|qs)
@@ -85,6 +97,7 @@ quickshell|qs)
 	;;
 pinboard)
 	require_cmd pleamar
+	ensure_saturnctl_in_path
 	case "${1:-}" in
 	""|-*)
 		exec pleamar --scene "$root/apps/pinboard/pinboard.plm" --no-hud "$@"
@@ -108,7 +121,13 @@ pinboard)
 	;;
 settings)
 	require_cmd pleamar
+	ensure_saturnctl_in_path
 	exec pleamar --scene "$root/shells/pleamar/settings.plm" --answer-as saturn-settings --no-hud "$@"
+	;;
+snap)
+	require_cmd pleamar
+	ensure_saturnctl_in_path
+	exec "$root/shells/pleamar/scripts/snap.sh" "$@"
 	;;
 picker)
 	require_cmd pleamar
@@ -117,6 +136,7 @@ picker)
 	;;
 daemon)
 	build_saturnctl
+	warn_if_active saturnctl.service
 	exec "$saturnctl_bin" daemon "$@"
 	;;
 saturnctl|ctl)

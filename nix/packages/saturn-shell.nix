@@ -24,17 +24,24 @@
   xdg-utils,
   glib,
   pciutils,
+  bash,
   src,
+  # An absolute path to a Saturn checkout (a string, so Nix never copies it).
+  # When set, the wrappers run the scenes from it, so edits apply live, and a
+  # saturnctl built in it (`make` in saturnctl/) comes first on PATH.
+  devCheckout ? null,
 }:
+
+assert devCheckout == null || (builtins.isString devCheckout && lib.hasPrefix "/" devCheckout);
 
 let
   # Snap's OCR runs tesseract without `-l`, so English is all it needs; the
   # default package bundles every language. Override `tesseract` for more.
   tesseractEng = tesseract.override { enableLanguages = [ "eng" ]; };
 
-  runtimePrefixPath = lib.makeBinPath [
+  # Everything the Shell runs besides its own programs; the devShell uses it too.
+  runtimeTools = [
     pleamar
-    saturnctl
     python3
     wl-clipboard
     cliphist
@@ -45,12 +52,15 @@ let
     ddcutil
     tesseractEng
     ffmpeg
-    pinboard
   ];
+
+  runtimePrefixPath =
+    lib.optionalString (devCheckout != null) "${devCheckout}/saturnctl/build:"
+    + lib.makeBinPath ([ saturnctl ] ++ runtimeTools ++ [ pinboard ]);
 
   # Suffixed: a user's own awww (whose client must match the running daemon)
   # or matugen takes precedence.
-  runtimeSuffixPath = lib.makeBinPath [
+  runtimeSuffixTools = [
     coreutils
     gawk
     util-linux
@@ -61,12 +71,16 @@ let
     awww
     matugen
   ];
+
+  runtimeSuffixPath = lib.makeBinPath runtimeSuffixTools;
 in
 stdenvNoCC.mkDerivation {
-  pname = "saturn-shell";
+  pname = if devCheckout == null then "saturn-shell" else "saturn-shell-dev";
   version = "0.1.0";
 
-  inherit src;
+  # A dev build reads nothing from the source.
+  src = if devCheckout == null then src else null;
+  dontUnpack = devCheckout != null;
 
   nativeBuildInputs = [ makeWrapper ];
 
@@ -75,11 +89,23 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    share="$out/share/saturn/shells/pleamar"
-    mkdir -p "$share" "$out/bin"
-    cp -r . "$share/"
-    find "$share" -name '__pycache__' -type d -exec rm -rf {} +
-    chmod +x "$share"/scripts/*.sh "$share"/scripts/*.py 2>/dev/null || true
+    mkdir -p "$out/bin"
+  ''
+  + (
+    if devCheckout == null then
+      ''
+        share="$out/share/saturn/shells/pleamar"
+        mkdir -p "$share"
+        cp -r . "$share/"
+        find "$share" -name '__pycache__' -type d -exec rm -rf {} +
+        chmod +x "$share"/scripts/*.sh "$share"/scripts/*.py 2>/dev/null || true
+      ''
+    else
+      ''
+        share="${devCheckout}/shells/pleamar"
+      ''
+  )
+  + ''
 
     makeWrapper "${lib.getExe pleamar}" "$out/bin/saturn-shell" \
       --add-flags "--scene $share/saturn.plm --no-hud" \
@@ -91,7 +117,10 @@ stdenvNoCC.mkDerivation {
       --prefix PATH : "${runtimePrefixPath}" \
       --suffix PATH : "${runtimeSuffixPath}"
 
-    makeWrapper "$share/scripts/snap.sh" "$out/bin/saturn-snap" \
+    # Through sh: makeWrapper checks its target exists, and a devCheckout is
+    # out of the build's reach.
+    makeWrapper "${lib.getExe' bash "sh"}" "$out/bin/saturn-snap" \
+      --add-flags "$share/scripts/snap.sh" \
       --prefix PATH : "${runtimePrefixPath}" \
       --suffix PATH : "${runtimeSuffixPath}"
 
@@ -100,7 +129,10 @@ stdenvNoCC.mkDerivation {
 
   # The awww the shell bundles, so the Home Manager module can run the
   # matching awww-daemon.
-  passthru = { inherit awww; };
+  passthru = {
+    inherit awww;
+    runtimeTools = runtimeTools ++ runtimeSuffixTools;
+  };
 
   meta = with lib; {
     description = "Saturn Pleamar desktop shell (Control Bar, Control Center, Toolbar, Settings, Snap)";

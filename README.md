@@ -18,7 +18,7 @@ Saturn provides a Nix flake (`x86_64-linux`, `aarch64-linux`) that pins [`github
 | `apps.<system>.*` | Runnable apps for `default`, `saturn-shell`, `saturnctl`, `pinboard`, `pleamar` |
 | `overlays.default` | Adds `saturn-shell`, `saturnctl`, `pinboard`, and `pleamar` to `pkgs` |
 | `homeManagerModules.default` | Home Manager module (alias: `homeManagerModules.saturn`) |
-| `devShells.<system>.default` | Dev shell with `odin`, `pleamar`, `python3`, `wl-clipboard`, `cliphist`, `grim`, `imagemagick`, `libnotify`, `jq`, `ffmpeg` |
+| `devShells.<system>.default` | Dev shell with `odin`, `make` and every program the Shell and Pinboard wrappers put on PATH; the checkout's `saturnctl/build` comes first on PATH |
 
 ### Home Manager Module
 
@@ -60,6 +60,7 @@ Add Saturn to your flake inputs and import `homeManagerModules.default`:
 | `wallpaper.enable` | `bool` | `enable`, unless another Home Manager wallpaper service is on | Run `awww-daemon` with `saturn-wallpaper.service` on `graphical-session.target`, and install `awww` |
 | `wallpaper.package` | `package` | the Shell's bundled `awww` | `awww` package to run the daemon from |
 | `wallpaper.extraArgs` | `listOf str` | `[ ]` | Arguments given to `awww-daemon` |
+| `devCheckout` | `null or str` | `null` | Dev mode: run Saturn from this checkout (absolute path); see [Developing on NixOS](#developing-on-nixos) |
 | `systemd.enable` | `bool` | `enable` | Auto-start `saturn-shell.service` on `graphical-session.target` |
 | `extraPackages` | `listOf package` | `[ ]` | Extra optional packages installed alongside Saturn |
 
@@ -75,6 +76,35 @@ Update Pleamar and nixpkgs lock pins with:
 ```sh
 nix flake update pleamar
 ```
+
+### Developing on NixOS
+
+The flake builds from a copy of the repository in the Nix store, so to see your edits without a commit and a Home Manager switch each time, run Saturn from your checkout. Pleamar reloads scenes on save, so the Shell, Settings, Snap and Pinboard update live; saturnctl is compiled, so it takes a rebuild and a restart.
+
+**From a terminal (`nix develop` and `./run`).** The devShell has the same programs the packaged wrappers have, plus `odin` and `make`, and puts the checkout's `saturnctl/build` first on PATH:
+
+```sh
+systemctl --user stop saturn-shell saturnctl   # the Home Manager copies, if they are running
+nix develop
+./run daemon        # builds and runs saturnctl from the checkout; Ctrl-C, then again after a change
+./run shell         # in another terminal; also ./run settings, ./run snap, ./run pinboard
+```
+
+`./run` warns when the Home Manager service for what it starts is running too. To try a Daemon without stopping yours, give both the same test socket: `SATURNCTL_SOCKET=$XDG_RUNTIME_DIR/saturnctl-test.sock`.
+
+**From your session (`programs.saturn.devCheckout`).** Set it once and switch Home Manager:
+
+```nix
+programs.saturn.devCheckout = "/home/you/src/Saturn";   # a string, never copied into the store
+```
+
+The services, `saturn-shell`, `saturn-settings`, `saturn-snap`, `pinboard` and `saturnctl` on your PATH then run from the checkout:
+
+- Scenes reload on save. A new or changed `surface` still needs `systemctl --user restart saturn-shell`.
+- `make` in `saturnctl/` (inside `nix develop`) rebuilds the Daemon, and `saturnctl-dev.path` restarts `saturnctl.service` when the binary changes; the Shell resubscribes by itself. Until it is built there, the packaged saturnctl runs.
+- To switch worktrees without a rebuild, point `devCheckout` at a symlink (e.g. `~/.local/share/saturn-dev`), then `ln -sfn <worktree> ~/.local/share/saturn-dev` and `systemctl --user restart saturnctl-dev.path saturnctl saturn-shell`.
+
+Set it back to `null` to return to the packaged Shell.
 
 ## Non-Nix Systems
 
