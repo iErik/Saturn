@@ -3,6 +3,7 @@
 -- import, selection/z-order/dragging/deletion, and session/.pin persistence.
 
 local HELPER = "scripts/board.py"
+local sessions = require("sessions")(HELPER)
 local VIDEO_FEEDER = "scripts/video_feed.py"
 local NEW_WINDOW_SCRIPT = "scripts/new-window.sh"
 local MAX_ITEMS = 128
@@ -1192,6 +1193,11 @@ local function open_pin_file(path: string, from_startup: boolean?)
 	local gen = begin_file_load("Loading board…", disp_name)
 	run("python3", { HELPER, "unpack", path }, function(out, code)
 		if gen ~= file_load_gen then
+			-- A later open took over: the board unpacked here is shown nowhere.
+			local ok, res = pcall(json.decode, out or "")
+			if ok and type(res) == "table" and type(res.dir) == "string" then
+				sessions.retire(res.dir)
+			end
 			return
 		end
 		if from_startup then
@@ -1218,12 +1224,16 @@ local function open_pin_file(path: string, from_startup: boolean?)
 			show_hud(if from_startup then "Could not open board" else "Invalid .pin file")
 			return
 		end
+		local old_dir = work_dir
 		work_dir = res.dir
 		is_autosave = false
 		current_file = if type(res.current_file) == "string" then res.current_file else path
 		dirty = false
 		apply_board_state(res.board)
 		end_file_load(gen)
+		if old_dir ~= work_dir then
+			sessions.retire(old_dir)
+		end
 		if not from_startup then
 			local name = if type(res.name) == "string" and res.name ~= "" then res.name else disp_name
 			show_hud("Opened " .. name)
@@ -1329,8 +1339,11 @@ local function save_to_pin(dest_path: string)
 	save_in_flight = true
 	local was_autosave = is_autosave
 	local encoded = serialize_board()
+	local pack_dir = work_dir
+	sessions.reading(pack_dir)
 	run("python3", helper_args("pack", dest_path), function(out, code)
 		save_in_flight = false
+		sessions.done_reading(pack_dir)
 		if code ~= 0 or not out or out == "" then
 			show_hud("Could not save board")
 			return

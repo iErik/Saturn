@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Pinboard filesystem & image helper.
 
-Handles per-window isolated session directories (in $XDG_RUNTIME_DIR),
+Handles per-window isolated session directories (in $XDG_RUNTIME_DIR,
+deleted when the window switches boards or ends; see new_session_dir),
 global preferences in $XDG_DATA_HOME/pinboard/settings.json (defaulting to
 ~/.local/share/pinboard/settings.json), lossless image copying into images/,
 natural pixel dimension probing, and atomic board.json / .pin archive saves.
@@ -13,6 +14,8 @@ Subcommands:
                              --defer-open, return pending_open_file immediately
                              so the UI can display a loading state first); if
                              PINBOARD_BOARD_DIR is set, use that dir instead.
+                             First deletes the session dirs of windows no
+                             longer running.
                              Print JSON {dir, board, settings, current_file, is_autosave}.
   save                       Read board.json JSON from stdin; write atomically
                              into the active working directory.
@@ -21,6 +24,9 @@ Subcommands:
                              lossless .pin ZIP archive atomically.
   unpack <src.pin>           Unpack a .pin archive into a fresh session working
                              dir and print JSON {ok, dir, board, current_file}.
+  drop-session <dir>         Delete <dir> if it is a session dir of the window
+                             running this helper (its marker says so); print
+                             JSON {ok}. Anything else is left alone.
   probe <path>               Print JSON {ok, w, h, name} for an image file.
   import-file <src> <id>     Losslessly copy <src> (path or file:// URI) into
                              images/<id>.<ext> and print JSON metadata.
@@ -112,10 +118,194 @@ def autosave_dir(override_arg: str | None = None) -> Path:
     return config_root() / "autosave"
 
 
+# Session directories are temporary: one per board a Pinboard window has open,
+# made by this helper and deleted by it. Each holds a marker naming the window
+# that owns it: the pleamar process that runs the helper (its parent), by PID,
+# start time and boot, so a reused PID is never taken for the owner. Only a
+# directory directly in session_base(), named SESSION_PREFIX*, with a readable
+# marker is ever deleted; anything else (PINBOARD_BOARD_DIR, autosave/, a
+# session made before markers existed) is left alone.
+SESSION_PREFIX = "pinboard-session-"
+SESSION_MARKER = ".pinboard-session"
+
+
+def session_base() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR", "").strip() or tempfile.gettempdir())
+
+
+def boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except OSError:
+        return ""
+
+
+def process_start(pid: int) -> int | None:
+    """The process's start time in clock ticks since boot, or None if it's gone."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        # Field 22; the command name (field 2) may hold spaces and parentheses.
+        return int(stat.rsplit(")", 1)[1].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def owner_of_helper() -> dict | None:
+    """The window running this helper: pleamar runs it as a direct child."""
+    pid = os.getppid()
+    start = process_start(pid)
+    if pid <= 1 or start is None:
+        return None
+    return {"pid": pid, "start": start, "boot": boot_id()}
+
+
+def owner_alive(owner: dict) -> bool:
+    if owner.get("boot") != boot_id():
+        return False
+    pid = owner.get("pid")
+    return isinstance(pid, int) and pid > 1 and process_start(pid) == owner.get("start")
+
+
+def is_session_path(path: Path) -> bool:
+    """Whether `path` is where this helper puts session directories (whether
+    or not it exists): directly in session_base(), named SESSION_PREFIX*."""
+    try:
+        return path.name.startswith(SESSION_PREFIX) and path.parent.resolve() == session_base().resolve()
+    except OSError:
+        return False
+
+
+def read_session_owner(path: Path) -> dict | None:
+    """The owner recorded in a Pinboard session directory, or None if `path`
+    is not one (wrong place or name, a symlink, no readable marker)."""
+    try:
+        if not is_session_path(path) or path.is_symlink() or not path.is_dir():
+            return None
+        marker = path / SESSION_MARKER
+        if marker.is_symlink() or not marker.is_file():
+            return None
+        owner = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(owner, dict) or not isinstance(owner.get("pid"), int):
+        return None
+    return owner
+
+
+def same_owner(a: dict | None, b: dict | None) -> bool:
+    if a is None or b is None:
+        return False
+    return all(a.get(k) == b.get(k) for k in ("pid", "start", "boot"))
+
+
+def prune_sessions(only_owner: dict | None = None) -> list[str]:
+    """Delete session directories whose owner is no longer running (only those
+    of `only_owner`, if given). A live window's sessions are never touched."""
+    removed = []
+    try:
+        entries = list(session_base().iterdir())
+    except OSError:
+        return removed
+    for path in entries:
+        if not path.name.startswith(SESSION_PREFIX):
+            continue
+        owner = read_session_owner(path)
+        if owner is None or owner_alive(owner):
+            continue
+        if only_owner is not None and not same_owner(owner, only_owner):
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        removed.append(str(path))
+    return removed
+
+
+def wait_for_exit(pid: int, start: int):
+    import select
+    import time
+
+    try:
+        fd = os.pidfd_open(pid)
+    except (AttributeError, OSError):
+        fd = None
+    if fd is None:
+        while process_start(pid) == start:
+            time.sleep(2)
+        return
+    try:
+        # The PID may have been reused before the pidfd was opened.
+        if process_start(pid) == start:
+            poller = select.poll()
+            poller.register(fd, select.POLLIN)
+            poller.poll()
+    finally:
+        os.close(fd)
+
+
+def start_session_reaper(owner: dict):
+    """Start, once per window, a process that waits for the window to end and
+    then deletes its session directories. pleamar ends what its logic started
+    when it quits, with SIGKILL, so nothing it started can clean up on the way
+    out; a process that has left pleamar's session is not ended. This catches
+    every way a window ends, a crash or the Compositor closing it included.
+    What it misses (the reaper killed with the whole cgroup, /tmp kept across a
+    reboot) the next start prunes."""
+    try:
+        pid = os.fork()
+    except OSError:
+        return
+    if pid > 0:
+        os.waitpid(pid, 0)
+        return
+    try:
+        # First child: leave pleamar's session and fork again, so the reaper is
+        # nobody's child and outlives the window.
+        os.setsid()
+        if os.fork() > 0:
+            os._exit(0)
+        import socket
+
+        # pleamar reads the helper's output until every copy of it is closed.
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
+        os.closerange(3, 1 << 16)
+        os.chdir("/")
+        # One reaper per window: an abstract socket name is released when its
+        # holder dies, so it needs no file and can't be left behind.
+        lock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        lock.bind(f"\0pinboard-reaper-{owner['boot']}-{owner['pid']}-{owner['start']}")
+        wait_for_exit(owner["pid"], owner["start"])
+        prune_sessions(only_owner=owner)
+    except BaseException:
+        pass
+    os._exit(0)
+
+
 def new_session_dir() -> Path:
-    base = Path(os.environ.get("XDG_RUNTIME_DIR", "").strip() or tempfile.gettempdir())
+    base = session_base()
     base.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix="pinboard-session-", dir=str(base)))
+    path = Path(tempfile.mkdtemp(prefix=SESSION_PREFIX, dir=str(base)))
+    owner = owner_of_helper()
+    if owner is not None:
+        # Written whole, then renamed into place: a marker is never half there.
+        tmp = path / (SESSION_MARKER + ".tmp")
+        tmp.write_text(json.dumps(owner) + "\n", encoding="utf-8")
+        os.replace(tmp, path / SESSION_MARKER)
+        start_session_reaper(owner)
+    return path
+
+
+def drop_session_dir(raw: str) -> bool:
+    """Delete a session directory of the window running this helper. Refuses
+    anything else: another window's, one without a marker, not a session."""
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        return False
+    owner = read_session_owner(path)
+    if owner is None or not same_owner(owner, owner_of_helper()):
+        return False
+    shutil.rmtree(path, ignore_errors=True)
+    return not path.exists()
 
 
 def resolve_board_items(root: Path, board: dict | None) -> dict | None:
@@ -163,11 +353,23 @@ def unpack_pin_archive(pin_path: Path) -> tuple[Path, dict]:
     if not pin_path.is_file():
         raise FileNotFoundError(f"not found: {pin_path}")
     dest = new_session_dir()
-    images_dir = ensure_dirs(dest)
-    dest_res = dest.resolve()
-    images_res = images_dir.resolve()
-    board = None
+    # A board that fails to open leaves no session behind.
+    try:
+        images_dir = ensure_dirs(dest)
+        board = extract_pin_archive(pin_path, dest, images_dir.resolve())
+        if not isinstance(board, dict):
+            raise ValueError("archive is missing board.json")
+        resolve_board_items(dest, board)
+        # Also persist the unpacked manifest inside the session dir for consistency.
+        (dest / "board.json").write_text(json.dumps(board, indent=2) + "\n", encoding="utf-8")
+    except BaseException:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
+    return dest, board
 
+
+def extract_pin_archive(pin_path: Path, dest: Path, images_res: Path):
+    board = None
     with zipfile.ZipFile(pin_path, "r") as zf:
         for info in zf.infolist():
             if info.is_dir():
@@ -188,15 +390,7 @@ def unpack_pin_archive(pin_path: Path) -> tuple[Path, dict]:
                     continue
                 with zf.open(info, "r") as src_fp, target.open("wb") as dst_fp:
                     shutil.copyfileobj(src_fp, dst_fp)
-
-    if not isinstance(board, dict):
-        shutil.rmtree(dest, ignore_errors=True)
-        raise ValueError("archive is missing board.json")
-
-    resolve_board_items(dest, board)
-    # Also persist the unpacked manifest inside the session dir for consistency.
-    (dest / "board.json").write_text(json.dumps(board, indent=2) + "\n", encoding="utf-8")
-    return dest, board
+    return board
 
 
 def read_global_settings():
@@ -210,6 +404,10 @@ def read_global_settings():
 
 
 def ensure_dirs(root: Path) -> Path:
+    if is_session_path(root) and not root.is_dir():
+        # A session dropped while a write to it was still on its way: don't
+        # bring it back, with no marker and nobody to delete it.
+        raise FileNotFoundError(f"session directory is gone: {root}")
     images = root / "images"
     images.mkdir(parents=True, exist_ok=True)
     return images
@@ -549,6 +747,9 @@ def normalize_source_path(raw: str) -> Path | None:
 
 
 def cmd_init(defer_open: bool = False):
+    # Sessions of windows that ended without their reaper (see
+    # start_session_reaper); a running window's are left alone.
+    prune_sessions()
     settings = read_global_settings()
     open_env = os.environ.get("PINBOARD_OPEN_FILE", "").strip()
     if open_env:
@@ -715,6 +916,10 @@ def cmd_clone_session(work_dir: str | None = None):
     if src_board.is_file():
         shutil.copy2(src_board, dst / "board.json")
     print(json.dumps({"ok": True, "dir": str(dst)}))
+
+
+def cmd_drop_session(raw: str):
+    print(json.dumps({"ok": drop_session_dir(raw)}))
 
 
 def cmd_unpack(src_raw: str):
@@ -1101,6 +1306,8 @@ def main():
         cmd_clone_session(work_dir)
     elif cmd == "unpack" and len(args) >= 2:
         cmd_unpack(args[1])
+    elif cmd == "drop-session" and len(args) >= 2:
+        cmd_drop_session(args[1])
     elif cmd == "probe" and len(args) >= 2:
         cmd_probe(args[1])
     elif cmd == "import-file" and len(args) >= 3:
