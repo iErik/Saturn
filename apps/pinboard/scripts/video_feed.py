@@ -19,10 +19,11 @@ decode height while keeping aspect ratio intact:
       using a single fast `ffmpeg` pass and prints JSON mapping frame numbers
       to cached file paths. Already-cached chunks return immediately.
 
-  drop-thumbs <dir> [frame...]
+  drop-thumbs <dir> (--all | frame...)
       Deletes the named frames' thumbnails from a video's thumbnail directory
-      (one that `thumbs` printed), or the whole directory when no frame is
-      named. Anything outside $XDG_RUNTIME_DIR/pinboard-thumbs/ is left alone.
+      (one that `thumbs` printed), or with `--all` the whole directory. With
+      neither, it deletes nothing. Anything outside
+      $XDG_RUNTIME_DIR/pinboard-thumbs/ is left alone.
 
   export <path> <pos_sec> <dest_png>
       Extracts a single exact frame at full native resolution as a lossless
@@ -433,7 +434,7 @@ def run_drop_thumbs(dir_raw: str, frames: list[str]) -> None:
             return
     except OSError:
         return
-    if not frames:
+    if frames == ["--all"]:
         shutil.rmtree(target, ignore_errors=True)
         return
     for raw in frames:

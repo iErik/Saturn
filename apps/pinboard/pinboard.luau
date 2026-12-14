@@ -518,6 +518,7 @@ publish_filmstrip = function(fetch_chunks: boolean?)
 		film_item_id = nil
 		film_last_active_frame = -1
 		model.filmstrip = {}
+		film_thumbs.show()
 		return
 	end
 
@@ -542,8 +543,7 @@ publish_filmstrip = function(fetch_chunks: boolean?)
 	local first_frame = math.max(0, math.floor(film_scroll_px / FILM_STEP))
 	local vis_count = math.min(FILM_MAX_SLOTS, math.ceil(vp_w / FILM_STEP) + 2)
 	local last_frame = math.min(total - 1, first_frame + vis_count - 1)
-	film_thumbs.touch(it.abs, first_frame)
-	film_thumbs.touch(it.abs, last_frame)
+	film_thumbs.show(it.abs, first_frame, last_frame)
 
 	local rows = {}
 	for f = first_frame, last_frame do
@@ -1553,6 +1553,8 @@ local function restore_snapshot(snap: HistorySnapshot)
 	end
 
 	items = next_items
+	-- The thumbnails of the videos no item shows any more (as delete_selected).
+	film_thumbs.retain(items)
 	selected_ids = {}
 	for id, v in snap.selected_ids do
 		if v and target_ids[id] then
@@ -1965,20 +1967,11 @@ local function delete_selected()
 	push_undo(capture_snapshot("Delete"))
 	items = kept
 	clear_all_selection()
+	-- The thumbnails of the videos no item shows any more.
+	film_thumbs.retain(items)
 	for _, removed in removed_list do
 		if removed.is_video then
 			close_video_stream(removed)
-			-- Its thumbnails, unless another item shows the same file.
-			local shared_file = false
-			for _, k in kept do
-				if k.abs == removed.abs then
-					shared_file = true
-					break
-				end
-			end
-			if not shared_file then
-				film_thumbs.drop(removed.abs)
-			end
 			if scrub and scrub.item_id == removed.id then
 				scrub = nil
 				fact.vid_scrubbing = false
