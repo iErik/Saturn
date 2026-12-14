@@ -81,6 +81,8 @@ event_fd :: proc(b: Backend) -> linux.Fd {
 
 // on_readable drains the event connection. dirty means the Compositor Model
 // may have changed; alive is false once the Compositor closed the connection.
+// An event line too long to keep is dropped by the Backend (eventlines), which
+// reports dirty so the whole Compositor Model is reloaded; that ends nothing.
 on_readable :: proc(b: Backend) -> (dirty: bool, alive: bool) {
 	switch v in b {
 	case ^niri.Niri:         return niri.on_readable(v)

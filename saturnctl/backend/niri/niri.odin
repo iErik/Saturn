@@ -12,6 +12,7 @@ import "core:strconv"
 import "core:strings"
 import "core:sys/linux"
 
+import "../../eventlines"
 import "../../jsonx"
 import "../../model"
 import "../../protocol"
@@ -25,14 +26,14 @@ MAX_REPLY          :: 16 << 20
 // full lists it sends when the stream starts and on bulk changes
 // (WindowsChanged, WorkspacesChanged): the same data as a "Windows" reply, a
 // few hundred bytes per Window, so tens of KiB in practice. The cap matches
-// MAX_REPLY, which already bounds that reply; a longer line means the stream
-// is broken.
+// MAX_REPLY, which already bounds that reply. A longer line is dropped (see
+// on_readable), not kept.
 MAX_EVENT_LINE :: MAX_REPLY
 
 Niri :: struct {
 	socket_path: string,
 	event_fd:    linux.Fd, // -1 until start_events succeeds
-	event_buf:   [dynamic]u8,
+	events:      eventlines.Lines,
 }
 
 create :: proc(socket_path: string) -> ^Niri {
@@ -46,7 +47,7 @@ destroy :: proc(n: ^Niri) {
 	if n.event_fd >= 0 {
 		linux.close(n.event_fd)
 	}
-	delete(n.event_buf)
+	eventlines.destroy(&n.events)
 	delete(n.socket_path)
 	free(n)
 }
@@ -142,7 +143,10 @@ event_fd :: proc(n: ^Niri) -> linux.Fd {
 }
 
 // on_readable drains the event stream. dirty means the Compositor Model may
-// have changed; alive is false once niri closed the connection.
+// have changed; alive is false once niri closed the connection. An event line
+// longer than MAX_EVENT_LINE is dropped, with a warning, and the stream goes
+// on: dirty is then true, so the Daemon reloads the whole Compositor Model and
+// misses nothing the event said.
 on_readable :: proc(n: ^Niri) -> (dirty: bool, alive: bool) {
 	chunk: [8192]u8
 	for {
@@ -156,45 +160,18 @@ on_readable :: proc(n: ^Niri) -> (dirty: bool, alive: bool) {
 		if err != .NONE || r == 0 {
 			return dirty, false
 		}
-		changed, ok := feed_events(&n.event_buf, chunk[:r])
+		changed, dropped := eventlines.feed(&n.events, chunk[:r], MAX_EVENT_LINE, line_is_relevant)
 		dirty ||= changed
-		if !ok {
-			log.errorf("niri sent an event line longer than %d bytes; dropping the event stream", MAX_EVENT_LINE)
-			return dirty, false
+		if dropped {
+			log.warnf("niri sent an event line longer than %d bytes; dropped it and reloading the Compositor Model", MAX_EVENT_LINE)
 		}
 	}
 	return dirty, true
 }
 
-// feed_events appends data to buf, the event bytes not yet split into lines,
-// and consumes every complete line. dirty means one of them can change the
-// Compositor Model. ok is false once a line, complete or not, is longer than
-// max_line: the stream is then broken and buf is cleared. Between calls buf
-// holds at most one unterminated line, so it never grows past max_line plus
-// one read.
-feed_events :: proc(buf: ^[dynamic]u8, data: []u8, max_line := MAX_EVENT_LINE) -> (dirty: bool, ok: bool) {
-	scanned := len(buf) // the unterminated line kept from earlier has no '\n'
-	append(buf, ..data)
-	start := 0
-	for i in scanned ..< len(buf) {
-		if buf[i] != '\n' {
-			continue
-		}
-		if i - start > max_line {
-			clear(buf)
-			return dirty, false
-		}
-		if event_is_relevant(event_name(string(buf[start:i]))) {
-			dirty = true
-		}
-		start = i + 1
-	}
-	remove_range(buf, 0, start)
-	if len(buf) > max_line {
-		clear(buf)
-		return dirty, false
-	}
-	return dirty, true
+// line_is_relevant says whether an event line may change the Compositor Model.
+line_is_relevant :: proc(line: string) -> bool {
+	return event_is_relevant(event_name(line))
 }
 
 focus_window :: proc(n: ^Niri, id: string) -> Maybe(protocol.Error) {

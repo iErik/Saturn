@@ -13,6 +13,7 @@ import "core:strconv"
 import "core:strings"
 import "core:sys/linux"
 
+import "../../eventlines"
 import "../../jsonx"
 import "../../model"
 import "../../protocol"
@@ -22,15 +23,17 @@ REQUEST_TIMEOUT_MS :: 2000
 
 // MAX_EVENT_LINE caps one line of the event socket, and so the event buffer,
 // which holds at most one unterminated line. Hyprland's events are one
-// "name>>data" line with a few fields and at most a Window title (a Wayland
-// message, so a few KiB), so 1 MiB is far more than any real event; a longer
-// line means the stream is broken.
+// "name>>data" line with a few fields and at most a Window title, so 1 MiB is
+// far more than any real one. Still, a title can be longer (an XWayland
+// Window's is an X11 property of any size), and any program in the Session
+// can send a `custom>>` event of any size, so a longer line is dropped (see
+// on_readable), not taken as a broken stream.
 MAX_EVENT_LINE :: 1 << 20
 
 Hyprland :: struct {
 	dir:       string, // instance directory: $XDG_RUNTIME_DIR/hypr/<signature>
 	event_fd:  linux.Fd,
-	event_buf: [dynamic]u8,
+	events:    eventlines.Lines,
 }
 
 create :: proc(instance_dir: string) -> ^Hyprland {
@@ -44,7 +47,7 @@ destroy :: proc(h: ^Hyprland) {
 	if h.event_fd >= 0 {
 		linux.close(h.event_fd)
 	}
-	delete(h.event_buf)
+	eventlines.destroy(&h.events)
 	delete(h.dir)
 	free(h)
 }
@@ -122,7 +125,10 @@ event_fd :: proc(h: ^Hyprland) -> linux.Fd {
 }
 
 // on_readable drains the event socket. dirty means the Compositor Model may
-// have changed; alive is false once Hyprland closed the connection.
+// have changed; alive is false once Hyprland closed the connection. An event line
+// longer than MAX_EVENT_LINE is dropped, with a warning, and the stream goes
+// on: dirty is then true, so the Daemon reloads the whole Compositor Model and
+// misses nothing the event said.
 on_readable :: proc(h: ^Hyprland) -> (dirty: bool, alive: bool) {
 	chunk: [8192]u8
 	for {
@@ -136,45 +142,18 @@ on_readable :: proc(h: ^Hyprland) -> (dirty: bool, alive: bool) {
 		if err != .NONE || r == 0 {
 			return dirty, false
 		}
-		changed, ok := feed_events(&h.event_buf, chunk[:r])
+		changed, dropped := eventlines.feed(&h.events, chunk[:r], MAX_EVENT_LINE, line_is_relevant)
 		dirty ||= changed
-		if !ok {
-			log.errorf("Hyprland sent an event line longer than %d bytes; dropping the event stream", MAX_EVENT_LINE)
-			return dirty, false
+		if dropped {
+			log.warnf("Hyprland sent an event line longer than %d bytes; dropped it and reloading the Compositor Model", MAX_EVENT_LINE)
 		}
 	}
 	return dirty, true
 }
 
-// feed_events appends data to buf, the event bytes not yet split into lines,
-// and consumes every complete line. dirty means one of them can change the
-// Compositor Model. ok is false once a line, complete or not, is longer than
-// max_line: the stream is then broken and buf is cleared. Between calls buf
-// holds at most one unterminated line, so it never grows past max_line plus
-// one read.
-feed_events :: proc(buf: ^[dynamic]u8, data: []u8, max_line := MAX_EVENT_LINE) -> (dirty: bool, ok: bool) {
-	scanned := len(buf) // the unterminated line kept from earlier has no '\n'
-	append(buf, ..data)
-	start := 0
-	for i in scanned ..< len(buf) {
-		if buf[i] != '\n' {
-			continue
-		}
-		if i - start > max_line {
-			clear(buf)
-			return dirty, false
-		}
-		if event_is_relevant(event_name(string(buf[start:i]))) {
-			dirty = true
-		}
-		start = i + 1
-	}
-	remove_range(buf, 0, start)
-	if len(buf) > max_line {
-		clear(buf)
-		return dirty, false
-	}
-	return dirty, true
+// line_is_relevant says whether an event line may change the Compositor Model.
+line_is_relevant :: proc(line: string) -> bool {
+	return event_is_relevant(event_name(line))
 }
 
 focus_window :: proc(h: ^Hyprland, id: string) -> Maybe(protocol.Error) {
