@@ -35,8 +35,10 @@ end
 -- The Control Center's motion
 ---------------------------------------------------------------------------
 
--- How long the Control Center's glass takes to grow, shrink or change page.
-local GROW_MS = 390
+-- How long the Control Center's glass takes to grow, shrink or change page
+-- (glass.plm: `grow` ~220 ms, `panel_h` ~170 ms).
+local GROW_MS = 310
+local RESIZE_MS = 260
 
 -- What closing the Control Center does (defined with its handlers, below).
 local cc_closed: () -> ()
@@ -47,28 +49,73 @@ local ln_closed: () -> ()
 
 -- `cc_moving` holds the glass's screenshots while the Control Center grows,
 -- shrinks, changes page or resizes (saturn.plm); each move extends it.
--- Take the single open-panel capture only after the 300 ms glass animation has
--- settled so `wlr-screencopy` never sees a 1-frame-lagged moving edge.
-local PEEK_AT_MS, PEEK_MS = 315, 65
+-- Take an early peek near the end of the motion so tall pages get fresh
+-- backdrop fast, plus one settled peek once the spring rests in case
+-- Pleamar's unmix check (`backdrop_check.wgsl`) refused the mid-motion frame.
+local PEEK_AT_MS, PEEK_MS = 235, 80
+local RESIZE_PEEK_AT_MS = 185
 local moving_token = 0
-local function moving()
+local moving_until = 0
+local backdrop = { peek = 0, scene = 0, sig = "" }
+
+local function peek_backdrop(ms: number)
+	if not (fact.cc_open or fact.toolbar_open or fact.notif_open) then
+		return
+	end
+	backdrop.peek += 1
+	local pt = backdrop.peek
+	fact.cc_peek = true
+	after(ms, function()
+		if pt == backdrop.peek then
+			fact.cc_peek = false
+		end
+	end)
+end
+
+-- While a panel is open, `lens hold` cancels Pleamar's damage watch so hover
+-- animations cannot flicker the glass. Refresh the backdrop once the
+-- Compositor's workspace/window transition has settled (~340 ms).
+local function schedule_backdrop_refresh()
+	backdrop.scene += 1
+	local st = backdrop.scene
+	after(340, function()
+		if st == backdrop.scene and not fact.cc_moving then
+			peek_backdrop(160)
+		end
+	end)
+end
+
+local function moving(fast: boolean?)
+	local now = os.clock()
+	local quick = fast == true and now >= moving_until
+	local peek_at = if quick then RESIZE_PEEK_AT_MS else PEEK_AT_MS
+	local dur = if quick then RESIZE_MS else GROW_MS
+	local end_at = now + dur / 1000
+	if end_at > moving_until then
+		moving_until = end_at
+	end
 	moving_token += 1
+	backdrop.peek += 1
 	local token = moving_token
 	fact.cc_moving = true
 	fact.cc_peek = false
 	-- One screenshot near the end of the motion, if it leaves something
 	-- open (saturn.plm, `cc_peek`).
-	after(PEEK_AT_MS, function()
-		if token == moving_token and (fact.cc_open or fact.toolbar_open or fact.notif_open) then
-			fact.cc_peek = true
-			after(PEEK_MS, function()
-				fact.cc_peek = false
-			end)
+	after(peek_at, function()
+		if token == moving_token then
+			peek_backdrop(PEEK_MS)
 		end
 	end)
-	after(GROW_MS, function()
+	after(dur, function()
 		if token == moving_token then
 			fact.cc_moving = false
+		end
+	end)
+	-- Backup capture once the glass is stationary so `backdrop_check.wgsl`
+	-- cannot leave a stale backdrop if the mid-motion capture was refused.
+	after(dur + 90, function()
+		if token == moving_token and not fact.cc_moving then
+			peek_backdrop(160)
 		end
 	end)
 end
@@ -190,7 +237,7 @@ local seen_next = 0
 -- per Window, in the order of niri's columns (left to right, then top to
 -- bottom within a column), floating Windows after them; returns how many
 -- each copy shows.
-local function publish_dock(by_name: { [string]: number }): { number }
+local function publish_dock(by_name: { [string]: number }): ({ number }, string)
 	local active_ws: { [string]: number } = {} -- Workspace id -> screen index
 	for _, w in workspaces do
 		local scr = by_name[w.output]
@@ -259,10 +306,15 @@ local function publish_dock(by_name: { [string]: number }): { number }
 	for i = 1, MAX_SCREENS do
 		counts[i] = 0
 	end
+	local sig = {}
 	for _, r in rows do
 		counts[r.scr + 1] += 1
+		table.insert(sig, tostring(r.scr) .. ":" .. tostring(r.id) .. ":" .. tostring(r.column) .. ":" .. tostring(r.row) .. (if r.focused then "*" else ""))
 	end
-	return counts
+	if has_settings_win then
+		table.insert(sig, "s" .. (if settings_is_focused then "*" else ""))
+	end
+	return counts, table.concat(sig, ",")
 end
 
 function publish_workspaces()
@@ -290,21 +342,33 @@ function publish_workspaces()
 
 	-- Per monitor copy: how many Workspaces it shows, the place (from 0) of
 	-- the active one, which its indicator glides to, and how many dock icons.
-	local docks = publish_dock(by_name)
+	local docks, dock_sig = publish_dock(by_name)
 	local strips = {}
 	for i = 1, MAX_SCREENS do
 		strips[i] = { n = 0, active = -1, dock_n = docks[i] }
 	end
+	local ws_sig = {}
 	for _, row in rows do
 		local strip = strips[row.scr + 1]
 		if strip then
 			if row.active then
 				strip.active = strip.n
+				table.insert(ws_sig, tostring(row.scr) .. ":" .. tostring(row.id))
 			end
 			strip.n += 1
 		end
 	end
 	model.strip = strips
+
+	-- Refresh the held backdrop when an active Workspace or its Window layout
+	-- changes (ignoring title-only updates and empty pre-state publishes).
+	local sig = table.concat(ws_sig, ",") .. "|" .. dock_sig
+	if #ws_sig > 0 then
+		if backdrop.sig ~= "" and sig ~= backdrop.sig then
+			schedule_backdrop_refresh()
+		end
+		backdrop.sig = sig
+	end
 end
 
 local RETRY_MIN, RETRY_MAX = 1000, 10000

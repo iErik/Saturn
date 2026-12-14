@@ -127,7 +127,8 @@ scene Saturn {
     fact cc_open = false
     fact cc_screen = -1
     fact cc_page: main | wifi | bluetooth | sound | clipboard | calendar | emoji | launcher = main
-    let cc_here = cc_open and cc_screen == screen.index
+    let cc_this = cc_screen == screen.index
+    let cc_here = cc_open and cc_this
     // The toolbar: a second level of the pill, above it, opened by the
     // toolbar button on one monitor (toolbar/toolbar.plm). It and the Control
     // Center close each other.
@@ -280,13 +281,13 @@ scene Saturn {
     // once it has closed. The logic raises `cc_moving` while it opens,
     // closes, changes page or resizes.
     fact cc_moving = false
-    // `cc_peek` lets one screenshot through near the end of a motion that
-    // leaves something open (saturn.luau, `moving()`): a single screenshot
-    // reaches only about 230 px above the glass, whatever the frosting's
-    // `reach:` says, so the one taken closed cannot cover a tall page (a long
-    // Wi-Fi list, the clipboard page above the toolbar). Taken while the
-    // panel still grows and its contents still fade in, the change is lost
-    // in the motion.
+    // `cc_peek` lets a fresh screenshot through near the end of a motion that
+    // leaves something open, once the glass rests (saturn.luau, `moving()`),
+    // and after a Workspace or Window layout change behind an open panel
+    // (`schedule_backdrop_refresh()`). A single screenshot taken closed reaches
+    // only about 230 px above the glass, whatever the frosting's `reach:` says,
+    // so it cannot cover a tall page; and while `lens hold` is active, Pleamar
+    // cancels its damage watch until `cc_peek` briefly releases it.
     fact cc_peek = false
     // Not while picking: the magnifier shows what is behind it as it is.
     lens hold while (cc_open or toolbar_open or notif_open or cc_moving) and not cc_peek and not picking

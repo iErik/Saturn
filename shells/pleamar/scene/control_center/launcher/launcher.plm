@@ -6,10 +6,11 @@
 
 part Launcher {
     // The list's height glides to the one the logic settles on, with the
-    // glass (`panel_h`, glass.plm, also 300 ms): set at once, the page grew
-    // in a step under a glass still gliding, and every row jumped.
-    prop ln_view_h = 36 ~300ms
-    follow ln_view_h = ln_list_h
+    // glass (`panel_h`, glass.plm, also 170 ms): set at once, the page grew
+    // in a step under a glass still gliding, and every row jumped. Gated to
+    // the active monitor copy so other monitors stay asleep.
+    prop ln_view_h = 36 ~170ms
+    follow ln_view_h = if(cc_this, ln_list_h, ln_view_h)
 
     group {
         size: ln_inner, ln_view_h

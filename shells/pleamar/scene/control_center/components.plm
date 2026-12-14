@@ -77,8 +77,8 @@ part CcComponents {
     component LnStripCell(ch: text, i: number) {
         size: 44, ln_strip_h
         prop hover = 0 ~quick
-        box { from: 2, 2; size: 40, 40; corner: 12; color: veil; opacity: if(ln_sel == i, 100%, 70% * hover) }
-        box { from: 2, 2; size: 40, 40; corner: 12; stroke: 1.2; color: accent; opacity: if(ln_sel == i, 70%, 0) }
+        box { show: ln_sel == i or hover > 0.01; from: 2, 2; size: 40, 40; corner: 12; color: veil; opacity: if(ln_sel == i, 100%, 70% * hover) }
+        box { show: ln_sel == i; from: 2, 2; size: 40, 40; corner: 12; stroke: 1.2; color: accent; opacity: 70% }
         text ch { at: 22, ln_strip_h / 2; anchor: center; size: 24; family: "Noto Color Emoji" }
         zone box hit { from: 2, 2; size: 40, 40; corner: 12; cursor: pointer; label: "Emoji" }
         on enter hit { hover: 1 }
@@ -104,8 +104,8 @@ part CcComponents {
         // A result or a calculation.
         group {
             show: kind == 1 or kind == 2
-            box { from: 0, 0; size: ln_inner, h; corner: 12; color: veil; opacity: if(on, 100%, 55% * hover) }
-            box { from: 0, 0; size: ln_inner, h; corner: 12; stroke: 1; color: accent; opacity: if(on, 45%, 0) }
+            box { show: on or hover > 0.01; from: 0, 0; size: ln_inner, h; corner: 12; color: veil; opacity: if(on, 100%, 55% * hover) }
+            box { show: on; from: 0, 0; size: ln_inner, h; corner: 12; stroke: 1; color: accent; opacity: 45% }
             image pic { at: 10, (h - 28) / 2; size: 28, 28; fit: contain; show: has_icon }
             group {
                 show: not has_icon
@@ -157,7 +157,7 @@ part CcComponents {
         size: ln_tile_w, ln_tile_h
         prop hover = 0 ~quick
         box { from: 0, 0; size: ln_tile_w, ln_tile_h; corner: 12; color: veil; opacity: if(ln_sel == i, 100%, 45% + 55% * hover) }
-        box { from: 0, 0; size: ln_tile_w, ln_tile_h; corner: 12; stroke: 1.2; color: accent; opacity: if(ln_sel == i, 70%, 0) }
+        box { show: ln_sel == i; from: 0, 0; size: ln_tile_w, ln_tile_h; corner: 12; stroke: 1.2; color: accent; opacity: 70% }
         text ch { at: ln_tile_w / 2, 25; anchor: center; size: 24; family: "Noto Color Emoji" }
         text name { at: ln_tile_w / 2, 50; anchor: center; width: ln_tile_w - 10; lines: 1; align: center; size: 10.5; family: "Geist"; color: ink_dim }
         zone box hit { from: 0, 0; size: ln_tile_w, ln_tile_h; corner: 12; cursor: pointer; label: name }

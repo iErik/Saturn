@@ -19,9 +19,11 @@ return function(shared)
 	local LN_LIST_MAX, LN_EMPTY_H = 360, 36
 	local LN_ROWS_MAX = 64
 	local LN_TILES_MAX = 400
-	-- How long typing must pause before the list's height follows it, and
-	-- before qalc is asked.
-	local LN_SETTLE_MS = 120
+	-- How long typing must pause before the list's height follows it (short
+	-- enough to feel immediate while still coalescing key repeat), and before
+	-- qalc is spawned. Tab switches and Escape resize immediately.
+	local LN_SETTLE_MS = 45
+	local LN_CALC_MS = 120
 	local LN_CONFIRM_MS = 4000
 	local LN_RATES_EVERY = 7 * 24 * 3600
 	local LN_RECENT_EMOJI = 24
@@ -75,12 +77,11 @@ return function(shared)
 	end
 
 	-- 1: the name starts with the search; 2: a word of the name does; 3: else.
-	local function ln_rank(name: string, q: string, words: { string }): number
-		local n = string.lower(name)
-		if string.sub(n, 1, #q) == q then
+	local function ln_rank(lower: string, name_hay: string, q: string, words: { string }): number
+		if string.sub(lower, 1, #q) == q then
 			return 1
 		end
-		if words[1] and string.find(ln_hay(name), " " .. words[1], 1, true) then
+		if words[1] and string.find(name_hay, " " .. words[1], 1, true) then
 			return 2
 		end
 		return 3
@@ -97,6 +98,8 @@ return function(shared)
 				table.insert(list, {
 					id = a.id or name,
 					name = name,
+					lower = string.lower(name),
+					name_hay = ln_hay(name),
 					about = if type(about) == "string" then about else "",
 					icon = if type(a.icon) == "string" and a.icon ~= "" then a.icon else shared.generic_icon,
 					exec = a.exec,
@@ -105,6 +108,9 @@ return function(shared)
 			end
 		end
 		ln_apps = list
+	end
+	if #shared.apps() > 0 then
+		ln_index_apps()
 	end
 
 	local function ln_used(id: string): number
@@ -230,7 +236,7 @@ return function(shared)
 			local found = {}
 			for _, a in ln_apps do
 				if #words == 0 or ln_match(a.hay, words) then
-					table.insert(found, { a = a, rank = if #words == 0 then 1 else ln_rank(a.name, q.q, words), used = ln_used(a.id) })
+					table.insert(found, { a = a, rank = if #words == 0 then 1 else ln_rank(a.lower, a.name_hay, q.q, words), used = ln_used(a.id) })
 				end
 			end
 			table.sort(found, function(x, z)
@@ -240,7 +246,7 @@ return function(shared)
 				if x.used ~= z.used then
 					return x.used > z.used
 				end
-				return string.lower(x.a.name) < string.lower(z.a.name)
+				return x.a.lower < z.a.lower
 			end)
 			local out = {}
 			for i = 1, math.min(#found, max) do
@@ -461,14 +467,14 @@ return function(shared)
 		end
 	end
 
-	-- The list's height follows its rows once typing pauses (each change moves
-	-- the glass, and the glass holds its backdrop while it moves).
+	-- The list's height follows its rows immediately on discrete actions (tab
+	-- switch, open, clear) and after a brief pause while typing.
 	local function ln_settle(now: boolean)
 		ln_settle_token += 1
 		local token = ln_settle_token
 		local function apply()
 			if token == ln_settle_token and ln_active and fact.ln_list_h ~= ln_want_h then
-				shared.moving()
+				shared.moving(true)
 				fact.ln_list_h = ln_want_h
 			end
 		end
@@ -489,7 +495,7 @@ return function(shared)
 			return
 		end
 		local expr = q.expr
-		after(LN_SETTLE_MS, function()
+		after(LN_CALC_MS, function()
 			if token ~= ln_math_token or not ln_active then
 				return
 			end
@@ -511,19 +517,19 @@ return function(shared)
 					ln_math = nil
 				end
 				ln_build()
-				ln_settle(false)
+				ln_settle(true)
 			end)
 		end)
 	end
 
-	local function ln_refresh()
+	local function ln_refresh(now: boolean?)
 		fact.ln_sel = 0
 		ln_build()
-		ln_settle(false)
+		ln_settle(now == true)
 		ln_calc()
 	end
 
-	local function ln_open()
+	local function ln_open(tab: number?)
 		if ln_active then
 			return
 		end
@@ -531,10 +537,12 @@ return function(shared)
 		ln_shown_for = ""
 		ln_confirm = nil
 		ln_math = nil
-		fact.ln_tab = 0
+		fact.ln_tab = tab or 0
 		fact.ln_sel = 0
 		text.ln_q = ""
-		ln_index_apps()
+		if #ln_apps == 0 then
+			ln_index_apps()
+		end
 		shared.load_clips()
 		ln_build()
 		ln_settle(true)
@@ -555,7 +563,7 @@ return function(shared)
 	local function clips_changed()
 		if ln_active then
 			ln_build()
-			ln_settle(false)
+			ln_settle(true)
 		end
 	end
 
@@ -737,7 +745,7 @@ return function(shared)
 		if LN_PREFIX[string.sub(raw, 1, 1)] then
 			text.ln_q = trim(string.sub(raw, 2))
 		end
-		ln_refresh()
+		ln_refresh(true)
 	end
 	on("ln_tab_pick", function(i)
 		ln_set_tab(math.clamp(shared.arg(i, "i"), 0, LN_TABS - 1))
@@ -750,7 +758,7 @@ return function(shared)
 	on("ln_escape", function()
 		if trim(text.ln_q or "") ~= "" then
 			text.ln_q = ""
-			ln_refresh()
+			ln_refresh(true)
 			return
 		end
 		ln_close()
@@ -774,7 +782,8 @@ return function(shared)
 			fact.cc_page = "launcher"
 			fact.cc_screen = scr
 			fact.cc_open = true
-			ln_open()
+			ln_open(tab)
+			return
 		end
 		ln_set_tab(tab)
 	end
