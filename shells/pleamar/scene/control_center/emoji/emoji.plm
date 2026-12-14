@@ -1,0 +1,94 @@
+// The emoji page: an emoji selector, opened from the toolbar's emoji tool.
+// A search field (typed into as soon as the page opens), a tab for each
+// category, and a grid of the open category's emoji, or of what matches the
+// search. The status line names the emoji under the pointer. Pressing one
+// copies it (wl-copy) and closes the panel; Enter copies the first one.
+// saturn.luau fills it from emoji.luau. `emoji_h` tall (sizes.plm).
+
+part Emoji {
+    group {
+        size: inner, head_h
+        text "Emoji" { at: 0, 9; anchor: left center; size: 13; weight: 600; family: "Geist"; color: ink }
+        text emoji_status { at: 0, 27; anchor: left center; width: inner; lines: 1; size: 11.5; family: "Geist"; color: ink_dim }
+    }
+
+    // The search field.
+    group {
+        size: inner, emoji_field_h
+        box { from: 0, 0; size: inner, emoji_field_h; corner: 12; color: veil }
+        box { from: 0, 0; size: inner, emoji_field_h; corner: 12; stroke: 1; color: rim_line }
+        figure ic_search { at: 18, emoji_field_h / 2; size: 15, 15; color: ink_dim }
+        input emoji_q {
+            at: 34, 8
+            width: inner - 34 - 34
+            placeholder: "Search emoji"
+            size: 13
+            family: "Geist"
+            color: ink
+            show: cc_here and cc_page == emoji
+            label: "Search emoji"
+        }
+        // Clear the search, while there is one.
+        group {
+            show: emoji_searching
+            prop eq_clear_hover = 0 ~quick
+            box { at: inner - 17, emoji_field_h / 2; size: 24, 24; corner: 12; color: veil; opacity: 60% + 40% * eq_clear_hover }
+            figure ic_x { at: inner - 17, emoji_field_h / 2; size: 13, 13; color: ink }
+            zone box eq_clear_hit { at: inner - 17, emoji_field_h / 2; size: 28, 28; corner: 14; cursor: pointer; label: "Clear the search" }
+            on enter eq_clear_hit { eq_clear_hover: 1 }
+            on leave eq_clear_hit { eq_clear_hover: 0 }
+            on press eq_clear_hit { emit emoji_clear }
+        }
+    }
+    on submit emoji_q { emit emoji_first }
+    on key Escape while cc_here and cc_page == emoji { emit emoji_escape }
+
+    // The categories, in emoji.luau's order.
+    row {
+        size: inner, emoji_tab_h
+        EmojiTab("😀", "Smileys & Emotion", 0, inner / 9)
+        EmojiTab("👋", "People & Body", 1, inner / 9)
+        EmojiTab("🐻", "Animals & Nature", 2, inner / 9)
+        EmojiTab("🍔", "Food & Drink", 3, inner / 9)
+        EmojiTab("✈️", "Travel & Places", 4, inner / 9)
+        EmojiTab("⚽", "Activities", 5, inner / 9)
+        EmojiTab("💡", "Objects", 6, inner / 9)
+        EmojiTab("🔣", "Symbols", 7, inner / 9)
+        EmojiTab("🏁", "Flags", 8, inner / 9)
+    }
+
+    Empty("No emoji found") { show: emoji_n == 0 }
+
+    // The grid: a wrapped row inside a column with `view:`, so it scrolls
+    // up and down (a list scrolls with the wheel only if it has a name,
+    // CLAUDE.md). The group holds it and its scroll bar.
+    group {
+        show: emoji_n > 0
+        size: inner, emoji_grid_h
+        column emoji_list {
+            at: 0, 0
+            view: inner, emoji_grid_h
+            row {
+                gap: emoji_gap
+                wrap: 8
+                // Not keyed: a keyed `for` keeps each emoji in its old slot, so
+                // a search did not come in its own order.
+                for e in emojis {
+                    EmojiCell(e.ch, e.name, e.index)
+                }
+            }
+        }
+        on change emoji_gen { emoji_list.scroll: 0 }
+        event seek_emoji(v)
+        on seek_emoji(v) { emoji_list.scroll: v }
+        Scrollbar(
+            emoji_list.scroll,
+            emoji_list.content,
+            emoji_grid_h,
+            inner + 11,
+            0,
+            cc_here and cc_page == emoji and emoji_n > 0,
+            seek_emoji
+        )
+    }
+}

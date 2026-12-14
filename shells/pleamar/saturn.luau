@@ -1113,8 +1113,8 @@ end
 on("fact:cc_open", function(open)
 	-- The toolbar and the Control Center close each other, whoever opens
 	-- one (a button, or a pairing question opening the Control Center),
-	-- except for the clipboard page, which opens above the toolbar.
-	if open and fact.toolbar_open and fact.cc_page ~= "clipboard" then
+	-- except for the clipboard and emoji pages, which open above the toolbar.
+	if open and fact.toolbar_open and fact.cc_page ~= "clipboard" and fact.cc_page ~= "emoji" then
 		fact.toolbar_open = false
 	end
 	if open then
@@ -1384,8 +1384,8 @@ on("fact:toolbar_open", function(open)
 		picker_close()
 	end
 	-- Opening it closes the Control Center; closing it closes the clipboard
-	-- page that stands on it.
-	if fact.cc_open and (open or fact.cc_page == "clipboard") then
+	-- or emoji page that stands on it.
+	if fact.cc_open and (open or fact.cc_page == "clipboard" or fact.cc_page == "emoji") then
 		fact.cc_open = false
 		cc_closed()
 	end
@@ -1586,6 +1586,180 @@ on("snap_open", function(s)
 	fact.toolbar_open = false
 	local out_name = screen_name(arg(s, "s")) or ""
 	run("sh", { SNAP_SCRIPT, out_name, "340" }, nil, { output = false })
+end)
+
+---------------------------------------------------------------------------
+-- The emoji selector
+---------------------------------------------------------------------------
+
+-- emoji.luau (scripts/gen_emoji.py): `groups`, the categories' names, and
+-- `list`, every emoji as { emoji, name, keywords, group (from 1) }.
+local EMOJI = require("emoji")
+local MAX_EMOJI = 400
+
+-- What a search looks in, by emoji: its name and keywords, punctuation as
+-- spaces ("flag: japan", "+1"), with a space in front of every word.
+local EMOJI_WORDS = table.create(#EMOJI.list)
+for i, e in EMOJI.list do
+	EMOJI_WORDS[i] = " " .. string.gsub(e[2] .. " " .. e[3], "%p", " ")
+end
+
+local function emoji_row(e)
+	return { key = e[1], ch = e[1], name = e[2] }
+end
+
+-- The status line: the emoji under the pointer, else what the grid shows.
+local emoji_shown: { any } = {}
+local emoji_default_status = ""
+local function emoji_status()
+	local h = emoji_shown[fact.emoji_hov + 1]
+	text.emoji_status = if h then h[2] else emoji_default_status
+end
+
+local function emoji_show(rows: { any }, status: string)
+	emoji_shown = rows
+	emoji_default_status = status
+	local out = table.create(#rows)
+	for i, e in rows do
+		out[i] = emoji_row(e)
+	end
+	model.emojis = out
+	fact.emoji_n = #rows
+	fact.emoji_hov = -1
+	fact.emoji_gen += 1
+	emoji_status()
+end
+
+local function emoji_category()
+	local g = fact.emoji_cat + 1
+	local rows = {}
+	for _, e in EMOJI.list do
+		if e[4] == g and #rows < MAX_EMOJI then
+			table.insert(rows, e)
+		end
+	end
+	emoji_show(rows, EMOJI.groups[g] or "")
+end
+
+-- Every word of the search must start a word of the emoji's name or
+-- keywords ("cat" finds the cats, not "communication"). Those whose name
+-- starts with the search come first, then those with a word of the name
+-- starting with it, then the rest, each in Unicode's order.
+local function emoji_search()
+	local q = string.lower(string.match(text.emoji_q or "", "^%s*(.-)%s*$") or "")
+	fact.emoji_searching = q ~= ""
+	if q == "" then
+		emoji_category()
+		return
+	end
+	local words = string.split((string.gsub(q, "%p", " ")), " ")
+	local ranked = { {}, {}, {} }
+	for i, e in EMOJI.list do
+		local name, all = e[2], EMOJI_WORDS[i]
+		local ok = true
+		for _, w in words do
+			if w ~= "" and not string.find(all, " " .. w, 1, true) then
+				ok = false
+				break
+			end
+		end
+		if ok then
+			local rank = if string.sub(name, 1, #q) == q
+				then 1
+				elseif string.find(" " .. name, " " .. words[1], 1, true) then 2
+				else 3
+			table.insert(ranked[rank], e)
+		end
+	end
+	local rows = {}
+	for _, list in ranked do
+		for _, e in list do
+			if #rows >= MAX_EMOJI then
+				break
+			end
+			table.insert(rows, e)
+		end
+	end
+	local n = #rows
+	emoji_show(rows, if n == 0 then "" elseif n == 1 then "1 emoji" else `{n} emoji`)
+end
+
+on("text:emoji_q", function()
+	emoji_search()
+end)
+
+on("fact:emoji_hov", function()
+	emoji_status()
+end)
+
+-- The emoji tool: opens the emoji page above the toolbar on this monitor,
+-- with an empty search to type into, or closes it.
+on("emoji_toggle", function(s)
+	local scr = arg(s, "s")
+	moving()
+	if fact.cc_open and fact.cc_page == "emoji" and fact.cc_screen == scr then
+		fact.cc_open = false
+		cc_closed()
+		return
+	end
+	picker_close()
+	text.emoji_q = ""
+	emoji_search()
+	fact.cc_page = "emoji"
+	fact.cc_screen = scr
+	fact.cc_open = true
+	-- Once the field is shown (it is only while the page is open).
+	after(60, function()
+		if fact.cc_open and fact.cc_page == "emoji" then
+			focus("emoji_q")
+		end
+	end)
+end)
+
+on("emoji_cat_pick", function(i)
+	fact.emoji_cat = math.clamp(arg(i, "i"), 0, #EMOJI.groups - 1)
+	text.emoji_q = ""
+	emoji_search()
+end)
+
+on("emoji_clear", function()
+	text.emoji_q = ""
+	emoji_search()
+	focus("emoji_q")
+end)
+
+-- An emoji: copy it, and close the panel and the toolbar.
+local function emoji_copy(e)
+	if not e then
+		return
+	end
+	run("wl-copy", { e[1] }, nil, { output = false })
+	moving()
+	fact.cc_open = false
+	cc_closed()
+	fact.toolbar_open = false
+end
+
+on("emoji_pick", function(i)
+	emoji_copy(emoji_shown[arg(i, "i") + 1])
+end)
+
+-- Enter in the search: the first one shown.
+on("emoji_first", function()
+	emoji_copy(emoji_shown[1])
+end)
+
+-- Escape: clears the search, or closes the panel when there is none.
+on("emoji_escape", function()
+	if fact.emoji_searching then
+		text.emoji_q = ""
+		emoji_search()
+		return
+	end
+	moving()
+	fact.cc_open = false
+	cc_closed()
+	fact.toolbar_open = false
 end)
 
 on("fact:cc_page", function(page)

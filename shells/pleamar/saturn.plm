@@ -28,8 +28,8 @@ scene Saturn {
         level: top;
         reserve: 62 while pinned
         // Only while something is being typed: a Wi-Fi password, Bluetooth
-        // pairing code, or a new Calendar reminder.
-        keyboard: on_demand while cc_typing or (cc_here and cc_page == calendar)
+        // pairing code, a new Calendar reminder, or an emoji search.
+        keyboard: on_demand while cc_typing or (cc_here and (cc_page == calendar or cc_page == emoji))
     }
 
     permissions {
@@ -126,7 +126,7 @@ scene Saturn {
     // of its pages is shown (the logic goes back to `main` once it closes).
     fact cc_open = false
     fact cc_screen = -1
-    fact cc_page: main | wifi | bluetooth | sound | clipboard | calendar = main
+    fact cc_page: main | wifi | bluetooth | sound | clipboard | calendar | emoji = main
     let cc_here = cc_open and cc_screen == screen.index
     // The toolbar: a second level of the pill, above it, opened by the
     // toolbar button on one monitor (toolbar/toolbar.plm). It and the Control
@@ -174,6 +174,29 @@ scene Saturn {
     event clip_toggle(s) ->
     event clip_pick(i) ->
     event clip_clear ->
+
+    // The emoji selector, shown on the Control Center's emoji page, which
+    // the toolbar's emoji tool opens above the toolbar
+    // (control_center/emoji/). saturn.luau fills `emojis` from emoji.luau:
+    // the open category's, or what matches `emoji_q`. Pressing one copies it.
+    model emojis max 400 { key: text; ch: text; name: text }
+    fact emoji_n = 0
+    // The open category, 0 to 8 (emoji.luau's groups), and whether a search
+    // is shown instead of it.
+    fact emoji_cat = 0
+    fact emoji_searching = false
+    // The emoji under the pointer (its place in `emojis`), or -1.
+    fact emoji_hov = -1
+    // Raised whenever `emojis` gets another list, which scrolls it to the top.
+    fact emoji_gen = 0
+    text emoji_q = ""
+    text emoji_status = ""
+    event emoji_toggle(s) ->
+    event emoji_pick(i) ->
+    event emoji_cat_pick(i) ->
+    event emoji_first ->
+    event emoji_clear ->
+    event emoji_escape ->
     event pinboard_open ->
     event settings_open ->
     event snap_open(s) ->

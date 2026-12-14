@@ -42,6 +42,34 @@ part CcComponents {
         children { }
     }
 
+    // An emoji in the emoji page's grid: lit under the pointer, which makes
+    // it `emoji_hov` (the page's status line names it); pressed, it fires
+    // `emoji_pick` with its place `i`.
+    component EmojiCell(ch: text, name: text, i: number) {
+        size: emoji_cell, emoji_cell
+        prop hover = 0 ~quick
+        box { from: 0, 0; size: emoji_cell, emoji_cell; corner: 10; color: veil; opacity: hover }
+        text ch { at: emoji_cell / 2, emoji_cell / 2; anchor: center; size: floor(emoji_cell * 0.62); family: "Noto Color Emoji" }
+        zone box hit { from: 0, 0; size: emoji_cell, emoji_cell; corner: 10; cursor: pointer; label: name }
+        on enter hit { hover: 1; emoji_hov = i }
+        on leave hit { hover: 0; emoji_hov = if(emoji_hov == i, -1, emoji_hov) }
+        on press hit { emit emoji_pick(i) }
+    }
+
+    // A category tab on the emoji page, shown by one of its emoji: lit
+    // while it is the open category (and no search is shown).
+    component EmojiTab(ch: text, name: text, i: number, w: number) {
+        size: w, emoji_tab_h
+        prop hover = 0 ~quick
+        let on = emoji_cat == i and not emoji_searching
+        box { at: w / 2, emoji_tab_h / 2; size: min(w, 32), emoji_tab_h; corner: 10; color: veil; opacity: if(on, 100%, 60% * hover) }
+        text ch { at: w / 2, emoji_tab_h / 2; anchor: center; size: 15; family: "Noto Color Emoji"; opacity: if(on, 100%, 55% + 45% * hover) }
+        zone box hit { at: w / 2, emoji_tab_h / 2; size: min(w, 32), emoji_tab_h; corner: 10; cursor: pointer; label: name; role: tab; selected: on }
+        on enter hit { hover: 1 }
+        on leave hit { hover: 0 }
+        on press hit { emit emoji_cat_pick(i) }
+    }
+
     // A placeholder where a list would be.
     component Empty(words: text) {
         size: inner, empty_h

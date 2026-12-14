@@ -61,9 +61,26 @@ part CcSizes {
     let clip_body_h = if(clip_n == 0, empty_h, clip_list_h)
     let clip_h = head_h + 14 + clip_body_h
 
+    // --- The emoji page ------------------------------------------------
+    // Head, the search field, the category tabs, then a grid of
+    // `emoji_cols` a row (keep it in step with the `wrap:` in emoji.plm,
+    // which takes only a number), `emoji_rows` of them seen (the rest
+    // scroll).
+    // Standing on the toolbar like the clipboard page, so no taller.
+    let emoji_field_h = 34
+    let emoji_tab_h = 28
+    let emoji_cols = 8
+    let emoji_rows = 5
+    let emoji_gap = 2
+    let emoji_cell = floor((inner - (emoji_cols - 1) * emoji_gap) / emoji_cols)
+    let emoji_grid_w = emoji_cols * emoji_cell + (emoji_cols - 1) * emoji_gap
+    let emoji_grid_h = emoji_rows * emoji_cell + (emoji_rows - 1) * emoji_gap
+    let emoji_body_h = if(emoji_n == 0, empty_h, emoji_grid_h)
+    let emoji_h = head_h + 14 + emoji_field_h + 14 + emoji_tab_h + 14 + emoji_body_h
+
     // --- The calendar & weather page -----------------------------------
     // Weather strip (84) + gap (12) + middle row (254) + gap (12) + input (44).
     let cal_h = 406
 
-    let content_h = pick(cc_page, main_h, wifi_h, bt_h, sound_h, clip_h, cal_h)
+    let content_h = pick(cc_page, main_h, wifi_h, bt_h, sound_h, clip_h, cal_h, emoji_h)
 }

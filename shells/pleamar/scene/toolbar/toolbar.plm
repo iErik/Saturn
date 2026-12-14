@@ -1,12 +1,13 @@
 // The toolbar: a second level of the pill, opened by the toolbar button
 // (pill/toolbar_button.plm). The glass grows upwards by `toolbar_h` across the
 // pill's whole width (`pill_top`, glass.plm), still one piece, and the toolbar
-// holds five tools, centred: camera, video, colour picker, Pinboard and
-// clipboard. Camera opens the Saturn Screenshot tool (snap.plm); the colour
-// picker opens a third level above the toolbar (picker.plm); Pinboard focuses
-// or launches the standalone Pinboard app; clipboard opens the clipboard
-// history above the toolbar (the Control Center's clipboard page); video is
-// not implemented yet. It closes when the
+// holds six tools, centred: camera, video, colour picker, Pinboard,
+// clipboard and emoji. Camera opens the Saturn Screenshot tool (snap.plm);
+// the colour picker opens a third level above the toolbar (picker.plm);
+// Pinboard focuses or launches the standalone Pinboard app; clipboard opens
+// the clipboard history above the toolbar (the Control Center's clipboard
+// page), and emoji the emoji selector the same way (its emoji page); video
+// is not implemented yet. It closes when the
 // button is pressed again, when the Control Center opens, or when clicking
 // outside the widget (except while the colour picker is open).
 
@@ -93,6 +94,18 @@ part Toolbar {
                 on enter tb_clip_hit { tb_clip_hover: 1 }
                 on leave tb_clip_hit { tb_clip_hover: 0 }
                 on press tb_clip_hit { cc_moving = true; emit clip_toggle(screen.index) }
+            }
+            group {
+                size: 40, toolbar_h
+                prop tb_emoji_hover = 0 ~quick
+                prop tb_emoji_lit = 0 ~quick
+                follow tb_emoji_lit = if(cc_here and cc_page == emoji, 1, 0)
+                box { at: 20, toolbar_h / 2; size: 32, 32; corner: 16; color: veil; opacity: max(tb_emoji_hover, tb_emoji_lit) }
+                figure tool_emoji { at: 20, toolbar_h / 2; size: icon, icon; color: mix(ink, accent, tb_emoji_lit) }
+                zone box tb_emoji_hit { at: 20, toolbar_h / 2; size: 38, 36; corner: 16; cursor: pointer; label: "Emoji"; role: toggle; checked: tb_emoji_lit > 0.5 }
+                on enter tb_emoji_hit { tb_emoji_hover: 1 }
+                on leave tb_emoji_hit { tb_emoji_hover: 0 }
+                on press tb_emoji_hit { cc_moving = true; emit emoji_toggle(screen.index) }
             }
         }
     }

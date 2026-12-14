@@ -20,6 +20,8 @@ part Declarations {
     figure tool_pipette = file "../icons/pipette.svg"
     figure tool_book = file "../icons/book-image.svg"
     figure tool_clipboard = file "../icons/clipboard.svg"
+    figure tool_emoji = file "../icons/face-slightly-smiling.svg"
+    figure ic_search = file "../icons/search.svg"
     figure lock = file "../icons/lock.svg"
     figure back = file "../icons/chevron-left.svg"
     figure more = file "../icons/chevron-right.svg"
