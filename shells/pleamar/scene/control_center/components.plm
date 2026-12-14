@@ -122,6 +122,14 @@ part CcComponents {
                 figure tool_clipboard { at: 24, h / 2; size: icon, icon; color: ink_dim; show: fig == 11 }
                 figure ic_calc { at: 24, h / 2; size: icon, icon; color: accent; show: fig == 12 }
                 figure ic_window { at: 24, h / 2; size: icon, icon; color: ink_dim; show: fig == 13 }
+                figure ic_folder { at: 24, h / 2; size: icon, icon; color: accent; show: fig == 14 }
+                figure ic_file { at: 24, h / 2; size: icon, icon; color: ink_dim; show: fig == 15 }
+                figure ic_file_text { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 16 }
+                figure ic_code { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 17 }
+                figure ic_image { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 18 }
+                figure tool_video { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 19 }
+                figure ic_music { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 20 }
+                figure ic_archive { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 21 }
             }
             text title {
                 at: 48, if(not has_sub, h / 2, if(kind == 2, 20, 16))
@@ -169,12 +177,12 @@ part CcComponents {
 
     // A tab of the Launcher, lit while it is what the list shows.
     component LnTab(label: text, i: number) {
-        size: ln_inner / 6, ln_tab_h
+        size: ln_inner / 7, ln_tab_h
         prop hover = 0 ~quick
         let on = ln_view == i
-        box { from: 2, 0; size: ln_inner / 6 - 4, ln_tab_h; corner: 10; color: veil; opacity: if(on, 100%, 60% * hover) }
-        text label { at: ln_inner / 12, ln_tab_h / 2; anchor: center; size: 12; weight: if(on, 600, 500); family: "Geist"; color: if(on, ink, ink_dim) }
-        zone box hit { from: 2, 0; size: ln_inner / 6 - 4, ln_tab_h; corner: 10; cursor: pointer; label: label; role: tab; selected: on }
+        box { from: 2, 0; size: ln_inner / 7 - 4, ln_tab_h; corner: 10; color: veil; opacity: if(on, 100%, 60% * hover) }
+        text label { at: ln_inner / 14, ln_tab_h / 2; anchor: center; size: 12; weight: if(on, 600, 500); family: "Geist"; color: if(on, ink, ink_dim) }
+        zone box hit { from: 2, 0; size: ln_inner / 7 - 4, ln_tab_h; corner: 10; cursor: pointer; label: label; role: tab; selected: on }
         on enter hit { hover: 1 }
         on leave hit { hover: 0 }
         on press hit { emit ln_tab_pick(i) }

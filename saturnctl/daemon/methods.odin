@@ -7,6 +7,7 @@ import "core:strings"
 import "core:sys/linux"
 
 import "../backend"
+import "../files"
 import "../jsonx"
 import "../model"
 import "../protocol"
@@ -122,6 +123,24 @@ call :: proc(d: ^Daemon, c: ^Client, req: protocol.Request) -> (result: string, 
 		return d.host_json, nil
 	case "system.stats":
 		return to_json(system.read_stats(&d.sampler), ta), nil
+
+	case "files.search":
+		if d.files == nil {
+			return "", protocol.make_error(.Not_Supported, "file indexer is disabled")
+		}
+		query, opts := param_files_search(req.params) or_return
+		resp := files.search(d.files, query, opts, ta)
+		return files_search_json(resp, ta), nil
+	case "files.status":
+		return to_json(files.status(d.files), ta), nil
+	case "files.reindex":
+		if d.files == nil {
+			return "", protocol.make_error(.Not_Supported, "file indexer is disabled")
+		}
+		Started :: struct {
+			started: bool,
+		}
+		return to_json(Started{files.request_reindex(d.files)}, ta), nil
 
 	case "subscribe":
 		topics := param_topics(req.params) or_return
@@ -336,6 +355,57 @@ param_binds :: proc(params: json.Object, allocator := context.allocator) -> ([]m
 		specs[i] = spec
 	}
 	return specs, nil
+}
+
+@(private)
+param_files_search :: proc(params: json.Object) -> (query: string, opts: files.Search_Options, err: Maybe(protocol.Error)) {
+	opts.limit = files.DEFAULT_SEARCH_LIMIT
+	if params == nil {
+		return "", opts, nil
+	}
+	if v, ok := params["query"]; ok {
+		s, is_str := v.(json.String)
+		if !is_str {
+			return "", opts, protocol.make_error(.Invalid_Params, "params.query must be a string")
+		}
+		query = s
+	}
+	if v, ok := params["limit"]; ok {
+		n, valid := json_nonneg_int(v, 1, files.MAX_SEARCH_LIMIT)
+		if !valid {
+			return "", opts, protocol.make_error(.Invalid_Params, "params.limit must be an integer between 1 and 100")
+		}
+		opts.limit = int(n)
+	}
+	if v, ok := params["dirs_only"]; ok {
+		b, is_bool := v.(json.Boolean)
+		if !is_bool {
+			return "", opts, protocol.make_error(.Invalid_Params, "params.dirs_only must be a boolean")
+		}
+		opts.dirs_only = b
+	}
+	return query, opts, nil
+}
+
+// files_search_json always serializes results as a JSON array ("[]", never
+// "null") so clients can iterate without nil checks.
+@(private)
+files_search_json :: proc(resp: files.Search_Response, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	strings.write_string(&b, `{"ready":`)
+	strings.write_string(&b, "true" if resp.ready else "false")
+	strings.write_string(&b, `,"indexing":`)
+	strings.write_string(&b, "true" if resp.indexing else "false")
+	strings.write_string(&b, `,"total":`)
+	jsonx.write_value(&b, resp.total)
+	strings.write_string(&b, `,"results":`)
+	if len(resp.results) == 0 {
+		strings.write_string(&b, "[]")
+	} else {
+		strings.write_string(&b, to_json(resp.results, context.temp_allocator))
+	}
+	strings.write_string(&b, "}")
+	return strings.to_string(b)
 }
 
 @(private)

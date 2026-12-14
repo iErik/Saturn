@@ -6,12 +6,12 @@ return function(shared)
 
 	-- Its results are the Control Center's launcher page, its field a second
 	-- level of the pill (saturn.plm). Sources: the apps service, saturnctl's
-	-- Windows, the commands below, the clipboard history, emoji.luau, and qalc
-	-- for calculations. All mixes them in sections, a few each; a tab or a
-	-- prefix (> commands, : emoji, # clipboard, @ Windows, = a calculation)
-	-- searches one. launcher.json keeps how often each app was launched (which
-	-- ranks it), the emoji copied lately, and when qalc last fetched exchange
-	-- rates.
+	-- Windows and native file index, the commands below, the clipboard history,
+	-- emoji.luau, and qalc for calculations. All mixes them in sections, a few
+	-- each; a tab or a prefix (> commands, : emoji, # clipboard, @ Windows,
+	-- / files, = a calculation) searches one. launcher.json keeps how often
+	-- each app was launched (which ranks it), the emoji copied lately, and
+	-- when qalc last fetched exchange rates.
 
 	-- Heights, as sizes.plm has them.
 	local LN_HEAD_H, LN_ITEM_H, LN_MATH_H, LN_STRIP_H, LN_ROW_GAP = 24, 44, 54, 44, 2
@@ -20,18 +20,32 @@ return function(shared)
 	local LN_ROWS_MAX = 64
 	local LN_TILES_MAX = 400
 	-- How long typing must pause before the list's height follows it (short
-	-- enough to feel immediate while still coalescing key repeat), and before
-	-- qalc is spawned. Tab switches and Escape resize immediately.
+	-- enough to feel immediate while still coalescing key repeat), before
+	-- file search queries saturnctl, and before qalc is spawned. Tab switches
+	-- and Escape resize immediately.
 	local LN_SETTLE_MS = 45
+	local LN_FILES_MS = 60
+	local LN_FILES_RETRY_MS = 400
 	local LN_CALC_MS = 120
 	local LN_CONFIRM_MS = 4000
 	local LN_RATES_EVERY = 7 * 24 * 3600
 	local LN_RECENT_EMOJI = 24
 	local LN_FILE = "launcher.json"
 
-	-- Tabs: 0 All, 1 Apps, 2 Windows, 3 Commands, 4 Clipboard, 5 Emoji.
-	local LN_TABS = 6
-	local LN_PREFIX: { [string]: number } = { [">"] = 3, [":"] = 5, ["#"] = 4, ["@"] = 2, ["="] = -1 }
+	-- Tabs: 0 All, 1 Apps, 2 Windows, 3 Commands, 4 Clipboard, 5 Emoji, 6 Files.
+	local LN_TABS = 7
+	local LN_PREFIX: { [string]: number } = { [">"] = 3, [":"] = 5, ["#"] = 4, ["@"] = 2, ["/"] = 6, ["="] = -1 }
+	local FILE_FIG: { [string]: number } = {
+		dir = 14,
+		file = 15,
+		text = 16,
+		document = 16,
+		code = 17,
+		image = 18,
+		video = 19,
+		audio = 20,
+		archive = 21,
+	}
 
 	local ln_saved = sys.ask("files.read", LN_FILE, "json") or {}
 	local ln_usage: { [string]: number } = if type(ln_saved.apps) == "table" then ln_saved.apps else {}
@@ -132,6 +146,7 @@ return function(shared)
 		{ key = "snap", title = "Take a screenshot", words = "screenshot snap capture screen", fig = 8 },
 		{ key = "picker", title = "Pick a colour", words = "colour color picker pipette eyedropper", fig = 9 },
 		{ key = "pinboard", title = "Open Pinboard", words = "pinboard board references images", fig = 10 },
+		{ key = "reindex", title = "Reindex files", words = "reindex refresh files index search rebuild", fig = 2 },
 	}
 	for _, c in LN_COMMANDS do
 		c.hay = ln_hay(c.title, c.words)
@@ -145,6 +160,9 @@ return function(shared)
 	-- The last calculation qalc answered: { expr, result }.
 	local ln_math: { expr: string, result: string }? = nil
 	local ln_math_token = 0
+	-- The last file search saturnctl answered.
+	local ln_files: { query: string, view: number, ready: boolean, indexing: boolean, results: { any } }? = nil
+	local ln_files_token = 0
 	local ln_settle_token = 0
 	local ln_want_h = LN_EMPTY_H
 	-- What the last list was a search for: a new one starts at its top, while
@@ -325,6 +343,22 @@ return function(shared)
 			local thumb = if r.image and r.thumb ~= "" then r.thumb else ""
 			item({ kind = "clip", r = r }, r.words, "", thumb, 11)
 		end
+		local function file_row(f)
+			local fig = FILE_FIG[f.kind or "file"] or 15
+			local title = if type(f.name) == "string" and f.name ~= "" then f.name else (f.path or "")
+			local sub = if type(f.dir) == "string" then f.dir else ""
+			item({ kind = "file", f = f }, title, sub, "", fig)
+		end
+		local function matched_files(max: number)
+			if not ln_files or ln_files.query ~= q.q or type(ln_files.results) ~= "table" then
+				return {}
+			end
+			local out = {}
+			for i = 1, math.min(#ln_files.results, max) do
+				out[i] = ln_files.results[i]
+			end
+			return out
+		end
 
 		local grid = q.view == 5
 		local tiles = {}
@@ -385,7 +419,7 @@ return function(shared)
 					end
 				end
 			else
-				local a, w, c, k = apps(5), wins(3), commands(3), clips(3)
+				local a, w, f, c, k = apps(5), wins(3), matched_files(5), commands(3), clips(3)
 				if #a > 0 then
 					head("Apps")
 					for _, x in a do
@@ -396,6 +430,12 @@ return function(shared)
 					head("Windows")
 					for _, x in w do
 						win_row(x)
+					end
+				end
+				if #f > 0 then
+					head("Files")
+					for _, x in f do
+						file_row(x)
 					end
 				end
 				if #c > 0 then
@@ -432,6 +472,10 @@ return function(shared)
 			for _, x in clips(LN_ROWS_MAX) do
 				clip_row(x)
 			end
+		elseif q.view == 6 then
+			for _, x in matched_files(LN_ROWS_MAX) do
+				file_row(x)
+			end
 		end
 
 		ln_items = items
@@ -451,9 +495,15 @@ return function(shared)
 		local empty = #items == 0
 		text.ln_empty = if not empty then ""
 			elseif q.math_only then (if q.expr == "" then "Type a calculation" else "…")
-			elseif q.q == "" and q.view == 0 then "Type to search apps, Windows, commands, the clipboard, emoji, or do math"
+			elseif q.q == "" and q.view == 0 then "Type to search apps, files, Windows, commands, clipboard, emoji, or math"
 			elseif q.view == 2 and q.q == "" then "No open Windows"
 			elseif q.view == 4 and q.q == "" then "Nothing copied yet"
+			elseif q.view == 6 then (
+				if ln_files == nil or (not ln_files.ready and ln_files.indexing) then "Indexing files…"
+				elseif not ln_files.ready then "File index unavailable (is saturnctl running?)"
+				elseif q.q == "" then "No files indexed"
+				else "No matching files"
+			)
 			else "No results"
 		ln_want_h = if empty then LN_EMPTY_H else math.clamp(y, LN_EMPTY_H, LN_LIST_MAX)
 		fact.ln_content_h = if empty then 0 else y
@@ -522,10 +572,71 @@ return function(shared)
 		end)
 	end
 
+	-- File search via saturnctl's native index; debounced while typing, immediate
+	-- on tab switches. Answers to older queries are dropped.
+	local function ln_search_files(now: boolean?)
+		ln_files_token += 1
+		local token = ln_files_token
+		local q = ln_query()
+		local want = (q.view == 6) or (q.view == 0 and not q.math_only and #q.q >= 2)
+		if not want then
+			return
+		end
+		local limit = if q.view == 6 then 40 else 5
+		if ln_files and ln_files.ready and ln_files.query == q.q and (ln_files.view == q.view or (q.view == 0 and ln_files.view == 6)) then
+			return
+		end
+		local query_str = q.q
+		local view_id = q.view
+		local function query_now()
+			if token ~= ln_files_token or not ln_active then
+				return
+			end
+			run("saturnctl", { "search-files", "--limit", tostring(limit), "--", query_str }, function(out, code)
+				if token ~= ln_files_token or not ln_active then
+					return
+				end
+				if code == 0 and type(out) == "string" and out ~= "" then
+					local ok, res = pcall(json.decode, out)
+					if ok and type(res) == "table" then
+						ln_files = {
+							query = query_str,
+							view = view_id,
+							ready = res.ready == true,
+							indexing = res.indexing == true,
+							results = if type(res.results) == "table" then res.results else {},
+						}
+						ln_build()
+						ln_settle(true)
+						-- If the daemon is still finishing its initial walk, retry shortly.
+						if not ln_files.ready and ln_files.indexing then
+							after(LN_FILES_RETRY_MS, function()
+								if token == ln_files_token and ln_active then
+									ln_files = nil
+									ln_search_files(true)
+								end
+							end)
+						end
+						return
+					end
+				end
+				ln_files = { query = query_str, view = view_id, ready = false, indexing = false, results = {} }
+				ln_build()
+				ln_settle(true)
+			end)
+		end
+		if now then
+			query_now()
+		else
+			after(LN_FILES_MS, query_now)
+		end
+	end
+
 	local function ln_refresh(now: boolean?)
 		fact.ln_sel = 0
 		ln_build()
 		ln_settle(now == true)
+		ln_search_files(now)
 		ln_calc()
 	end
 
@@ -537,6 +648,7 @@ return function(shared)
 		ln_shown_for = ""
 		ln_confirm = nil
 		ln_math = nil
+		ln_files = nil
 		fact.ln_tab = tab or 0
 		fact.ln_sel = 0
 		text.ln_q = ""
@@ -546,6 +658,7 @@ return function(shared)
 		shared.load_clips()
 		ln_build()
 		ln_settle(true)
+		ln_search_files(true)
 		-- Once the field is shown (it is only while the Launcher is open).
 		after(60, function()
 			if ln_active then
@@ -557,7 +670,9 @@ return function(shared)
 	local function ln_closed()
 		ln_active = false
 		ln_confirm = nil
+		ln_files = nil
 		ln_math_token += 1
+		ln_files_token += 1
 	end
 
 	local function clips_changed()
@@ -665,6 +780,9 @@ return function(shared)
 			end)
 		elseif c.key == "pinboard" then
 			shared.open_pinboard()
+		elseif c.key == "reindex" then
+			ln_files = nil
+			run("saturnctl", { "reindex-files" }, nil, { output = false })
 		end
 	end
 
@@ -709,6 +827,14 @@ return function(shared)
 			if not keep then
 				ln_close()
 			end
+		elseif it.kind == "file" then
+			local target = if keep and not it.f.is_dir and type(it.f.parent) == "string" and it.f.parent ~= ""
+				then it.f.parent
+				else it.f.path
+			if type(target) == "string" and target ~= "" then
+				run("xdg-open", { target }, nil, { output = false })
+			end
+			ln_close()
 		end
 	end
 

@@ -37,7 +37,7 @@ part LauncherField {
         input ln_q {
             at: g_l + 46, ln_field_y - 9
             width: g_r - g_l - 46 - 24
-            placeholder: "Search apps, windows, commands, clipboard, emoji, or math…"
+            placeholder: "Search apps, files, windows, commands, clipboard, emoji, or math…"
             size: 13
             family: "Geist"
             color: ink

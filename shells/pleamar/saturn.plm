@@ -33,7 +33,7 @@ scene Saturn {
     }
 
     permissions {
-        run: "saturnctl", "ddcutil", "cliphist", "qalc", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "sh scripts/snap.sh", "python3 scripts/weather.py", "pleamar", "wl-copy"
+        run: "saturnctl", "ddcutil", "cliphist", "qalc", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "sh scripts/snap.sh", "python3 scripts/weather.py", "pleamar", "wl-copy", "xdg-open"
         services: "clock", "apps", "apps.launch", "session.*", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write", "notifications", "notifications.*"
     }
 
@@ -209,7 +209,7 @@ scene Saturn {
     let ln_here = cc_here and cc_page == launcher
     text ln_q = ""
     // The tab chosen (0 All, 1 Apps, 2 Windows, 3 Commands, 4 Clipboard,
-    // 5 Emoji) and the one shown, which a prefix in the field can change.
+    // 5 Emoji, 6 Files) and the one shown, which a prefix in the field can change.
     fact ln_tab = 0
     fact ln_view = 0
     // The rows: a section's heading (kind 0), a result (1) or a calculation
@@ -511,7 +511,7 @@ scene Saturn {
     let inner = panel_w - 36
     // The Launcher's panel: as wide whatever it shows, so the glass never
     // changes width while typing.
-    let ln_w = 560
+    let ln_w = 596
     let ln_inner = ln_w - 36
 
     include "common/glass_frame.plm"

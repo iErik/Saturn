@@ -136,6 +136,9 @@ Sorted by `output`, then `index`.
 | `binds.set` | `{"binds": [Bind_Spec]}` | Binds object, below |
 | `system.host` | none | Host object, below |
 | `system.stats` | none | Stats object, below |
+| `files.search` | `{"query"?: string, "limit"?: int (1..100, default 20), "dirs_only"?: bool}` | File search response, below |
+| `files.status` | none | File index status object, below |
+| `files.reindex` | none | `{"started": bool}` |
 | `subscribe` | `{"topics": ["compositor", "system"]}` (optional; default: all) | `{"topics": [...]}` |
 | `unsubscribe` | none | `null` |
 
@@ -205,6 +208,31 @@ Detection order: `--compositor`, then `$HYPRLAND_INSTANCE_SIGNATURE`, then `$NIR
 ```
 
 Memory values are bytes. `cpu.usage_percent` covers all cores over the last 2-second sampling interval, so it reads `0` in the Daemon's first 2 seconds.
+
+**File search response (`files.search`):**
+
+```json
+{
+  "ready": true,
+  "indexing": false,
+  "total": 27326,
+  "results": [
+    {
+      "path": "/home/u/Documents/notes.md",
+      "name": "notes.md",
+      "dir": "~/Documents",
+      "parent": "/home/u/Documents",
+      "kind": "text",
+      "is_dir": false,
+      "mtime": 1734190000
+    }
+  ]
+}
+```
+
+`kind` is one of `"dir"`, `"file"`, `"image"`, `"video"`, `"audio"`, `"code"`, `"text"`, `"document"`, or `"archive"`. The index runs on a background thread (skipping hidden entries, build/cache directories, and symlinks) and refreshes automatically via debounced `inotify` watches plus a periodic safety rescan.
+
+**File index status (`files.status`):** `{"ready", "indexing", "root", "count", "watches", "truncated", "indexed_at", "build_ms"}`.
 
 ## Events
 

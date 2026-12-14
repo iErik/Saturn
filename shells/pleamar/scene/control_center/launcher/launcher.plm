@@ -105,5 +105,6 @@ part Launcher {
         LnTab("Commands", 3)
         LnTab("Clipboard", 4)
         LnTab("Emoji", 5)
+        LnTab("Files", 6)
     }
 }

@@ -5,6 +5,7 @@ package client
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"
+import "core:strconv"
 import "core:strings"
 import "core:sys/linux"
 
@@ -32,6 +33,8 @@ COMMANDS := []Command{
 	{"activate-workspace", "workspaces.activate", "id", "switch to a Workspace"},
 	{"host",               "system.host",         "",   "hostname, kernel and OS"},
 	{"system",             "system.stats",        "",   "uptime, load, CPU and memory"},
+	{"files-status",       "files.status",        "",   "file index status and stats"},
+	{"reindex-files",      "files.reindex",       "",   "trigger a background file reindex"},
 }
 
 // run executes one client subcommand and returns the exit code.
@@ -46,6 +49,8 @@ run :: proc(args: []string, socket_flag: string) -> int {
 	switch name {
 	case "subscribe":
 		return subscribe(path, rest)
+	case "search-files":
+		return search_files(path, rest)
 	case "call":
 		if len(rest) < 1 || len(rest) > 2 {
 			fail("usage: saturnctl call <method> [params-json]")
@@ -93,7 +98,7 @@ print_usage :: proc() {
 	strings.write_string(&b, `usage: saturnctl [--socket PATH] <command> [args]
 
 Daemon:
-  daemon [--compositor niri|hyprland|none] [--debug]
+  daemon [--compositor niri|hyprland|none] [--no-files] [--files-root PATH] [--debug]
                         run the daemon in the foreground
 
 Commands:
@@ -102,7 +107,9 @@ Commands:
 		label := cmd.name if cmd.takes == "" else fmt.tprintf("%s <%s>", cmd.name, cmd.takes)
 		fmt.sbprintf(&b, "  %-22s%s\n", label, cmd.summary)
 	}
-	strings.write_string(&b, `  subscribe [topic...]  stream events; topics: compositor, system (default: all)
+	strings.write_string(&b, `  search-files [query] [--limit N] [--dirs]
+                        search indexed files under $HOME
+  subscribe [topic...]  stream events; topics: compositor, system (default: all)
   call <method> [json]  send any protocol method with optional params
 
 The socket is --socket, else $SATURNCTL_SOCKET, else $XDG_RUNTIME_DIR/saturnctl.sock.
@@ -111,6 +118,57 @@ The socket is --socket, else $SATURNCTL_SOCKET, else $XDG_RUNTIME_DIR/saturnctl.
 }
 
 REQUEST_ID :: 1
+
+@(private)
+search_files :: proc(path: string, args: []string) -> int {
+	query := ""
+	has_query := false
+	limit := 0
+	dirs_only := false
+	end_flags := false
+	for i := 0; i < len(args); i += 1 {
+		if !end_flags {
+			switch args[i] {
+			case "--":
+				end_flags = true
+				continue
+			case "--limit", "-n":
+				if i + 1 >= len(args) {
+					fail("usage: saturnctl search-files [query] [--limit N] [--dirs]")
+					return 2
+				}
+				i += 1
+				n, ok := strconv.parse_int(args[i])
+				if !ok || n < 1 || n > 100 {
+					fail("--limit must be an integer between 1 and 100")
+					return 2
+				}
+				limit = n
+				continue
+			case "--dirs":
+				dirs_only = true
+				continue
+			}
+		}
+		if has_query {
+			fail("usage: saturnctl search-files [query] [--limit N] [--dirs]")
+			return 2
+		}
+		query = args[i]
+		has_query = true
+	}
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, `{"query":`)
+	jsonx.write_string_literal(&b, query)
+	if limit > 0 {
+		fmt.sbprintf(&b, `,"limit":%d`, limit)
+	}
+	if dirs_only {
+		strings.write_string(&b, `,"dirs_only":true`)
+	}
+	strings.write_string(&b, "}")
+	return request(path, "files.search", strings.to_string(b))
+}
 
 // request sends one request, prints its result and returns the exit code.
 @(private)

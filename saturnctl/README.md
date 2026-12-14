@@ -24,6 +24,9 @@ saturnctl workspaces                   # JSON on stdout; pipe into jq
 saturnctl focus-window 17
 saturnctl subscribe                    # stream events (one JSON object per line)
 saturnctl subscribe system
+saturnctl search-files "notes"         # search indexed files under $HOME
+saturnctl files-status                 # file index stats and watch count
+saturnctl reindex-files                # trigger a background file reindex
 saturnctl call windows.list            # any protocol method, with optional JSON params
 saturnctl --help
 ```
@@ -43,6 +46,7 @@ To start it with niri, add `spawn-at-startup "saturnctl" "daemon"` to the niri c
 | `backend/` | the `Backend` union and dispatch: the only package that knows which compositors exist |
 | `backend/niri/`, `backend/hyprland/` | Compositor Backends: IPC and translation into the Compositor Model |
 | `system/` | host, uptime, load, memory and CPU from `/proc` and syscalls |
+| `files/` | native in-memory file indexer (BFS walker, `inotify` live refresh, fuzzy/multi-token search) |
 | `eventlines/` | splits a Compositor's event stream into lines, dropping one too long to keep |
 | `jsonx/` | JSON helpers |
 | `unixsock/` | Unix-socket syscall wrappers (Odin's `core:net` has none) |

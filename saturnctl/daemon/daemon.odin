@@ -9,6 +9,7 @@ import "core:strings"
 import "core:sys/linux"
 
 import "../backend"
+import "../files"
 import "../model"
 import "../protocol"
 import "../session"
@@ -22,16 +23,21 @@ MAX_EVENTS         :: 64
 // epoll tokens for the daemon's own fds. Clients get tokens from
 // FIRST_CLIENT_TOKEN upwards and are never reused, so a stale event can't be
 // applied to a newer client that got the same fd number.
-TOKEN_LISTEN       :: 1
-TOKEN_SIGNAL       :: 2
-TOKEN_TIMER        :: 3
-TOKEN_COMPOSITOR   :: 4
-FIRST_CLIENT_TOKEN :: 16
+TOKEN_LISTEN         :: 1
+TOKEN_SIGNAL         :: 2
+TOKEN_TIMER          :: 3
+TOKEN_COMPOSITOR     :: 4
+TOKEN_FILES_DONE     :: 5
+TOKEN_FILES_DEBOUNCE :: 6
+TOKEN_FILES_INOTIFY  :: 7
+FIRST_CLIENT_TOKEN   :: 16
 
 Options :: struct {
 	socket_path: string, // "" uses protocol.socket_path's defaults
 	compositor:  Maybe(model.Compositor_Kind),
 	debug:       bool,
+	no_files:    bool,
+	files_root:  string, // "" defaults to $HOME
 }
 
 Daemon :: struct {
@@ -49,6 +55,7 @@ Daemon :: struct {
 	cache:              ^Cache, // nil until the first successful refresh
 	sampler:            system.Sampler,
 	host_json:          string,
+	files:              ^files.Service,
 	running:            bool,
 	exit_code:          int,
 }
@@ -100,6 +107,21 @@ run :: proc(opts: Options) -> int {
 					d.running = false
 					d.exit_code = 1
 				}
+			case TOKEN_FILES_DONE:
+				old_ifd, new_ifd, swapped := files.on_done(d.files)
+				if swapped {
+					if old_ifd >= 0 {
+						_ = linux.epoll_ctl(d.epfd, .DEL, old_ifd, nil)
+						linux.close(old_ifd)
+					}
+					if new_ifd >= 0 {
+						watch(&d, new_ifd, TOKEN_FILES_INOTIFY)
+					}
+				}
+			case TOKEN_FILES_DEBOUNCE:
+				files.on_debounce(d.files)
+			case TOKEN_FILES_INOTIFY:
+				files.on_inotify(d.files)
 			case:
 				on_client_event(&d, ev)
 			}
@@ -177,6 +199,14 @@ setup :: proc(d: ^Daemon, opts: Options) -> bool {
 	system.sample(&d.sampler)
 	d.host_json = to_json(system.read_host(context.temp_allocator))
 
+	if !opts.no_files {
+		d.files = files.create({root = opts.files_root})
+		if d.files != nil {
+			watch(d, files.done_fd(d.files), TOKEN_FILES_DONE)
+			watch(d, files.debounce_fd(d.files), TOKEN_FILES_DEBOUNCE)
+		}
+	}
+
 	connect_compositor(d, opts.compositor)
 	return true
 }
@@ -208,6 +238,13 @@ teardown :: proc(d: ^Daemon) {
 		close_client(d, c)
 	}
 	delete(d.clients)
+	if d.files != nil {
+		if ifd := files.inotify_fd(d.files); ifd >= 0 && d.epfd >= 0 {
+			_ = linux.epoll_ctl(d.epfd, .DEL, ifd, nil)
+		}
+		files.destroy(d.files)
+		d.files = nil
+	}
 	if d.backend != nil {
 		backend.destroy(d.backend)
 	}

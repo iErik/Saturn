@@ -68,6 +68,15 @@ parse_daemon_flags :: proc(
 		switch args[i] {
 		case "--debug":
 			opts.debug = true
+		case "--no-files":
+			opts.no_files = true
+		case "--files-root":
+			if i + 1 >= len(args) {
+				fmt.eprintln("saturnctl: --files-root needs a path")
+				return opts, false
+			}
+			i += 1
+			opts.files_root = args[i]
 		case "--socket":
 			if i + 1 >= len(args) {
 				fmt.eprintln("saturnctl: --socket needs a path")
