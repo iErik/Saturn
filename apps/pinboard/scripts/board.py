@@ -140,14 +140,43 @@ def boot_id() -> str:
         return ""
 
 
-def process_start(pid: int) -> int | None:
-    """The process's start time in clock ticks since boot, or None if it's gone."""
+def task_state(path: str) -> tuple[str, int] | None:
+    """A task's state letter (field 3) and start time in clock ticks since boot
+    (field 22) from its /proc stat file, or None if it's gone."""
     try:
-        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-        # Field 22; the command name (field 2) may hold spaces and parentheses.
-        return int(stat.rsplit(")", 1)[1].split()[19])
+        stat = Path(path).read_text(encoding="utf-8", errors="replace")
+        # The command name (field 2) may hold spaces and parentheses.
+        fields = stat.rsplit(")", 1)[1].split()
+        return fields[0], int(fields[19])
     except (OSError, IndexError, ValueError):
         return None
+
+
+EXITED_STATES = ("Z", "X", "x")
+
+
+def process_start(pid: int) -> int | None:
+    """The process's start time in clock ticks since boot, or None if it's gone
+    or has exited. An exited process stays a zombie until its parent reaps it,
+    and its stat still shows its start time, so a zombie counts as exited. Only
+    the whole process: a main thread that ended while other threads run also
+    reads as a zombie, so then its other threads decide."""
+    state = task_state(f"/proc/{pid}/stat")
+    if state is None:
+        return None
+    if state[0] not in EXITED_STATES:
+        return state[1]
+    try:
+        tids = os.listdir(f"/proc/{pid}/task")
+    except OSError:
+        return None
+    for tid in tids:
+        if tid == str(pid):
+            continue
+        task = task_state(f"/proc/{pid}/task/{tid}/stat")
+        if task is not None and task[0] not in EXITED_STATES:
+            return state[1]
+    return None
 
 
 def owner_of_helper() -> dict | None:
@@ -214,9 +243,24 @@ def prune_sessions(only_owner: dict | None = None) -> list[str]:
             continue
         if only_owner is not None and not same_owner(owner, only_owner):
             continue
-        shutil.rmtree(path, ignore_errors=True)
+        delete_session(path)
         removed.append(str(path))
     return removed
+
+
+def delete_session(path: Path):
+    """Delete a session directory. It is first renamed (keeping its prefix and
+    marker), so a write still on its way to it finds its path gone and fails
+    instead of landing in it while it's being deleted, which would leave the
+    directory behind without its marker."""
+    gone = path.with_name(f"{path.name}.dropped-{os.getpid()}")
+    try:
+        os.rename(path, gone)
+    except FileNotFoundError:
+        return
+    except OSError:
+        gone = path
+    shutil.rmtree(gone, ignore_errors=True)
 
 
 def wait_for_exit(pid: int, start: int):
@@ -239,6 +283,13 @@ def wait_for_exit(pid: int, start: int):
             poller.poll()
     finally:
         os.close(fd)
+    # The pidfd is readable once the process has exited, and process_start
+    # reads an exited process as gone; still, don't give up on its sessions
+    # if /proc disagrees for a moment.
+    for _ in range(50):
+        if process_start(pid) != start:
+            return
+        time.sleep(0.1)
 
 
 def start_session_reaper(owner: dict):
@@ -304,7 +355,7 @@ def drop_session_dir(raw: str) -> bool:
     owner = read_session_owner(path)
     if owner is None or not same_owner(owner, owner_of_helper()):
         return False
-    shutil.rmtree(path, ignore_errors=True)
+    delete_session(path)
     return not path.exists()
 
 
@@ -403,13 +454,25 @@ def read_global_settings():
     return None
 
 
+class SessionGone(Exception):
+    """The session directory a command writes to was deleted (its board was
+    replaced or its window ended) while the command was on its way."""
+
+
 def ensure_dirs(root: Path) -> Path:
-    if is_session_path(root) and not root.is_dir():
-        # A session dropped while a write to it was still on its way: don't
-        # bring it back, with no marker and nobody to delete it.
-        raise FileNotFoundError(f"session directory is gone: {root}")
     images = root / "images"
-    images.mkdir(parents=True, exist_ok=True)
+    if not is_session_path(root):
+        images.mkdir(parents=True, exist_ok=True)
+        return images
+    # Only board.py makes a session directory (new_session_dir), with its
+    # marker. Never make a missing one here: a session dropped while a write
+    # to it was on its way would come back without a marker, and nothing
+    # would ever delete it. Writes under it never make parents either, so
+    # they fail once it's gone (see main).
+    try:
+        images.mkdir(exist_ok=True)
+    except FileNotFoundError:
+        raise SessionGone(str(root)) from None
     return images
 
 
@@ -1293,6 +1356,19 @@ def main():
         args = args[2:]
     if not args:
         sys.exit(2)
+    try:
+        run_command(args, work_dir)
+    except (SessionGone, FileNotFoundError):
+        # A write to a session dropped under it: fail without a traceback.
+        # Other missing files are real errors.
+        root = autosave_dir(work_dir)
+        if not is_session_path(root) or root.is_dir():
+            raise
+        print(json.dumps({"ok": False, "error": "session_gone"}))
+        sys.exit(1)
+
+
+def run_command(args: list[str], work_dir: str | None):
     cmd = args[0]
     if cmd == "init":
         cmd_init(defer_open=("--defer-open" in args[1:]))
