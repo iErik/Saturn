@@ -905,14 +905,30 @@ local function sync_appearance_ui()
 	publish_tiles()
 end
 
+-- Pages that send their whole state on every change mark each request with
+-- this run of Settings and a number that grows, so the helper drops one that
+-- reaches it after a newer one (`latest_request` in settings_backend.py) and
+-- answers `stale`.
+local REQUEST_SESSION = tostring(os.time()) .. "-" .. tostring(math.random(1, 1000000000))
+local request_seq = 0
+local function in_order(payload: { [string]: any }): { [string]: any }
+	request_seq += 1
+	payload.session = REQUEST_SESSION
+	payload.seq = request_seq
+	return payload
+end
+
 local apply_token = 0
 local function apply_appearance_now()
 	save_startup_cache()
-	local payload = json.encode(state)
+	local payload = json.encode(in_order(table.clone(state)))
 	run("python3", { BACKEND, "apply-appearance" }, function(out, code)
 		if code == 0 and out and out ~= "" then
 			local ok, res = pcall(json.decode, out)
 			if ok and type(res) == "table" and res.ok == true then
+				if res.stale == true then
+					return
+				end
 				local comp = res.compositor
 				if type(comp) == "table" and comp.applied == true then
 					if comp.included == false and type(comp.config_file) == "string" and comp.config_file ~= "" then
@@ -1936,17 +1952,20 @@ end
 
 local function apply_power_idle()
 	publish_power_ui()
-	local payload = json.encode({
+	local payload = json.encode(in_order({
 		lock_min = pwr_lock_min,
 		screen_off_min = pwr_screen_min,
 		suspend_min = pwr_suspend_min,
 		hibernate_min = pwr_hibernate_min,
 		lid_action = pwr_lid_action,
-	})
+	}))
 	run("python3", { BACKEND, "power-apply-idle" }, function(out, code)
 		if code == 0 and out and out ~= "" then
 			local ok, res = pcall(json.decode, out)
 			if ok and type(res) == "table" and res.ok == true then
+				if res.stale == true then
+					return
+				end
 				local cfg = tostring(res.config_file or "")
 				if res.idle_daemon ~= "none" and res.locker == "" then
 					text.pwr_idle_status = NO_LOCKER

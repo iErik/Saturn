@@ -164,46 +164,73 @@ def normalize_hex(hex_color: str, fallback: str) -> str:
     return fallback
 
 
-def load_settings_dict() -> dict[str, Any]:
+def read_saved_settings() -> dict[str, Any]:
+    """settings.json as saved, without defaults: {} if missing or unreadable."""
     path = config_path()
-    saved: dict[str, Any] = {}
     if path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                saved = data
+                return data
         except Exception:
-            saved = {}
-    merged = deep_merge(DEFAULT_SETTINGS, saved)
+            pass
+    return {}
 
-    # Seed empty desktop values from live gsettings so initial view matches the desktop.
+
+def desktop_keys_needed(merged: dict[str, Any], saved: dict[str, Any]) -> list[str]:
+    """The gsettings keys whose live values fill in appearance values that are
+    empty or not saved yet, so the first view matches the desktop."""
     app = merged["appearance"]
     saved_app = saved.get("appearance") if isinstance(saved.get("appearance"), dict) else {}
+    keys = []
     if not app.get("cursor_theme"):
-        cur = gsettings_get("cursor-theme")
-        if cur:
-            app["cursor_theme"] = cur
+        keys.append("cursor-theme")
     if "cursor_size" not in saved_app:
-        csize = gsettings_get("cursor-size")
-        if csize.isdigit():
-            app["cursor_size"] = max(16, min(64, int(csize)))
+        keys.append("cursor-size")
     if not app.get("icon_theme"):
-        ico = gsettings_get("icon-theme")
-        if ico:
-            app["icon_theme"] = ico
+        keys.append("icon-theme")
     if "font_family" not in saved_app:
-        gfont = gsettings_get("font-name")
-        if gfont:
-            parts = gfont.rsplit(" ", 1)
-            if len(parts) == 2 and parts[1].replace(".", "", 1).isdigit():
-                app["font_family"] = parts[0].strip()
-                app["font_size"] = max(8, min(20, int(round(float(parts[1])))))
-            else:
-                app["font_family"] = gfont
+        keys.append("font-name")
     if "color_scheme" not in saved_app:
-        scheme = gsettings_get("color-scheme")
-        if "light" in scheme:
-            app["color_scheme"] = "light"
+        keys.append("color-scheme")
+    return keys
+
+
+def read_desktop(keys: list[str]) -> dict[str, str]:
+    return {k: gsettings_get(k) for k in keys}
+
+
+def fill_from_desktop(merged: dict[str, Any], saved: dict[str, Any], desktop: dict[str, str]) -> None:
+    """Fill in the values desktop_keys_needed names from `desktop`, the live
+    values read_desktop got (a key it lacks is left as it is)."""
+    app = merged["appearance"]
+    needed = desktop_keys_needed(merged, saved)
+    cur = desktop.get("cursor-theme", "") if "cursor-theme" in needed else ""
+    if cur:
+        app["cursor_theme"] = cur
+    csize = desktop.get("cursor-size", "") if "cursor-size" in needed else ""
+    if csize.isdigit():
+        app["cursor_size"] = max(16, min(64, int(csize)))
+    ico = desktop.get("icon-theme", "") if "icon-theme" in needed else ""
+    if ico:
+        app["icon_theme"] = ico
+    gfont = desktop.get("font-name", "") if "font-name" in needed else ""
+    if gfont:
+        parts = gfont.rsplit(" ", 1)
+        if len(parts) == 2 and parts[1].replace(".", "", 1).isdigit():
+            app["font_family"] = parts[0].strip()
+            app["font_size"] = max(8, min(20, int(round(float(parts[1])))))
+        else:
+            app["font_family"] = gfont
+    scheme = desktop.get("color-scheme", "") if "color-scheme" in needed else ""
+    if "light" in scheme:
+        app["color_scheme"] = "light"
+
+
+def load_settings_dict() -> dict[str, Any]:
+    saved = read_saved_settings()
+    merged = deep_merge(DEFAULT_SETTINGS, saved)
+    fill_from_desktop(merged, saved, read_desktop(desktop_keys_needed(merged, saved)))
     return merged
 
 
@@ -215,11 +242,56 @@ def save_settings_dict(data: dict[str, Any]) -> None:
 def settings_update() -> Iterator[dict[str, Any]]:
     """Read settings.json, let the caller change it, and write it back, all
     under its lock, so a change made meanwhile by another helper (or by
-    weather.py) is not lost. Keep slow work (gsettings, saturnctl) outside."""
+    weather.py) is not lost.
+
+    The lock is held only for the file: the desktop values it may need are read
+    with gsettings before taking it (a writer that saved meanwhile has filled
+    them in itself). Keep other slow work (gsettings, saturnctl) outside too."""
+    before = read_saved_settings()
+    desktop = read_desktop(desktop_keys_needed(deep_merge(DEFAULT_SETTINGS, before), before))
     with locked(config_path()):
-        settings = load_settings_dict()
+        saved = read_saved_settings()
+        settings = deep_merge(DEFAULT_SETTINGS, saved)
+        fill_from_desktop(settings, saved, desktop)
         yield settings
         save_settings_dict(settings)
+
+
+def request_order_path(channel: str) -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    base = Path(runtime) if runtime and os.path.isdir(runtime) else Path(tempfile.gettempdir())
+    return base / "saturn" / f"settings-{channel}.order"
+
+
+@contextlib.contextmanager
+def latest_request(channel: str, req: dict[str, Any]) -> Iterator[bool]:
+    """Apply Settings' requests on `channel` in the order Settings sent them.
+
+    Some pages send their whole state on every change (a slider, every 140 ms),
+    each to a helper of its own, and the helpers take the locks in whatever
+    order they get there: an older state could land after a newer one. Each
+    request carries Settings' `session` (one per run) and a `seq` that grows
+    with every request. Under the channel's lock, held while the request is
+    saved and applied, this yields False for a request older than the last one
+    applied, which the caller then drops; True otherwise. A request without
+    them (an older Settings) is always applied."""
+    path = request_order_path(channel)
+    session = req.get("session")
+    seq = req.get("seq")
+    ordered = isinstance(session, str) and session != "" and isinstance(seq, (int, float))
+    with locked(path):
+        if ordered:
+            try:
+                last = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                last = {}
+            if (isinstance(last, dict) and last.get("session") == session
+                    and isinstance(last.get("seq"), (int, float)) and seq <= last["seq"]):
+                yield False
+                return
+        yield True
+        if ordered:
+            atomic_write_text(path, json.dumps({"session": session, "seq": seq}) + "\n")
 
 
 def list_fonts() -> list[str]:
@@ -512,12 +584,16 @@ def cmd_apply_appearance() -> None:
         print(json.dumps({"ok": False, "error": "expected JSON object"}))
         return
 
-    with settings_update() as current:
-        app = current["appearance"]
-        apply_appearance_patch(app, patch)
-    push_shell_appearance(app)
-    apply_gsettings(app)
-    comp_res = apply_compositor_appearance(app)
+    with latest_request("appearance", patch) as latest:
+        if not latest:
+            print(json.dumps({"ok": True, "stale": True}))
+            return
+        with settings_update() as current:
+            app = current["appearance"]
+            apply_appearance_patch(app, patch)
+        push_shell_appearance(app)
+        apply_gsettings(app)
+        comp_res = apply_compositor_appearance(app)
 
     print(json.dumps({
         "ok": True,
@@ -1954,18 +2030,21 @@ def cmd_power_apply_idle() -> None:
         print(json.dumps({"ok": False, "error": "expected JSON object"}))
         return
 
-    with settings_update() as settings:
-        pwr = settings.setdefault("power", {})
-        for k in ("lock_min", "screen_off_min", "suspend_min", "hibernate_min"):
-            if k in patch:
-                try:
-                    pwr[k] = max(0, min(480, int(patch[k])))
-                except (ValueError, TypeError):
-                    pass
-        if "lid_action" in patch and str(patch["lid_action"]) in VALID_LID_ACTIONS:
-            pwr["lid_action"] = str(patch["lid_action"])
-
-    daemon, cfg_file, locker = write_idle_config(pwr)
+    with latest_request("power-idle", patch) as latest:
+        if not latest:
+            print(json.dumps({"ok": True, "stale": True}))
+            return
+        with settings_update() as settings:
+            pwr = settings.setdefault("power", {})
+            for k in ("lock_min", "screen_off_min", "suspend_min", "hibernate_min"):
+                if k in patch:
+                    try:
+                        pwr[k] = max(0, min(480, int(patch[k])))
+                    except (ValueError, TypeError):
+                        pass
+            if "lid_action" in patch and str(patch["lid_action"]) in VALID_LID_ACTIONS:
+                pwr["lid_action"] = str(patch["lid_action"])
+            daemon, cfg_file, locker = write_idle_config(pwr)
 
     print(json.dumps({
         "ok": True,
