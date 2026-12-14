@@ -19,6 +19,12 @@ decode height while keeping aspect ratio intact:
       using a single fast `ffmpeg` pass and prints JSON mapping frame numbers
       to cached file paths. Already-cached chunks return immediately.
 
+  drop-thumbs <dir> (--all | frame...)
+      Deletes the named frames' thumbnails from a video's thumbnail directory
+      (one that `thumbs` printed), or with `--all` the whole directory. With
+      neither, it deletes nothing. Anything outside
+      $XDG_RUNTIME_DIR/pinboard-thumbs/ is left alone.
+
   export <path> <pos_sec> <dest_png>
       Extracts a single exact frame at full native resolution as a lossless
       PNG to `dest_png` and prints JSON with its natural width and height.
@@ -401,6 +407,12 @@ def run_still(path: str, pos_sec: float, max_h: int, stop_key: str = "") -> None
     out.flush()
 
 
+def thumbs_root() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    base = Path(runtime) if runtime and os.path.isdir(runtime) else Path(tempfile.gettempdir())
+    return base / "pinboard-thumbs"
+
+
 def thumb_cache_dir(path: str) -> Path:
     p = Path(path)
     try:
@@ -409,11 +421,29 @@ def thumb_cache_dir(path: str) -> Path:
     except OSError:
         key_src = str(p)
     digest = hashlib.sha1(key_src.encode("utf-8")).hexdigest()[:14]
-    runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
-    base = Path(runtime) if runtime and os.path.isdir(runtime) else Path(tempfile.gettempdir())
-    out = base / "pinboard-thumbs" / digest
+    out = thumbs_root() / digest
     out.mkdir(parents=True, exist_ok=True)
     return out
+
+
+def run_drop_thumbs(dir_raw: str, frames: list[str]) -> None:
+    target = Path(dir_raw)
+    root = thumbs_root().resolve()
+    try:
+        if target.is_symlink() or target.resolve().parent != root:
+            return
+    except OSError:
+        return
+    if frames == ["--all"]:
+        shutil.rmtree(target, ignore_errors=True)
+        return
+    for raw in frames:
+        try:
+            f = int(raw)
+        except ValueError:
+            continue
+        if f >= 0:
+            (target / f"f_{f:06d}.jpg").unlink(missing_ok=True)
 
 
 def run_thumbs(path: str, start_frame: int, count: int, fps: float, total_frames: int) -> None:
@@ -545,7 +575,13 @@ def run_export(path: str, pos_sec: float, dest_raw: str) -> None:
         return
     dest = Path(dest_raw)
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        # The frame goes into a board's images/ folder. Make only that folder:
+        # if the board itself is gone (a Pinboard session deleted on a board
+        # switch while the frame was decoded), fail rather than recreate it.
+        if not dest.parent.parent.is_dir():
+            print(json.dumps({"ok": False, "error": "board_gone"}))
+            return
+        dest.parent.mkdir(exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=".frame-", suffix=".png", dir=str(dest.parent))
         try:
             with os.fdopen(fd, "wb") as fp:
@@ -594,6 +630,9 @@ def run_copy_frame(path: str, pos_sec: float) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) >= 3 and sys.argv[1] == "drop-thumbs":
+        run_drop_thumbs(sys.argv[2], sys.argv[3:])
+        return
     if len(sys.argv) < 4:
         sys.exit(2)
     mode = sys.argv[1]

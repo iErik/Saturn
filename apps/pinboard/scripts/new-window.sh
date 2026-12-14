@@ -1,6 +1,8 @@
 #!/bin/sh
-# Launches a new independent Pinboard window with a fresh empty board
-# directory so it never overwrites the main autosave board.
+# Launches a new independent Pinboard window with a blank board. Like any
+# start without a board, it gets a session directory of its own from board.py
+# (deleted when it ends), so it never shares this window's board or opens the
+# .pin this window was started with.
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -11,10 +13,10 @@ if [ ! -f "$scene" ]; then
 	exit 1
 fi
 
-board_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/pinboard-window-XXXXXX")
+unset PINBOARD_BOARD_DIR PINBOARD_OPEN_FILE
 
 if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope --quiet true 2>/dev/null; then
-	setsid -f systemd-run --user --scope --quiet --setenv="PINBOARD_BOARD_DIR=$board_dir" -- pleamar --scene "$scene" --no-hud >/dev/null 2>&1 < /dev/null
+	setsid -f systemd-run --user --scope --quiet -- pleamar --scene "$scene" --no-hud >/dev/null 2>&1 < /dev/null
 else
-	PINBOARD_BOARD_DIR="$board_dir" setsid -f pleamar --scene "$scene" --no-hud >/dev/null 2>&1 < /dev/null
+	setsid -f pleamar --scene "$scene" --no-hud >/dev/null 2>&1 < /dev/null
 fi

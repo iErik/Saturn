@@ -225,7 +225,7 @@ Calling `subscribe` again replaces the topic set and sends the initial events ag
 
 ## Lifecycle
 
-- If another Daemon already answers on the socket, a new one refuses to start. A stale socket file is removed.
+- A Daemon holds an exclusive `flock` on `<socket path>.lock` for its whole lifetime. If another Daemon holds it, or already answers on the socket, a new one refuses to start and exits with status 1. Only the Daemon holding the lock removes a stale socket file, so Daemons started at the same time can't remove each other's socket. The lock file is left in place on exit.
 - `SIGINT`, `SIGTERM` and `SIGHUP` shut the Daemon down cleanly and remove the socket file.
 - If the Compositor closes its event connection, the Daemon exits with status 1, so a supervisor can restart it.
 - A client that doesn't read its events and falls more than 16 MiB behind is disconnected.

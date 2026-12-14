@@ -3,6 +3,7 @@
 -- import, selection/z-order/dragging/deletion, and session/.pin persistence.
 
 local HELPER = "scripts/board.py"
+local sessions = require("sessions")(HELPER)
 local VIDEO_FEEDER = "scripts/video_feed.py"
 local NEW_WINDOW_SCRIPT = "scripts/new-window.sh"
 local MAX_ITEMS = 128
@@ -24,6 +25,9 @@ local FILM_GAP = 6
 local FILM_STEP = FILM_CARD_W + FILM_GAP
 local FILM_MAX_SLOTS = 32
 local THUMB_CHUNK = 32
+-- At most this many filmstrip thumbnails are kept (film_cache.luau); at
+-- 160 px wide, a few MB in $XDG_RUNTIME_DIR.
+local THUMB_CACHE_MAX = 1024
 local FILM_DRAG_DEBOUNCE_MS = 90
 local LOAD_SPIN_PERIOD_S = 0.9
 local IMPORT_PILL_DELAY_MS = 120
@@ -228,8 +232,7 @@ local film_item_id: string? = nil
 local film_scroll_px = 0
 local film_last_active_frame = -1
 local film_drag_token = 0
-local film_thumbs: { [string]: { [number]: string } } = {}
-local film_inflight: { [string]: boolean } = {}
+local film_thumbs = require("film_cache")({ feeder = VIDEO_FEEDER, chunk = THUMB_CHUNK, max_frames = THUMB_CACHE_MAX })
 
 ---------------------------------------------------------------------------
 -- Helpers
@@ -479,63 +482,22 @@ local function request_thumb_chunk(it: BoardItem, chunk_start: number)
 		return
 	end
 	local abs_path = it.abs
-	local cache = film_thumbs[abs_path]
-	if not cache then
-		cache = {}
-		film_thumbs[abs_path] = cache
-	end
 	local chunk_end = math.min(total - 1, chunk_start + THUMB_CHUNK - 1)
-	local any_missing = false
-	for f = chunk_start, chunk_end do
-		if cache[f] == nil then
-			any_missing = true
-			break
-		end
-	end
-	if not any_missing then
+	if film_thumbs.has_all(abs_path, chunk_start, chunk_end) then
 		return
 	end
-	local inflight_key = abs_path .. ":" .. tostring(chunk_start)
-	if film_inflight[inflight_key] then
-		return
-	end
-	film_inflight[inflight_key] = true
-
 	local fps = it.fps or 30
-	run(
-		"python3",
+	film_thumbs.fetch(
+		abs_path,
+		chunk_start,
 		{
-			VIDEO_FEEDER,
-			"thumbs",
-			abs_path,
 			tostring(chunk_start),
 			tostring(THUMB_CHUNK),
 			string.format("%.4f", fps),
 			tostring(total),
 		},
-		function(out, code)
-			film_inflight[inflight_key] = nil
-			if code ~= 0 or not out or out == "" then
-				return
-			end
-			local ok, res = pcall(json.decode, out)
-			if not ok or type(res) ~= "table" or res.ok ~= true or type(res.files) ~= "table" then
-				return
-			end
-			local c = film_thumbs[abs_path]
-			if not c then
-				c = {}
-				film_thumbs[abs_path] = c
-			end
-			local added = false
-			for k, path in res.files do
-				local fn = tonumber(k)
-				if fn ~= nil and type(path) == "string" and path ~= "" then
-					c[fn] = path
-					added = true
-				end
-			end
-			if added and frames_open then
+		function()
+			if frames_open then
 				local idx = find_item_index(selected_id)
 				local cur = if idx then items[idx] else nil
 				if cur and cur.abs == abs_path then
@@ -557,6 +519,7 @@ publish_filmstrip = function(fetch_chunks: boolean?)
 		film_item_id = nil
 		film_last_active_frame = -1
 		model.filmstrip = {}
+		film_thumbs.show()
 		return
 	end
 
@@ -581,11 +544,11 @@ publish_filmstrip = function(fetch_chunks: boolean?)
 	local first_frame = math.max(0, math.floor(film_scroll_px / FILM_STEP))
 	local vis_count = math.min(FILM_MAX_SLOTS, math.ceil(vp_w / FILM_STEP) + 2)
 	local last_frame = math.min(total - 1, first_frame + vis_count - 1)
-	local cache = film_thumbs[it.abs] or {}
+	film_thumbs.show(it.abs, first_frame, last_frame)
 
 	local rows = {}
 	for f = first_frame, last_frame do
-		local thumb_path = cache[f]
+		local thumb_path = film_thumbs.frame(it.abs, f)
 		table.insert(rows, {
 			key = string.format("%s_%d", it.id, f),
 			frame = f,
@@ -999,6 +962,7 @@ local function apply_board_state(board: any)
 	frames_open = false
 	film_item_id = nil
 	film_scroll_px = 0
+	film_thumbs.clear()
 	fact.frames_open = false
 	fact.vid_scrubbing = false
 	model.filmstrip = {}
@@ -1192,6 +1156,11 @@ local function open_pin_file(path: string, from_startup: boolean?)
 	local gen = begin_file_load("Loading board…", disp_name)
 	run("python3", { HELPER, "unpack", path }, function(out, code)
 		if gen ~= file_load_gen then
+			-- A later open took over: the board unpacked here is shown nowhere.
+			local ok, res = pcall(json.decode, out or "")
+			if ok and type(res) == "table" and type(res.dir) == "string" then
+				sessions.retire(res.dir)
+			end
 			return
 		end
 		if from_startup then
@@ -1218,12 +1187,16 @@ local function open_pin_file(path: string, from_startup: boolean?)
 			show_hud(if from_startup then "Could not open board" else "Invalid .pin file")
 			return
 		end
+		local old_dir = work_dir
 		work_dir = res.dir
 		is_autosave = false
 		current_file = if type(res.current_file) == "string" then res.current_file else path
 		dirty = false
 		apply_board_state(res.board)
 		end_file_load(gen)
+		if old_dir ~= work_dir then
+			sessions.retire(old_dir)
+		end
 		if not from_startup then
 			local name = if type(res.name) == "string" and res.name ~= "" then res.name else disp_name
 			show_hud("Opened " .. name)
@@ -1329,8 +1302,11 @@ local function save_to_pin(dest_path: string)
 	save_in_flight = true
 	local was_autosave = is_autosave
 	local encoded = serialize_board()
+	local pack_dir = work_dir
+	sessions.reading(pack_dir)
 	run("python3", helper_args("pack", dest_path), function(out, code)
 		save_in_flight = false
+		sessions.done_reading(pack_dir)
 		if code ~= 0 or not out or out == "" then
 			show_hud("Could not save board")
 			return
@@ -1341,10 +1317,17 @@ local function save_to_pin(dest_path: string)
 			show_hud("Could not save board")
 			return
 		end
+		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
+		-- Another board opened while this one was saved: the file is written,
+		-- but it is not the board on screen, whose path and state stay as
+		-- they are (or the next Ctrl+S would write it over this file).
+		if work_dir ~= pack_dir then
+			show_hud("Saved " .. name)
+			return
+		end
 		current_file = res.path
 		dirty = false
 		update_doc_title()
-		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
 		show_hud("Saved " .. name)
 
 		-- Detach from autosave/ once saved to an explicit .pin file so future
@@ -1355,6 +1338,11 @@ local function save_to_pin(dest_path: string)
 				if ccode == 0 and cout and cout ~= "" then
 					local cok, cres = pcall(json.decode, cout)
 					if cok and type(cres) == "table" and cres.ok == true and type(cres.dir) == "string" then
+						-- Another board opened meanwhile: the copy is of no use.
+						if work_dir ~= pack_dir then
+							sessions.retire(cres.dir)
+							return
+						end
 						work_dir = cres.dir
 						for _, it in items do
 							it.abs = work_dir .. "/" .. it.file
@@ -1590,6 +1578,8 @@ local function restore_snapshot(snap: HistorySnapshot)
 	end
 
 	items = next_items
+	-- The thumbnails of the videos no item shows any more (as delete_selected).
+	film_thumbs.retain(items)
 	selected_ids = {}
 	for id, v in snap.selected_ids do
 		if v and target_ids[id] then
@@ -2002,6 +1992,8 @@ local function delete_selected()
 	push_undo(capture_snapshot("Delete"))
 	items = kept
 	clear_all_selection()
+	-- The thumbnails of the videos no item shows any more.
+	film_thumbs.retain(items)
 	for _, removed in removed_list do
 		if removed.is_video then
 			close_video_stream(removed)
@@ -2791,6 +2783,11 @@ local function extract_frame_to_canvas(it: BoardItem, frame_idx: number, drop_sx
 		"python3",
 		{ VIDEO_FEEDER, "export", it.abs, string.format("%.6f", exact_sec), abs_dst },
 		function(out, code)
+			-- The board changed while the frame was decoded: it belongs to the
+			-- old one, whose session may be gone.
+			if work_dir .. "/" .. rel ~= abs_dst then
+				return
+			end
 			if code == 0 and out and out ~= "" then
 				local ok_j, res = pcall(json.decode, out)
 				if ok_j and type(res) == "table" and res.ok == true then
@@ -2868,7 +2865,7 @@ on("film_thumb_drag", function(p)
 		fd.dragging = true
 		local idx = find_item_index(fd.item_id)
 		local it = if idx then items[idx] else nil
-		local thumb_path = if it and film_thumbs[it.abs] then film_thumbs[it.abs][fd.frame] else nil
+		local thumb_path = if it then film_thumbs.frame(it.abs, fd.frame) else nil
 		text.film_drag_label = tostring(fd.frame + 1)
 		model.film_ghost = {
 			{
