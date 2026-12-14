@@ -5,6 +5,7 @@ package daemon
 
 import "base:intrinsics"
 import "core:log"
+import "core:strings"
 import "core:sys/linux"
 
 import "../backend"
@@ -35,6 +36,7 @@ Options :: struct {
 
 Daemon :: struct {
 	epfd:               linux.Fd,
+	lock_fd:            linux.Fd,
 	listen_fd:          linux.Fd,
 	signal_fd:          linux.Fd,
 	timer_fd:           linux.Fd,
@@ -115,10 +117,24 @@ run :: proc(opts: Options) -> int {
 
 @(private)
 setup :: proc(d: ^Daemon, opts: Options) -> bool {
-	d.epfd, d.listen_fd, d.signal_fd, d.timer_fd = -1, -1, -1, -1
+	d.epfd, d.lock_fd, d.listen_fd, d.signal_fd, d.timer_fd = -1, -1, -1, -1, -1
 
-	// Refuse to start if another daemon answers on the socket; otherwise any
-	// file there is stale.
+	// Only the Daemon holding the lock may replace the socket file, so two
+	// starting at once can't unlink each other's live socket.
+	lock := lock_path(d.socket_path, context.temp_allocator)
+	lock_fd, lock_err := take_lock(lock)
+	if lock_err == .EWOULDBLOCK {
+		log.errorf("another saturnctl daemon is already running on %s", d.socket_path)
+		return false
+	}
+	if lock_err != .NONE {
+		log.errorf("cannot lock %s: %v", lock, lock_err)
+		return false
+	}
+	d.lock_fd = lock_fd
+
+	// The lock is ours, but a Daemon from before the lock existed could still
+	// answer on the socket; otherwise any file there is stale.
 	if fd, err := unixsock.connect(d.socket_path, 500); err == .NONE {
 		linux.close(fd)
 		log.errorf("another saturnctl daemon is already listening on %s", d.socket_path)
@@ -202,13 +218,45 @@ teardown :: proc(d: ^Daemon) {
 		linux.close(d.listen_fd)
 		linux.unlink(cstr(d.socket_path))
 	}
-	for fd in ([]linux.Fd{d.signal_fd, d.timer_fd, d.epfd}) {
+	// The lock goes last, after the socket file is gone. Its file stays:
+	// unlinking it would let a Daemon lock a file nobody else can open.
+	for fd in ([]linux.Fd{d.signal_fd, d.timer_fd, d.epfd, d.lock_fd}) {
 		if fd >= 0 {
 			linux.close(fd)
 		}
 	}
 	delete(d.host_json)
 	delete(d.compositor_version)
+}
+
+// take_lock opens the lock file at path and takes an exclusive flock on it
+// without waiting. The Daemon holds it for its whole lifetime and the kernel
+// drops it when the process exits, however it exits. While it is held,
+// another take_lock on the same path fails with EWOULDBLOCK.
+@(private)
+take_lock :: proc(path: string) -> (linux.Fd, linux.Errno) {
+	fd, err := linux.open(cstr(path), {.RDWR, .CREAT, .CLOEXEC}, {.IRUSR, .IWUSR})
+	if err != .NONE {
+		return -1, err
+	}
+	for {
+		err = linux.flock(fd, {.EX, .NB})
+		if err != .EINTR {
+			break
+		}
+	}
+	if err != .NONE {
+		linux.close(fd)
+		return -1, err
+	}
+	return fd, .NONE
+}
+
+// lock_path is the lock file serializing Daemons on socket_path. Unlike the
+// socket path, it isn't limited to 107 bytes.
+@(private)
+lock_path :: proc(socket_path: string, allocator := context.allocator) -> string {
+	return strings.concatenate({socket_path, ".lock"}, allocator)
 }
 
 @(private)
