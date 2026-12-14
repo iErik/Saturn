@@ -90,8 +90,8 @@ part ContextMenu {
             frost_val: mix(glass_frost, 82%, on_glass),
             tint_val: mix(glass_tint, 34%, on_glass),
             smoke_val: mix(glass_smoke, 28%, on_glass),
-            refract_val: if(menu_page == ctx, 65%, 28%),
-            disperse_val: if(menu_page == ctx, 32%, 14%)
+            refract_val: 0%,
+            dome_val: if(menu_page == ctx, 20%, 10%)
         )
 
         // Everything inside is clipped to the morphing glass silhouette.

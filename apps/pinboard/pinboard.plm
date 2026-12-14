@@ -585,8 +585,8 @@ scene Pinboard {
                 frost_val: mix(glass_frost, 84%, load_on_glass),
                 tint_val: mix(glass_tint, 34%, load_on_glass),
                 smoke_val: mix(glass_smoke, 28%, load_on_glass),
-                refract_val: 32%,
-                disperse_val: 16%
+                refract_val: 0%,
+                dome_val: 10%
             )
 
             let spin_cx = w / 2

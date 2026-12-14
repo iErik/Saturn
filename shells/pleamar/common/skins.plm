@@ -36,10 +36,16 @@ library Skins {
     let tint_amt = if(use_custom_tint, clamp(tint_intensity, 0, 90) / 100, if(light_mode, pick(skin, 20%, 40%, 0%), pick(skin, 6%, 24%, 0%)))
     let smoke_amt = if(light_mode, pick(skin, 6%, 10%, 0%), pick(skin, 18%, 28%, 0%))
     let refract_k = clamp(refraction_intensity, 0, 100) / 100
-    let refract = pick(skin, refract_k * 200%, refract_k * 120%, 0%)
-    let disperse = pick(skin, refract_k * 180%, refract_k * 90%, 0%)
-    let dome_amt = pick(skin, refract_k * 36%, refract_k * 18%, 0%)
-    let mirror_amt = pick(skin, refract_k * 75%, refract_k * 35%, 0%)
+    // Pleamar's `body` `refraction:` overrides `frost:` back to nearly sharp
+    // across a fixed 16 px bevel, creating a hard two-material inner strip
+    // whenever blur is enabled; `mirror:` likewise samples unblurred pixels
+    // outside the edge. Keep both off while blur is active (clear glass when
+    // blur is off still bends cleanly) and express Liquid Glass depth smoothly
+    // through `dome:` and `shaders/rim_light.wgsl`.
+    let refract = if(blur_enabled and blur_intensity > 0, 0%, pick(skin, refract_k * 45%, refract_k * 25%, 0%))
+    let disperse = pick(skin, refract_k * 160%, refract_k * 85%, 0%)
+    let dome_amt = pick(skin, refract_k * 44%, refract_k * 22%, 0%)
+    let mirror_amt = 0%
     let shine_amt = pick(skin, 100%, 70%, 0%)
     let shadow_a = if(light_mode, pick(skin, 16%, 18%, 22%), pick(skin, 28%, 30%, 45%))
     // The open Control Center's edge light (shaders/rim_light.wgsl), 0 to ~1.4.

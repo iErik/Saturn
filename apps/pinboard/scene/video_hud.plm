@@ -74,8 +74,8 @@ part VideoHud {
             frost_val: mix(72%, 84%, v_on_glass),
             tint_val: mix(30%, 38%, v_on_glass),
             smoke_val: mix(26%, 34%, v_on_glass),
-            refract_val: 32%,
-            disperse_val: 14%
+            refract_val: 0%,
+            dome_val: 18%
         )
 
         // Absorb stray clicks on pill chrome so they don't deselect the video.
@@ -322,8 +322,8 @@ part VideoHud {
             frost_val: mix(74%, 86%, v_on_glass),
             tint_val: mix(30%, 38%, v_on_glass),
             smoke_val: mix(26%, 34%, v_on_glass),
-            refract_val: 26%,
-            disperse_val: 12%
+            refract_val: 0%,
+            dome_val: 10%
         )
 
         // Scrollable backdrop inside the filmstrip card.
