@@ -1760,8 +1760,32 @@ def detect_idle_daemon() -> str:
     return ""
 
 
-def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str]:
-    """Generate a compositor-neutral idle daemon config from Saturn power settings."""
+# Screen lockers, in the order they are looked for, and how the idle daemon
+# starts one: only if none is running, and returning once the screen is locked
+# (swaylock -f, gtklock -d) so swayidle's before-sleep holds the sleep for it.
+LOCKERS = (
+    ("hyprlock", "pidof hyprlock || hyprlock"),
+    ("swaylock", "pidof swaylock || swaylock -f"),
+    ("gtklock", "pidof gtklock || gtklock -d"),
+)
+
+
+def detect_locker() -> tuple[str, str]:
+    """The first screen locker on PATH and its command, or ("", "")."""
+    for name, cmd in LOCKERS:
+        if shutil.which(name):
+            return name, cmd
+    return "", ""
+
+
+def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str, str]:
+    """Generate a compositor-neutral idle daemon config from Saturn power settings.
+
+    Returns the idle daemon, the file written and the screen locker used ("" when
+    there is none). The daemon's lock handler starts the locker itself: it answers
+    logind's Lock, which `loginctl lock-session` sends, so it must not send it
+    again. Without a locker, nothing is said to lock: no lock handler, and no lock
+    timeout."""
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     cfg_root = Path(xdg) if xdg else (Path.home() / ".config")
     daemon = detect_idle_daemon()
@@ -1772,8 +1796,9 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str]:
     hibernate_sec = max(0, int(pwr.get("hibernate_min", 0))) * 60
     lid_action = str(pwr.get("lid_action") or "suspend")
 
-    lock_cmd = "pidof hyprlock || hyprlock" if shutil.which("hyprlock") else "loginctl lock-session"
-    dpms_off = "wlopm --off '*'" if shutil.which("wlopm") else "loginctl lock-session"
+    locker, lock_cmd = detect_locker()
+    no_locker = "# No screen locker found (hyprlock, swaylock, gtklock): the screen is not locked."
+    dpms_off = "wlopm --off '*'"
     dpms_on = "wlopm --on '*'" if shutil.which("wlopm") else ""
 
     if daemon == "hypridle":
@@ -1783,15 +1808,19 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str]:
             "# Managed by Saturn Settings (Power Management).",
             "# Source from hypridle.conf or run: hypridle -c ~/.config/hypr/saturn-idle.conf",
             f"# Lid close preference: {lid_action}",
-            "",
-            "general {",
-            f"    lock_cmd = {lock_cmd}",
-            "    before_sleep_cmd = loginctl lock-session",
         ]
+        if not locker:
+            lines.append(no_locker)
+        lines.extend(["", "general {"])
+        if locker:
+            lines.extend([
+                f"    lock_cmd = {lock_cmd}",
+                "    before_sleep_cmd = loginctl lock-session",
+            ])
         if dpms_on:
             lines.append(f"    after_sleep_cmd = {dpms_on}")
         lines.extend(["}", ""])
-        if lock_sec > 0:
+        if lock_sec > 0 and locker:
             lines.extend([
                 "listener {",
                 f"    timeout = {lock_sec}",
@@ -1827,7 +1856,7 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str]:
         tmp = target.with_name(".saturn-idle.conf.tmp")
         tmp.write_text("\n".join(lines), encoding="utf-8")
         os.replace(tmp, target)
-        return "hypridle", str(target)
+        return "hypridle", str(target), locker
 
     if daemon == "swayidle":
         target = cfg_root / "swayidle" / "saturn-idle"
@@ -1835,10 +1864,12 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str]:
         lines = [
             "# Managed by Saturn Settings (Power Management).",
             f"# Lid close preference: {lid_action}",
-            f"before-sleep '{lock_cmd}'",
-            f"lock '{lock_cmd}'",
         ]
-        if lock_sec > 0:
+        if locker:
+            lines.extend([f"before-sleep '{lock_cmd}'", f"lock '{lock_cmd}'"])
+        else:
+            lines.append(no_locker)
+        if lock_sec > 0 and locker:
             lines.append(f"timeout {lock_sec} 'loginctl lock-session'")
         if screen_sec > 0 and shutil.which("wlopm"):
             lines.append(f"timeout {screen_sec} \"{dpms_off}\" resume \"{dpms_on}\"")
@@ -1849,7 +1880,7 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str]:
         tmp = target.with_name(".saturn-idle.tmp")
         tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
         os.replace(tmp, target)
-        return "swayidle", str(target)
+        return "swayidle", str(target), locker
 
     # Fallback: write generic summary in ~/.config/saturn/idle.conf
     target = cfg_root / "saturn" / "idle.conf"
@@ -1863,7 +1894,7 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str]:
         "lid_action": lid_action,
     }, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, target)
-    return "none", str(target)
+    return "none", str(target), locker
 
 
 def cmd_power_load() -> None:
@@ -1886,6 +1917,7 @@ def cmd_power_load() -> None:
         "hibernate_min": int(pwr.get("hibernate_min", 0)),
         "lid_action": str(pwr.get("lid_action") or "suspend"),
         "idle_daemon": detect_idle_daemon(),
+        "locker": detect_locker()[0],
     }))
 
 
@@ -1931,13 +1963,14 @@ def cmd_power_apply_idle() -> None:
         pwr["lid_action"] = str(patch["lid_action"])
 
     save_settings_dict(settings)
-    daemon, cfg_file = write_idle_config(pwr)
+    daemon, cfg_file, locker = write_idle_config(pwr)
 
     print(json.dumps({
         "ok": True,
         "power": pwr,
         "idle_daemon": daemon,
         "config_file": cfg_file,
+        "locker": locker,
     }))
 
 

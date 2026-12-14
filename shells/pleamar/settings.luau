@@ -1844,6 +1844,10 @@ end
 -- Power Management (`powerprofilesctl` + idle daemon config)
 ---------------------------------------------------------------------------
 
+-- With no screen locker, the idle config locks nothing (settings_backend.py,
+-- write_idle_config): say so rather than let the timeout look like a lock.
+local NO_LOCKER = "No screen locker found (hyprlock, swaylock or gtklock): the screen won't lock"
+
 local function profile_to_idx(name: string): number
 	if name == "power-saver" then
 		return 0
@@ -1915,7 +1919,9 @@ local function load_power()
 					text.pwr_ppd_status = err
 				end
 				local daemon = tostring(res.idle_daemon or "")
-				if daemon ~= "" then
+				if daemon ~= "" and daemon ~= "none" and res.locker == "" then
+					text.pwr_idle_status = NO_LOCKER
+				elseif daemon ~= "" then
 					text.pwr_idle_status = "Idle daemon detected: " .. daemon
 				else
 					text.pwr_idle_status = "Saved to ~/.config/saturn/settings.json"
@@ -1942,7 +1948,9 @@ local function apply_power_idle()
 			local ok, res = pcall(json.decode, out)
 			if ok and type(res) == "table" and res.ok == true then
 				local cfg = tostring(res.config_file or "")
-				if cfg ~= "" then
+				if res.idle_daemon ~= "none" and res.locker == "" then
+					text.pwr_idle_status = NO_LOCKER
+				elseif cfg ~= "" then
 					text.pwr_idle_status = "Synced to " .. cfg
 				else
 					text.pwr_idle_status = "Idle timeouts saved"

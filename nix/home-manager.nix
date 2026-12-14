@@ -206,9 +206,10 @@ in
       example = lib.literalExpression "with pkgs; [ hypridle hyprlock wlopm ]";
       description = ''
         Optional extra packages installed alongside Saturn. Settings → Power writes a config for
-        `hypridle` or `swayidle` (whichever is on PATH) that locks with `hyprlock` and turns screens
-        off with `wlopm` when they are installed; the idle daemon itself must be run by you, with
-        those programs on its PATH. Power profiles need `services.power-profiles-daemon` on NixOS.
+        `hypridle` or `swayidle` (whichever is on PATH) that locks with the first of `hyprlock`,
+        `swaylock` or `gtklock` installed (with none, it locks nothing, and Settings says so) and
+        turns screens off with `wlopm` when it is installed; the idle daemon itself must be run by
+        you, with those programs on its PATH. Power profiles need `services.power-profiles-daemon` on NixOS.
       '';
     };
   };
