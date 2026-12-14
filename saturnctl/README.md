@@ -43,6 +43,7 @@ To start it with niri, add `spawn-at-startup "saturnctl" "daemon"` to the niri c
 | `backend/` | the `Backend` union and dispatch: the only package that knows which compositors exist |
 | `backend/niri/`, `backend/hyprland/` | Compositor Backends: IPC and translation into the Compositor Model |
 | `system/` | host, uptime, load, memory and CPU from `/proc` and syscalls |
+| `eventlines/` | splits a Compositor's event stream into lines, dropping one too long to keep |
 | `jsonx/` | JSON helpers |
 | `unixsock/` | Unix-socket syscall wrappers (Odin's `core:net` has none) |
 
