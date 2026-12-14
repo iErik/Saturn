@@ -7,9 +7,11 @@ global preferences in $XDG_DATA_HOME/pinboard/settings.json (defaulting to
 natural pixel dimension probing, and atomic board.json / .pin archive saves.
 
 Subcommands:
-  init                       Create a fresh empty session working dir and load
+  init [--defer-open]        Create a fresh empty session working dir and load
                              global settings; if PINBOARD_OPEN_FILE is set,
-                             unpack that .pin into a fresh session dir; if
+                             unpack that .pin into a fresh session dir (or, with
+                             --defer-open, return pending_open_file immediately
+                             so the UI can display a loading state first); if
                              PINBOARD_BOARD_DIR is set, use that dir instead.
                              Print JSON {dir, board, settings, current_file, is_autosave}.
   save                       Read board.json JSON from stdin; write atomically
@@ -546,11 +548,27 @@ def normalize_source_path(raw: str) -> Path | None:
     return p
 
 
-def cmd_init():
+def cmd_init(defer_open: bool = False):
     settings = read_global_settings()
     open_env = os.environ.get("PINBOARD_OPEN_FILE", "").strip()
     if open_env:
         pin_path = Path(open_env).expanduser().resolve()
+        if defer_open:
+            # Return global settings and the pending file path immediately so
+            # the UI can render the loading overlay with the user's theme
+            # before unpacking the archive asynchronously.
+            root = new_session_dir()
+            ensure_dirs(root)
+            print(json.dumps({
+                "dir": str(root),
+                "board": None,
+                "settings": settings,
+                "current_file": None,
+                "is_autosave": False,
+                "pending_open_file": str(pin_path),
+                "pending_open_name": pin_path.name,
+            }))
+            return
         try:
             root, board = unpack_pin_archive(pin_path)
             print(json.dumps({
@@ -1072,7 +1090,7 @@ def main():
         sys.exit(2)
     cmd = args[0]
     if cmd == "init":
-        cmd_init()
+        cmd_init(defer_open=("--defer-open" in args[1:]))
     elif cmd == "save":
         cmd_save(work_dir)
     elif cmd == "save-settings":

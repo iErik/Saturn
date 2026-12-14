@@ -39,6 +39,7 @@ scene Pinboard {
     figure step_back_icon = file "icons/step-back.svg"
     figure step_fwd_icon = file "icons/step-forward.svg"
     figure frames_icon = file "icons/gallery-horizontal-end.svg"
+    figure loader_icon = file "icons/loader-circle.svg"
 
     // --- Camera & interaction state (driven by pinboard.luau) --------------
     fact pan_x = 550
@@ -98,6 +99,15 @@ scene Pinboard {
     text hud_text = ""
     text zoom_label = "100%"
 
+    // File loading overlay & media-import progress pill.
+    fact board_ready = false
+    fact file_loading = false
+    fact import_loading = false
+    fact load_spin = 0
+    text load_title = "Loading board…"
+    text load_subtitle = ""
+    text import_label = "Loading…"
+
     // Floating playback HUD & frame-by-frame filmstrip for the selected video.
     fact sel_is_video = false
     fact sel_playing = false
@@ -138,7 +148,7 @@ scene Pinboard {
         active: bool = false
     }
 
-    // Keybindings list rows (section headers + 21 rebindable actions).
+    // Keybindings list rows (section headers + 23 rebindable actions).
     model kb_rows max 32 {
         key: text
         action: number
@@ -164,6 +174,7 @@ scene Pinboard {
         h: number
         selected: bool = false
         is_video: bool = false
+        ready: bool = true
     }
 
     // --- Events to logic ---------------------------------------------------
@@ -238,8 +249,14 @@ scene Pinboard {
     prop menu_k = 0 ~quick
     follow menu_k = if(menu_open, 1, 0)
 
+    prop loading_k = 0 ~quick
+    follow loading_k = if(file_loading, 1, 0)
+
+    prop import_k = 0 ~quick
+    follow import_k = if(import_loading and not file_loading, 1, 0)
+
     prop film_lift = 0 ~quick
-    follow film_lift = if(sel_is_video and frames_open and drag_mode == none and not menu_open, 96, 0)
+    follow film_lift = if(sel_is_video and frames_open and drag_mode == none and not menu_open and not file_loading, 96, 0)
 
     // Keep logic aware of the current window size.
     on change screen.width { emit view_sized(w: screen.width, h: screen.height) }
@@ -248,9 +265,9 @@ scene Pinboard {
     // --- Reserved keyboard bindings (configurable shortcuts are dispatched in pinboard.luau) ---
     on key Escape while menu_open and kb_capturing { emit kb_cancel_capture }
     on key Escape while menu_open and not kb_capturing { menu_open = false; menu_page = ctx }
-    on key Escape while not menu_open { emit clear_selection }
-    on key space while sel_is_video and not canvas_locked and not menu_open and not space_held and not space_toggled { space_toggled = true; emit vid_toggle_play }
-    on key space while not (sel_is_video and not canvas_locked and not menu_open) and not menu_open and not space_toggled { space_held = true }
+    on key Escape while not menu_open and not file_loading { emit clear_selection }
+    on key space while sel_is_video and not canvas_locked and not menu_open and not file_loading and not space_held and not space_toggled { space_toggled = true; emit vid_toggle_play }
+    on key space while not (sel_is_video and not canvas_locked and not menu_open) and not menu_open and not file_loading and not space_toggled { space_held = true }
     on keyup space { space_held = false; space_toggled = false }
     on blur { space_held = false; space_toggled = false; menu_open = false; menu_page = ctx; film_hovered = false; emit kb_cancel_capture; emit window_blur }
     on change req_quit while req_quit { quit }
@@ -322,7 +339,7 @@ scene Pinboard {
     // 2. Empty-board hint (sits on a subtle dark pill in Liquid glass / Clear
     //    so it remains legible over bright or busy wallpapers).
     group {
-        show: items.count == 0
+        show: board_ready and not file_loading and items.count == 0
         box {
             at: w / 2, h / 2 + 2
             size: 420, 68
@@ -365,8 +382,8 @@ scene Pinboard {
     on change film_open_now while not film_open_now { film_hovered = false }
     let film_cy = mod(cursor.y, 10000)
     let over_film = film_open_now and (film_hovered or (cursor.x >= 10 and cursor.x <= max(w - 10, 210) and film_cy >= h - 96 and film_cy <= h - 10))
-    on scroll canvas while not over_film and not menu_open { emit canvas_scroll(wy: wheel.y, wx: wheel.x, px: pointer.x, py: pointer.y, w: w, h: h, mods: if(key.alt > 0, 1, 0) + if(key.shift > 0, 2, 0) + if(key.ctrl > 0, 4, 0)) }
-    on pinch canvas while not over_film and not menu_open { emit canvas_pinch(s: pinch.scale, px: pointer.x, py: pointer.y, w: w, h: h) }
+    on scroll canvas while not over_film and not menu_open and not file_loading { emit canvas_scroll(wy: wheel.y, wx: wheel.x, px: pointer.x, py: pointer.y, w: w, h: h, mods: if(key.alt > 0, 1, 0) + if(key.shift > 0, 2, 0) + if(key.ctrl > 0, 4, 0)) }
+    on pinch canvas while not over_film and not menu_open and not file_loading { emit canvas_pinch(s: pinch.scale, px: pointer.x, py: pointer.y, w: w, h: h) }
 
     // 4. Reference images in world coordinates, bottom-to-top z-order.
     for img in items {
@@ -377,6 +394,22 @@ scene Pinboard {
         let on_screen = sx + sw > -4 and sx < w + 4 and sy + sh > -4 and sy < h + 4
         group {
             show: on_screen
+            group {
+                show: img.is_video and not img.ready
+                box {
+                    from: sx, sy
+                    size: sw, sh
+                    corner: 4
+                    color: #0e1015cc
+                }
+                box {
+                    from: sx + 0.5, sy + 0.5
+                    size: max(sw - 1, 0), max(sh - 1, 0)
+                    corner: 4
+                    stroke: 1
+                    color: #ffffff18
+                }
+            }
             image img.pic {
                 at: sx, sy
                 size: sw, sh
@@ -478,7 +511,7 @@ scene Pinboard {
     zone box pan_overlay {
         from: 0, 0
         size: w, h
-        active: space_held or drag_mode == pan
+        active: (space_held or drag_mode == pan) and not file_loading
         cursor: if(drag_mode == pan, grabbing, grab)
         label: "Pan canvas"
     }
@@ -492,7 +525,7 @@ scene Pinboard {
     zone box zoom_overlay {
         from: 0, 0
         size: w, h
-        active: (dz_held and key.super == 0 and not space_held) or drag_mode == zooming
+        active: ((dz_held and key.super == 0 and not space_held) or drag_mode == zooming) and not file_loading
         cursor: zoom_in
         label: "Zoom canvas"
     }
@@ -500,6 +533,96 @@ scene Pinboard {
     on press right zoom_overlay { emit open_menu(px: pointer.x, py: pointer.y, item_i: -1) }
     on drag zoom_overlay { emit pointer_drag(px: pointer.x, py: pointer.y) }
     on release zoom_overlay { emit pointer_release }
+
+    // 5b. Centered liquid-glass loading overlay while opening a .pin file.
+    let load_card_w = min(296, max(200, w - 48))
+    let load_card_h = 114
+    let load_card_x = (w - load_card_w) / 2
+    let load_card_y = (h - load_card_h) / 2
+    let load_on_glass = if(appearance == liquid, 1, 0)
+
+    group {
+        show: loading_k > 0.01
+        opacity: loading_k
+
+        // Subtle dimmed scrim over the canvas.
+        box {
+            from: 0, 0
+            size: w, h
+            corner: win_r
+            color: if(appearance == matte, #0b0d1288, #0b0d1258)
+        }
+
+        // Absorb pointer input over the canvas while loading.
+        zone box load_backdrop {
+            from: 0, 0
+            size: w, h
+            active: file_loading
+            label: "Loading board"
+        }
+
+        // Centered liquid-glass loading card.
+        group {
+            pivot: w / 2, h / 2
+            scale: 0.95 + 0.05 * loading_k
+
+            GlassSurface(
+                load_card_w,
+                load_card_h,
+                18,
+                use_lens: appearance == matte,
+                fx: load_card_x,
+                fy: load_card_y,
+                panel_mode: 1,
+                shadow_on: true,
+                shadow_y: 12,
+                shadow_blur: 32,
+                shadow_alpha: glass_shadow_a,
+                track_hover: false,
+                hover_active: false,
+                body_color: glass_plate,
+                glass_val: glass_amt,
+                frost_val: mix(glass_frost, 84%, load_on_glass),
+                tint_val: mix(glass_tint, 34%, load_on_glass),
+                smoke_val: mix(glass_smoke, 28%, load_on_glass),
+                refract_val: 32%,
+                disperse_val: 16%
+            )
+
+            let spin_cx = w / 2
+            let spin_cy = load_card_y + 35
+            box {
+                at: spin_cx, spin_cy
+                size: 21, 21
+                corner: 10.5
+                stroke: 2.2
+                color: #ffffff1a
+            }
+            figure loader_icon {
+                at: spin_cx, spin_cy
+                size: 28, 28
+                color: accent
+                rotate: 360deg * load_spin
+            }
+
+            text load_title {
+                at: spin_cx, load_card_y + 68
+                anchor: center center
+                size: 13.5
+                weight: 600
+                color: ink
+            }
+            text load_subtitle {
+                at: spin_cx, load_card_y + 89
+                anchor: center center
+                width: load_card_w - 32
+                lines: 1
+                align: center
+                size: 11.5
+                color: ink_faint
+            }
+        }
+    }
 
     zone box drop_overlay {
         from: 0, 0
@@ -699,7 +822,7 @@ scene Pinboard {
             size: lp_w, lp_h
             corner: 14
             cursor: pointer
-            active: canvas_locked and not menu_open
+            active: canvas_locked and not menu_open and not file_loading
             label: "Unlock canvas"
             role: button
         }
@@ -782,7 +905,7 @@ scene Pinboard {
         corner: win_r
         stroke: 1
         color: win_border
-        show: not full and (appearance != clear or self.active or drag_mode != none or menu_open)
+        show: not full and (appearance != clear or self.active or drag_mode != none or menu_open or file_loading)
     }
     box {
         from: 2, 2
@@ -801,10 +924,47 @@ scene Pinboard {
         corner: 999
         fill: pill_bg
         border: 1, pill_border
-        opacity: hud_k
-        show: hud_k > 0.01
+        opacity: hud_k * (1 - import_k)
+        show: hud_k > 0.01 and import_k < 0.99
         space 6
         text hud_text {
+            size: 12
+            weight: 500
+            color: ink
+            tight: true
+        }
+        space 6
+    }
+
+    row {
+        at: w - 14, h - 14 - film_lift - (lp_h + 8) * lock_k
+        anchor: right bottom
+        align: center
+        padding: 6
+        corner: 999
+        fill: pill_bg
+        border: 1, pill_border
+        opacity: import_k
+        show: import_k > 0.01
+        space 4
+        group {
+            size: 14, 14
+            box {
+                at: 7, 7
+                size: 10.5, 10.5
+                corner: 5.25
+                stroke: 1.4
+                color: #ffffff20
+            }
+            figure loader_icon {
+                at: 7, 7
+                size: 14, 14
+                color: accent
+                rotate: 360deg * load_spin
+            }
+        }
+        space 6
+        text import_label {
             size: 12
             weight: 500
             color: ink

@@ -18,7 +18,7 @@ part VideoHud {
     let film_h = 86
     let film_y = h - film_h - 10
 
-    let vhud_show = sel_is_video and sel_on_screen and drag_mode == none and not menu_open
+    let vhud_show = sel_is_video and sel_on_screen and drag_mode == none and not menu_open and not file_loading
     let film_show = vhud_show and frames_open
 
     prop vhud_k = 0 ~quick

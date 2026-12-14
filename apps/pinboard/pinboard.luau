@@ -16,6 +16,7 @@ local MENU_W = 196
 local MENU_H = 123
 local MENU_MARGIN = 10
 local VIDEO_MAX_H = 1080
+local VIDEO_SKIP_S = 5.0
 local SCRUB_THROTTLE_S = 0.07
 local SPEED_STEPS = { 1.0, 0.5, 0.25, 2.0 }
 local FILM_CARD_W = 92
@@ -24,6 +25,8 @@ local FILM_STEP = FILM_CARD_W + FILM_GAP
 local FILM_MAX_SLOTS = 32
 local THUMB_CHUNK = 32
 local FILM_DRAG_DEBOUNCE_MS = 90
+local LOAD_SPIN_PERIOD_S = 0.9
+local IMPORT_PILL_DELAY_MS = 120
 
 type BoardItem = {
 	id: string,
@@ -44,6 +47,7 @@ type BoardItem = {
 	stream_name: string?,
 	pending_stream: string?,
 	stream_seq: number?,
+	stream_ready: boolean?,
 }
 
 type ScrubState = {
@@ -186,6 +190,8 @@ local KB_ACTIONS: { KbActionDef } = {
 	{ id = "view_fit", section = "VIEW", label = "Fit view", defaults = { "f", "" } },
 	{ id = "view_fullscreen", section = "VIEW", label = "Fullscreen", defaults = { "f11", "" } },
 	{ id = "vid_play_pause", section = "VIDEO", label = "Play / pause", defaults = { "k", "" } },
+	{ id = "vid_skip_back", section = "VIDEO", label = "Skip back 5s", defaults = { "left", "" } },
+	{ id = "vid_skip_fwd", section = "VIDEO", label = "Skip forward 5s", defaults = { "right", "" } },
 	{ id = "vid_prev_frame", section = "VIDEO", label = "Previous frame", defaults = { "comma", "" } },
 	{ id = "vid_next_frame", section = "VIDEO", label = "Next frame", defaults = { "period", "" } },
 	{ id = "align_left", section = "ALIGNMENT", label = "Align left", defaults = { "ctrl+left", "" }, hint_text = "sc_align_left" },
@@ -209,6 +215,13 @@ local film_drag: FilmDragState? = nil
 local id_seq = 0
 local board_gen = 0
 local board_loaded = false
+local file_loading = false
+local file_load_gen = 0
+local import_inflight = 0
+local import_show_token = 0
+local import_pill_visible = false
+local load_ticker: any = nil
+local load_spin_start = 0
 local vid_ticker: any = nil
 local frames_open = false
 local film_item_id: string? = nil
@@ -244,6 +257,19 @@ end
 
 local function trim(s: string): string
 	return (string.match(s, "^%s*(.-)%s*$") or "")
+end
+
+local function display_filename(raw_path: string): string
+	local s = trim(raw_path)
+	s = string.gsub(s, "/+$", "")
+	local base = string.match(s, "([^/]+)$") or s
+	if string.sub(s, 1, 7) == "file://" then
+		base = string.gsub(base, "%%(%x%x)", function(hex)
+			local n = tonumber(hex, 16)
+			return if n then string.char(n) else ("%" .. hex)
+		end)
+	end
+	return if base ~= "" then base else "board.pin"
 end
 
 local function next_id(): string
@@ -660,6 +686,7 @@ local function close_video_stream(it: BoardItem)
 		pcall(stream.close, it.stream_name)
 		it.stream_name = nil
 	end
+	it.stream_ready = false
 end
 
 local function close_all_video_streams()
@@ -687,6 +714,20 @@ local function open_video_stream(it: BoardItem, build_args: (next_name: string, 
 	if not prev_name then
 		it.stream_name = next_name
 		it.pending_stream = nil
+		it.stream_ready = false
+		local target_id = it.id
+		on("stream:" .. next_name, function(e)
+			local idx = find_item_index(target_id)
+			local cur = if idx then items[idx] else nil
+			if not cur or cur.stream_name ~= next_name or cur.stream_ready then
+				return
+			end
+			local state = if type(e) == "table" then e.state else nil
+			if state == "live" or state == "ended" or state == "error" then
+				cur.stream_ready = true
+				publish_items()
+			end
+		end)
 		stream.open(next_name, { spawn = spawn_args })
 		return
 	end
@@ -712,6 +753,7 @@ local function open_video_stream(it: BoardItem, build_args: (next_name: string, 
 			local old_name = cur.stream_name
 			cur.stream_name = next_name
 			cur.pending_stream = nil
+			cur.stream_ready = true
 			publish_items()
 			if old_name and old_name ~= next_name then
 				pcall(stream.close, old_name)
@@ -798,6 +840,7 @@ publish_items = function()
 			h = it.h,
 			selected = (selected_ids[it.id] == true),
 			is_video = (it.is_video == true),
+			ready = if it.is_video then (it.stream_ready == true) else true,
 		})
 	end
 	model.items = rows
@@ -1054,10 +1097,152 @@ local function apply_board_state(board: any)
 	update_doc_title()
 end
 
-local function load_board()
-	run("python3", { HELPER, "init" }, function(out, code)
-		board_loaded = true
+local function sync_load_ticker()
+	local need_spin = file_loading or import_pill_visible
+	if need_spin then
+		if load_ticker == nil then
+			load_spin_start = os.clock()
+			fact.load_spin = 0
+			load_ticker = every(16, function()
+				if not file_loading and not import_pill_visible then
+					if load_ticker ~= nil then
+						cancel(load_ticker)
+						load_ticker = nil
+					end
+					return
+				end
+				local elapsed = os.clock() - load_spin_start
+				fact.load_spin = (elapsed / LOAD_SPIN_PERIOD_S) % 1.0
+			end)
+		end
+	else
+		if load_ticker ~= nil then
+			cancel(load_ticker)
+			load_ticker = nil
+		end
+	end
+end
+
+local function begin_file_load(title: string, subtitle: string): number
+	file_load_gen += 1
+	file_loading = true
+	fact.file_loading = true
+	text.load_title = title
+	text.load_subtitle = subtitle
+	-- Dismiss any open menu or active gesture while the board is loading.
+	fact.menu_open = false
+	fact.menu_page = "ctx"
+	if kb_capture ~= nil then
+		kb_capture = nil
+		publish_keybindings()
+	end
+	drag = nil
+	scrub = nil
+	film_drag = nil
+	fact.marquee_active = false
+	fact.vid_scrubbing = false
+	fact.film_dragging = false
+	fact.film_drag_over_canvas = false
+	model.film_ghost = {}
+	set_drag_mode("none")
+	sync_load_ticker()
+	return file_load_gen
+end
+
+local function end_file_load(gen: number)
+	if gen ~= file_load_gen then
+		return
+	end
+	file_loading = false
+	fact.file_loading = false
+	sync_load_ticker()
+end
+
+local function begin_media_load(label: string)
+	import_inflight += 1
+	text.import_label = label
+	if import_pill_visible then
+		return
+	end
+	import_show_token += 1
+	local token = import_show_token
+	after(IMPORT_PILL_DELAY_MS, function()
+		if token == import_show_token and import_inflight > 0 then
+			import_pill_visible = true
+			fact.import_loading = true
+			sync_load_ticker()
+		end
+	end)
+end
+
+local function end_media_load()
+	import_inflight = math.max(0, import_inflight - 1)
+	if import_inflight == 0 then
+		import_show_token += 1
+		if import_pill_visible then
+			import_pill_visible = false
+			fact.import_loading = false
+			sync_load_ticker()
+		end
+	end
+end
+
+local function open_pin_file(path: string, from_startup: boolean?)
+	if trim(path) == "" then
+		if from_startup then
+			board_loaded = true
+			fact.board_ready = true
+		end
+		return
+	end
+	local disp_name = display_filename(path)
+	local gen = begin_file_load("Loading board…", disp_name)
+	run("python3", { HELPER, "unpack", path }, function(out, code)
+		if gen ~= file_load_gen then
+			return
+		end
+		if from_startup then
+			board_loaded = true
+			fact.board_ready = true
+		end
 		if code ~= 0 or not out or out == "" then
+			end_file_load(gen)
+			if from_startup then
+				publish_items()
+				update_doc_title()
+			end
+			show_hud("Could not open board")
+			return
+		end
+		local ok, res = pcall(json.decode, out)
+		if not ok or type(res) ~= "table" or res.ok ~= true or type(res.dir) ~= "string" then
+			log("pinboard: unpack failed:", if ok and type(res) == "table" then res.error else out)
+			end_file_load(gen)
+			if from_startup then
+				publish_items()
+				update_doc_title()
+			end
+			show_hud(if from_startup then "Could not open board" else "Invalid .pin file")
+			return
+		end
+		work_dir = res.dir
+		is_autosave = false
+		current_file = if type(res.current_file) == "string" then res.current_file else path
+		dirty = false
+		apply_board_state(res.board)
+		end_file_load(gen)
+		if not from_startup then
+			local name = if type(res.name) == "string" and res.name ~= "" then res.name else disp_name
+			show_hud("Opened " .. name)
+		end
+	end)
+end
+
+local function load_board()
+	run("python3", { HELPER, "init", "--defer-open" }, function(out, code)
+		if code ~= 0 or not out or out == "" then
+			board_loaded = true
+			fact.board_ready = true
 			publish_appearance()
 			publish_camera()
 			publish_items()
@@ -1066,6 +1251,8 @@ local function load_board()
 		end
 		local ok, data = pcall(json.decode, out)
 		if not ok or type(data) ~= "table" then
+			board_loaded = true
+			fact.board_ready = true
 			publish_appearance()
 			publish_camera()
 			publish_items()
@@ -1119,36 +1306,25 @@ local function load_board()
 			end
 		end
 		publish_keybindings()
+		publish_appearance()
+
+		if type(data.pending_open_file) == "string" and data.pending_open_file ~= "" then
+			publish_camera()
+			local pending_name = if type(data.pending_open_name) == "string" and data.pending_open_name ~= ""
+				then data.pending_open_name
+				else display_filename(data.pending_open_file)
+			text.doc_title = "Pinboard · " .. pending_name
+			open_pin_file(data.pending_open_file, true)
+			return
+		end
+
+		board_loaded = true
+		fact.board_ready = true
 		apply_board_state(data.board)
 		if type(data.open_error) == "string" and data.open_error ~= "" then
 			log("pinboard: failed to open .pin on startup:", data.open_error)
 			show_hud("Could not open board")
 		end
-	end)
-end
-
-local function open_pin_file(path: string)
-	if trim(path) == "" then
-		return
-	end
-	run("python3", { HELPER, "unpack", path }, function(out, code)
-		if code ~= 0 or not out or out == "" then
-			show_hud("Could not open board")
-			return
-		end
-		local ok, res = pcall(json.decode, out)
-		if not ok or type(res) ~= "table" or res.ok ~= true or type(res.dir) ~= "string" then
-			log("pinboard: unpack failed:", if ok and type(res) == "table" then res.error else out)
-			show_hud("Invalid .pin file")
-			return
-		end
-		work_dir = res.dir
-		is_autosave = false
-		current_file = if type(res.current_file) == "string" then res.current_file else path
-		dirty = false
-		apply_board_state(res.board)
-		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
-		show_hud("Opened " .. name)
 	end)
 end
 
@@ -1511,16 +1687,25 @@ local function import_paths(paths: { string }, anchor_sx: number, anchor_sy: num
 		return
 	end
 	local base_wx, base_wy = screen_to_world(anchor_sx, anchor_sy)
-	local pending = #paths
+	local start_gen = board_gen
+	local total = #paths
+	local pending = total
 	local added = 0
 	local added_videos = 0
 	local pushed_undo = false
+	begin_media_load(if total == 1 then ("Loading " .. display_filename(paths[1]) .. "…") else ("Loading " .. total .. " files…"))
 
 	for idx, raw_path in paths do
 		local id = next_id()
 		local offset = (idx - 1) * CASCADE_WORLD
 		run("python3", helper_args("import-file", raw_path, id), function(out, code)
 			pending -= 1
+			if start_gen ~= board_gen then
+				if pending == 0 then
+					end_media_load()
+				end
+				return
+			end
 			if code == 0 and out and out ~= "" then
 				local ok, res = pcall(json.decode, out)
 				if ok and type(res) == "table" and res.ok == true then
@@ -1555,7 +1740,10 @@ local function import_paths(paths: { string }, anchor_sx: number, anchor_sy: num
 					end
 				end
 			end
-			if pending == 0 then
+			if pending > 0 and total > 1 then
+				text.import_label = string.format("Loading %d / %d…", total - pending, total)
+			elseif pending == 0 then
+				end_media_load()
 				if added == 1 then
 					show_hud(if added_videos == 1 then "Added video" else "Added image")
 				elseif added > 1 then
@@ -1672,7 +1860,13 @@ local function paste_from_clipboard(w: number, h: number)
 
 	-- Prefer async lossless Wayland clipboard read via wl-paste (avoids
 	-- synchronous PNG re-encoding and Luau's 2 s handler cutoff on large screenshots).
+	local start_gen = board_gen
+	begin_media_load("Loading clipboard…")
 	run("python3", helper_args("paste-clipboard", base_id), function(out, code)
+		end_media_load()
+		if start_gen ~= board_gen then
+			return
+		end
 		if code == 0 and out and out ~= "" then
 			local ok_j, res = pcall(json.decode, out)
 			if ok_j and type(res) == "table" and res.ok == true and type(res.items) == "table" then
@@ -2477,6 +2671,35 @@ on("vid_cycle_speed", function()
 	schedule_save()
 end)
 
+local function seek_selected_video(delta_sec: number)
+	if delta_sec == 0 or scrub ~= nil then
+		return
+	end
+	local idx = find_item_index(selected_id)
+	local it = if idx then items[idx] else nil
+	if not it or not it.is_video then
+		return
+	end
+	local dur = it.duration or 0
+	local cur = current_video_pos(it)
+	local target = cur + delta_sec
+	if dur > 0 then
+		target = clamp(target, 0, max_video_pos(it))
+	else
+		target = math.max(0, target)
+	end
+	if it.playing then
+		start_video_play(it, target)
+	else
+		show_video_still(it, target)
+	end
+	if frames_open then
+		center_filmstrip_on(it, pos_to_frame(it, target))
+	end
+	sync_video_hud()
+	schedule_save()
+end
+
 local function step_selected_video(dir: number)
 	if dir == 0 then
 		return
@@ -2816,6 +3039,9 @@ local function is_over_filmstrip(px: number, py: number): boolean
 end
 
 on("canvas_scroll", function(p)
+	if file_loading then
+		return
+	end
 	local w = tonumber(arg(p, "w", 5))
 	local h = tonumber(arg(p, "h", 6))
 	if w and w > 0 then
@@ -2861,6 +3087,9 @@ on("canvas_scroll", function(p)
 end)
 
 on("canvas_pinch", function(p)
+	if file_loading then
+		return
+	end
 	local w = tonumber(arg(p, "w", 4))
 	local h = tonumber(arg(p, "h", 5))
 	if w and w > 0 then
@@ -2902,6 +3131,9 @@ local function handle_drop(data: any, _mime: any)
 	-- Dropping a .pin board file opens it in this window.
 	if #paths == 1 and string.match(string.lower(paths[1]), "%.pin$") then
 		open_pin_file(paths[1])
+		return
+	end
+	if file_loading then
 		return
 	end
 	if canvas_locked then
@@ -2998,6 +3230,9 @@ end)
 ---------------------------------------------------------------------------
 
 on("open_menu", function(p)
+	if file_loading then
+		return
+	end
 	local px = tonumber(arg(p, "px", 1)) or (view_w / 2)
 	local py = tonumber(arg(p, "py", 2)) or (view_h / 2)
 	local item_i = tonumber(arg(p, "item_i", 3))
@@ -3417,6 +3652,10 @@ local function dispatch_action(action_id: string)
 		fact.req_fullscreen = req_fullscreen_seq
 	elseif action_id == "vid_play_pause" then
 		toggle_selected_video_play()
+	elseif action_id == "vid_skip_back" then
+		seek_selected_video(-VIDEO_SKIP_S)
+	elseif action_id == "vid_skip_fwd" then
+		seek_selected_video(VIDEO_SKIP_S)
 	elseif action_id == "vid_prev_frame" then
 		step_selected_video(-1)
 	elseif action_id == "vid_next_frame" then
@@ -3479,6 +3718,14 @@ on("key_down", function(raw_name)
 		write_settings_now()
 		if stolen_from then
 			show_hud("Unbound from " .. stolen_from)
+		end
+		return
+	end
+
+	if file_loading then
+		local action_id = combo_to_action[combo]
+		if action_id == "file_quit" or action_id == "view_fullscreen" then
+			dispatch_action(action_id)
 		end
 		return
 	end

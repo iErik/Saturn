@@ -8,7 +8,7 @@
 //   * `file` — File menu (< back to ctx, New, Open…, Save, Save as…)
 //   * `cfg`  — Marea-style Settings screen (< back to ctx, Appearance & Keybindings tiles)
 //   * `look` — Appearance screen (< back to cfg, 3 preview tiles + Dot grid toggle)
-//   * `keys` — Keybindings screen (< back to cfg, Canvas & Mouse controls + 21 shortcut rows)
+//   * `keys` — Keybindings screen (< back to cfg, Canvas & Mouse controls + 23 shortcut rows)
 
 part ContextMenu {
     zone box menu_backdrop {

@@ -21,6 +21,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Multi-select items | `Ctrl` + drag on empty canvas (box-select), `Shift` + drag (add to selection), `Shift`/`Ctrl` + click item, or `Ctrl+A` |
 | Align selected items (left / right / top / bottom) | `Ctrl+Left` / `Ctrl+Right` / `Ctrl+Up` / `Ctrl+Down` or Context menu → **Selection** |
 | Play / pause selected video | Video HUD button, `K`, or `Space` (when canvas is unlocked) |
+| Skip selected video back / forward 5 seconds | `←` / `→` |
 | Cycle playback speed (`x1`, `x0.5`, `x0.25`, `x2`) | Video HUD speed button |
 | Step selected video frame-by-frame | Video HUD Prev/Next buttons or `,` / `.` |
 | Scrub selected video timeline | Click or drag the video HUD scrubber bar |
@@ -94,4 +95,4 @@ apps/pinboard/scripts/open.sh path/to/board.pin
 | `scripts/open.sh` | launches Pinboard, optionally opening a `.pin` file in a new Window (`PINBOARD_OPEN_FILE`) |
 | `scripts/install-desktop.sh` | installs `saturn.pinboard.desktop` and registers `*.pin` (`application/x-pinboard`) |
 | `desktop/saturn-pinboard-mime.xml` | Freedesktop MIME type definition for `.pin` archives |
-| `icons/` | Lucide icons (`book-image` as `saturn.pinboard.svg`, `lock`, `chevron-left`, `chevron-right`, `settings-2`, `play`, `pause`, `step-back`, `step-forward`, `gallery-horizontal-end`), ISC (`icons/LICENSE`) |
+| `icons/` | Lucide icons (`book-image` as `saturn.pinboard.svg`, `lock`, `chevron-left`, `chevron-right`, `settings-2`, `play`, `pause`, `step-back`, `step-forward`, `gallery-horizontal-end`, `loader-circle`), ISC (`icons/LICENSE`) |
