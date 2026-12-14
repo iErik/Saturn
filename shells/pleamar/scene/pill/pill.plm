@@ -1,4 +1,5 @@
-// What sits on the pill, left to right: the pin, the Settings gear button,
+// What sits on the pill, left to right: the pin, the Launcher's search
+// button, the Settings gear button,
 // divider, the Workspaces, the dock (dead-centre on the screen), the battery
 // (where there is one), the toolbar button, the Control Center button, and
 // the clock in the right corner. The glass under it is glass.plm's.
@@ -15,6 +16,8 @@ part Pill {
         gap: 0
         space 10
         include "pin.plm"
+        space 4
+        include "search_button.plm"
         space 4
         include "gear_button.plm"
         space 6

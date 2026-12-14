@@ -1,0 +1,58 @@
+// The Launcher's search field: a second level of the pill, under its results
+// (control_center/launcher/). The glass grows upwards by `launcher_h`
+// (`floor_top`, glass.plm) across the pill's whole width, which the
+// Launcher's panel widens. Typing searches as you go; Up and Down move the
+// highlight, Tab and Shift+Tab change tabs, Enter activates (Ctrl+Enter
+// copies and keeps it open), and Escape clears the field, then closes.
+
+part LauncherField {
+    // The middle of its level, which does not move as the glass grows.
+    let ln_field_y = cy - pill_h / 2 - launcher_h / 2 + 2
+
+    group {
+        show: launcher_k > 0.02
+        opacity: smooth(0.2, 0.9, launcher_k)
+        clip inset 2 box {
+            from: g_l, floor_top
+            size: g_r - g_l, cy - pill_h / 2 - floor_top
+            corner: pill_r
+        }
+
+        // Its whole glass, so the pointer is on it wherever it rests.
+        zone box ln_floor {
+            from: g_l, floor_top
+            size: g_r - g_l, cy - pill_h / 2 - floor_top
+        }
+
+        // A hairline between the two levels.
+        box {
+            at: cx, cy - pill_h / 2
+            size: g_r - g_l - 2 * pill_r, 1
+            color: ink_faint
+        }
+
+        box { from: g_l + 12, ln_field_y - 17; size: g_r - g_l - 24, 34; corner: 13; color: veil }
+        box { from: g_l + 12, ln_field_y - 17; size: g_r - g_l - 24, 34; corner: 13; stroke: 1; color: rim_line }
+        figure ic_search { at: g_l + 30, ln_field_y; size: 15, 15; color: ink_dim }
+        input ln_q {
+            at: g_l + 46, ln_field_y - 9
+            width: g_r - g_l - 46 - 24
+            placeholder: "Search apps, windows, commands, clipboard, emoji, or math…"
+            size: 13
+            family: "Geist"
+            color: ink
+            show: ln_here
+            label: "Launcher search"
+        }
+    }
+
+    on submit ln_q { emit ln_submit }
+    on key Ctrl+Return while ln_here { emit ln_submit_keep }
+    on key Down while ln_here { emit ln_move(1) }
+    on key Up while ln_here { emit ln_move(-1) }
+    on key Ctrl+j while ln_here { emit ln_move(1) }
+    on key Ctrl+k while ln_here { emit ln_move(-1) }
+    on key Tab while ln_here { emit ln_tab_step(1) }
+    on key Shift+Tab while ln_here { emit ln_tab_step(-1) }
+    on key Escape while ln_here { emit ln_escape }
+}

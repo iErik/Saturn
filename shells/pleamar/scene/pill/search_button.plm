@@ -1,0 +1,25 @@
+// The search button, between the pin and the Settings gear: it opens the
+// Launcher on this monitor (the Control Center's launcher page, with its
+// search field on a second level of the pill), closing the Control Center
+// and the toolbar, or closes it.
+
+part SearchButton {
+    group {
+        size: 34, pill_h
+        prop ln_hover = 0 ~quick
+        prop ln_lit = 0 ~quick
+        follow ln_lit = if(ln_here, 1, 0)
+        box { at: 17, pill_h / 2; size: 32, 32; corner: 16; color: veil; opacity: max(ln_hover, ln_lit) }
+        figure ic_search { at: 17, pill_h / 2; size: icon, icon; color: mix(ink, accent, ln_lit) }
+        zone box ln_hit { at: 17, pill_h / 2; size: 34, 34; corner: 17; cursor: pointer; label: "Launcher"; role: toggle; checked: ln_lit > 0.5 }
+        on enter ln_hit { ln_hover: 1 }
+        on leave ln_hit { ln_hover: 0 }
+        on press ln_hit {
+            cc_moving = true
+            cc_open = if(ln_here, false, true)
+            cc_page = launcher
+            cc_screen = screen.index
+            toolbar_open = false
+        }
+    }
+}

@@ -28,13 +28,13 @@ scene Saturn {
         level: top;
         reserve: 62 while pinned
         // Only while something is being typed: a Wi-Fi password, Bluetooth
-        // pairing code, a new Calendar reminder, or an emoji search.
-        keyboard: on_demand while cc_typing or (cc_here and (cc_page == calendar or cc_page == emoji))
+        // pairing code, a new Calendar reminder, an emoji search, or the Launcher.
+        keyboard: on_demand while cc_typing or (cc_here and (cc_page == calendar or cc_page == emoji or cc_page == launcher))
     }
 
     permissions {
-        run: "saturnctl", "ddcutil", "cliphist", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "sh scripts/snap.sh", "python3 scripts/weather.py", "pleamar", "wl-copy"
-        services: "clock", "apps", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write", "notifications", "notifications.*"
+        run: "saturnctl", "ddcutil", "cliphist", "qalc", "sh scripts/clip.sh", "sh scripts/pinboard.sh", "sh scripts/settings.sh", "sh scripts/snap.sh", "python3 scripts/weather.py", "pleamar", "wl-copy"
+        services: "clock", "apps", "apps.launch", "session.*", "audio", "audio.*", "network", "network.*", "bluetooth", "bluetooth.*", "battery", "brightness", "brightness.level", "files", "files.write", "notifications", "notifications.*"
     }
 
     font file "fonts/Geist-Regular.otf"
@@ -126,7 +126,7 @@ scene Saturn {
     // of its pages is shown (the logic goes back to `main` once it closes).
     fact cc_open = false
     fact cc_screen = -1
-    fact cc_page: main | wifi | bluetooth | sound | clipboard | calendar | emoji = main
+    fact cc_page: main | wifi | bluetooth | sound | clipboard | calendar | emoji | launcher = main
     let cc_here = cc_open and cc_screen == screen.index
     // The toolbar: a second level of the pill, above it, opened by the
     // toolbar button on one monitor (toolbar/toolbar.plm). It and the Control
@@ -197,6 +197,58 @@ scene Saturn {
     event emoji_first ->
     event emoji_clear ->
     event emoji_escape ->
+
+    // The Launcher: a search field on a second level of the pill (`launcher_h`,
+    // launcher/field.plm), opened by the pill's search button, and its results
+    // on the Control Center's launcher page above it
+    // (control_center/launcher/). It is that page: open while
+    // `cc_page == launcher`, so it, the Toolbar and the Control Center close
+    // each other. saturn.luau searches and fills it.
+    let launcher_h = 48
+    let ln_here = cc_here and cc_page == launcher
+    text ln_q = ""
+    // The tab chosen (0 All, 1 Apps, 2 Windows, 3 Commands, 4 Clipboard,
+    // 5 Emoji) and the one shown, which a prefix in the field can change.
+    fact ln_tab = 0
+    fact ln_view = 0
+    // The rows: a section's heading (kind 0), a result (1), a calculation
+    // (2), or a strip of up to 8 emoji (3). `item` is the place of what
+    // Enter or a press activates, which `ln_sel` says is highlighted; a
+    // strip's emoji are `item` to `item + n - 1`. `fig` picks a Lucide icon
+    // where there is no `icon` (commands, the clipboard, a calculation).
+    model ln_rows max 64 {
+        key: text; kind: number; item: number = -1; title: text; sub: text; has_sub: bool
+        icon: image 28, 28; has_icon: bool; fig: number; warn: bool; n: number
+        e0: text; e1: text; e2: text; e3: text; e4: text; e5: text; e6: text; e7: text
+    }
+    fact ln_rows_n = 0
+    // The Emoji tab's tiles, shown instead of the rows while `ln_grid`.
+    model ln_emojis max 400 { key: text; ch: text; name: text }
+    fact ln_emojis_n = 0
+    fact ln_grid = false
+    fact ln_sel = 0
+    // How tall the list is (the logic works it out from the rows and settles
+    // it after a pause in typing), and the selected item's top and bottom in
+    // it, to scroll it into view whenever `ln_sel_gen` changes. `ln_gen`
+    // changes with every new list, which scrolls it back to the top.
+    fact ln_list_h = 36
+    // How tall all of it is, for its scroll bar (a list's measured
+    // `content` is not reliable under `screens: each`).
+    fact ln_content_h = 0
+    fact ln_sel_top = 0
+    fact ln_sel_bot = 0
+    fact ln_sel_gen = 0
+    fact ln_gen = 0
+    text ln_empty = ""
+    event ln_toggle(s) ->
+    event ln_pick(i) ->
+    event ln_keep(i) ->
+    event ln_move(d) ->
+    event ln_tab_pick(i) ->
+    event ln_tab_step(d) ->
+    event ln_submit ->
+    event ln_submit_keep ->
+    event ln_escape ->
     event pinboard_open ->
     event settings_open ->
     event snap_open(s) ->
@@ -427,11 +479,12 @@ scene Saturn {
     follow clock_w = if(clock_hour.width > 0, ceil(clock_text_w), 80)
     let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
     let bat_w = if(battery.present, 72, 0)
-    // The pill's two sides. Left: padding (10), pin (30), gap (4), Settings
-    // gear (34), divider (15), Workspaces (ws_w) and space after them (14).
+    // The pill's two sides. Left: padding (10), pin (30), gap (4), Launcher
+    // button (34), gap (4), Settings gear (34), divider (15), Workspaces
+    // (ws_w) and space after them (14).
     // Right: battery, toolbar button (34), gap (4), Control Center button
     // (34), gap (14), clock and padding (14).
-    let side_l = 107 + ws_w
+    let side_l = 145 + ws_w
     let side_r = 100 + bat_w + clock_w
     // Equal, compact visual gaps (~28 px) on both sides of the dock whenever
     // windows are open, while `cx` shifts each monitor copy's pill slightly so
@@ -449,6 +502,10 @@ scene Saturn {
     // open to stay wider (glass.plm), so the two meet in two curves.
     let panel_w = clamp(pill_w - 48, 300, 360)
     let inner = panel_w - 36
+    // The Launcher's panel: as wide whatever it shows, so the glass never
+    // changes width while typing.
+    let ln_w = 560
+    let ln_inner = ln_w - 36
 
     include "common/glass_frame.plm"
     include "scene/declarations.plm"

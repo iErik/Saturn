@@ -42,6 +42,8 @@ local GROW_MS = 390
 local cc_closed: () -> ()
 -- Closing the colour picker (defined with it, below).
 local picker_close: () -> ()
+-- What closing the Launcher does (defined with it, below).
+local ln_closed: () -> ()
 
 -- `cc_moving` holds the glass's screenshots while the Control Center grows,
 -- shrinks, changes page or resizes (saturn.plm); each move extends it.
@@ -120,7 +122,16 @@ local GENERIC_ICON = "application-x-executable"
 local app_icons: { [string]: string } = {}
 local app_names: { [string]: string } = {}
 
+-- The apps as the service lists them, for the Launcher; `apps_changed` tells
+-- it they changed.
+local all_apps: { any } = {}
+local apps_changed: () -> ()
+
 sys.watch("apps", function(list)
+	all_apps = list or {}
+	if apps_changed then
+		apps_changed()
+	end
 	local icons = {}
 	local names = {}
 	for _, app in list or {} do
@@ -1095,6 +1106,7 @@ function cc_closed()
 	end
 	fact.clip_confirm = false
 	fact.wx_editing = false
+	ln_closed()
 	-- Back to the main page once the glass has shrunk away.
 	after(GROW_MS, function()
 		if not fact.cc_open then
@@ -1340,7 +1352,7 @@ end
 
 -- The pipette: opens the picker and starts picking, or closes it. It and the
 -- Control Center close each other.
-on("picker_toggle", function()
+local function picker_toggle()
 	if fact.picker_open then
 		picker_close()
 		return
@@ -1356,7 +1368,8 @@ on("picker_toggle", function()
 			start_picking()
 		end
 	end)
-end)
+end
+on("picker_toggle", picker_toggle)
 
 on("color_pick", function()
 	if fact.picker_open then
@@ -1415,6 +1428,10 @@ end
 -- older one is dropped.
 local clip_gen = 0
 
+-- Told whenever the list changes (the Launcher shows it too), and the list.
+local clips_changed: () -> ()
+local clip_rows: { any } = {}
+
 local function load_clips()
 	clip_gen += 1
 	local gen = clip_gen
@@ -1450,7 +1467,11 @@ local function load_clips()
 			end
 		end
 		model.clips = rows
+		clip_rows = rows
 		fact.clip_n = #rows
+		if clips_changed then
+			clips_changed()
+		end
 		text.clip_status = if #rows == 0
 			then "Nothing copied yet"
 			elseif total > #rows then "The latest " .. #rows .. " of " .. total
@@ -1467,6 +1488,9 @@ local function load_clips()
 					if c == 0 and path ~= "" and gen == clip_gen then
 						r.thumb = path
 						model.clips = rows
+						if clips_changed then
+							clips_changed()
+						end
 					end
 				end)
 			end
@@ -1534,7 +1558,7 @@ end)
 local PINBOARD_SCRIPT = "scripts/pinboard.sh"
 local PINBOARD_APP_ID = "saturn.pinboard"
 
-on("pinboard_open", function()
+local function open_pinboard()
 	moving()
 	if fact.cc_open then
 		fact.cc_open = false
@@ -1548,14 +1572,15 @@ on("pinboard_open", function()
 		end
 	end
 	run("sh", { PINBOARD_SCRIPT }, nil, { output = false })
-end)
+end
+on("pinboard_open", open_pinboard)
 
 -- Saturn Settings: focuses the open Settings Window via saturnctl if one is
 -- already running, otherwise launches it detached from the Shell.
 local SETTINGS_SCRIPT = "scripts/settings.sh"
 local SETTINGS_APP_ID = "saturn.settings"
 
-on("settings_open", function()
+local function open_settings()
 	moving()
 	if fact.cc_open then
 		fact.cc_open = false
@@ -1569,14 +1594,15 @@ on("settings_open", function()
 		end
 	end
 	run("sh", { SETTINGS_SCRIPT }, nil, { output = false })
-end)
+end
+on("settings_open", open_settings)
 
 -- Screenshot tool: closes the Toolbar / Control Center, then launches Snap on
 -- the clicked monitor after a short delay so the collapsing Toolbar is not
 -- captured in the screenshot.
 local SNAP_SCRIPT = "scripts/snap.sh"
 
-on("snap_open", function(s)
+local function open_snap(scr: number)
 	moving()
 	picker_close()
 	if fact.cc_open then
@@ -1584,8 +1610,11 @@ on("snap_open", function(s)
 		cc_closed()
 	end
 	fact.toolbar_open = false
-	local out_name = screen_name(arg(s, "s")) or ""
+	local out_name = screen_name(scr) or ""
 	run("sh", { SNAP_SCRIPT, out_name, "340" }, nil, { output = false })
+end
+on("snap_open", function(s)
+	open_snap(arg(s, "s"))
 end)
 
 ---------------------------------------------------------------------------
@@ -1645,13 +1674,7 @@ end
 -- keywords ("cat" finds the cats, not "communication"). Those whose name
 -- starts with the search come first, then those with a word of the name
 -- starting with it, then the rest, each in Unicode's order.
-local function emoji_search()
-	local q = string.lower(string.match(text.emoji_q or "", "^%s*(.-)%s*$") or "")
-	fact.emoji_searching = q ~= ""
-	if q == "" then
-		emoji_category()
-		return
-	end
+local function emoji_matches(q: string, max: number): { any }
 	local words = string.split((string.gsub(q, "%p", " ")), " ")
 	local ranked = { {}, {}, {} }
 	for i, e in EMOJI.list do
@@ -1674,12 +1697,23 @@ local function emoji_search()
 	local rows = {}
 	for _, list in ranked do
 		for _, e in list do
-			if #rows >= MAX_EMOJI then
+			if #rows >= max then
 				break
 			end
 			table.insert(rows, e)
 		end
 	end
+	return rows
+end
+
+local function emoji_search()
+	local q = string.lower(string.match(text.emoji_q or "", "^%s*(.-)%s*$") or "")
+	fact.emoji_searching = q ~= ""
+	if q == "" then
+		emoji_category()
+		return
+	end
+	local rows = emoji_matches(q, MAX_EMOJI)
 	local n = #rows
 	emoji_show(rows, if n == 0 then "" elseif n == 1 then "1 emoji" else `{n} emoji`)
 end
@@ -1891,6 +1925,47 @@ on("fact:blur_frost", save_settings)
 on("fact:refraction_intensity", save_settings)
 on("fact:clock_24h", save_settings)
 on("fact:notif_dnd", save_settings)
+
+---------------------------------------------------------------------------
+-- The Launcher (launcher.luau)
+---------------------------------------------------------------------------
+
+local launcher = require("launcher")({
+	apps = function()
+		return all_apps
+	end,
+	app_names = function()
+		return app_names
+	end,
+	workspaces = function()
+		return workspaces
+	end,
+	windows = function()
+		return windows
+	end,
+	clips = function()
+		return clip_rows
+	end,
+	icon_for = icon_for,
+	arg = arg,
+	generic_icon = GENERIC_ICON,
+	emoji = EMOJI,
+	emoji_matches = emoji_matches,
+	load_clips = load_clips,
+	clip_script = CLIP_SCRIPT,
+	moving = moving,
+	cc_closed = cc_closed,
+	grow_ms = GROW_MS,
+	open_settings = open_settings,
+	save_settings = save_settings,
+	open_snap = open_snap,
+	picker_toggle = picker_toggle,
+	picker_close = picker_close,
+	open_pinboard = open_pinboard,
+})
+ln_closed = launcher.closed
+clips_changed = launcher.clips_changed
+apps_changed = launcher.apps_changed
 
 ---------------------------------------------------------------------------
 -- Calendar, Weather & Reminders (Clock popover)

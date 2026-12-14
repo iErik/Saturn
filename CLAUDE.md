@@ -6,7 +6,7 @@ Saturn is a Linux desktop shell. This repository is a monorepo for its Daemon (*
 
 - **saturnctl** (`saturnctl/`) has a first working version: niri and Hyprland Backends, Session detection, system stats, the socket protocol and the CLI.
 - **The Quickshell Shell** has its Shared layer's saturnctl client and Services (`shells/quickshell/shared/`: `Saturnctl`, `Compositor`, `System`), verified live against niri. There is no Theme or Theme `Loader` yet; `shell.qml` only exposes an IPC target, `saturn`, for inspection. Structure: `docs/architecture.md` §2 and ADR 0002.
-- **The Pleamar Shell** (`shells/pleamar/`) has a first version, verified live on niri: a liquid-glass pill at the bottom of each monitor with Workspaces and a dock of the active Workspace's Windows (both from saturnctl), a clock, the battery, and a settings button that grows a Control Center out of the pill (Wi-Fi and Bluetooth with pages to join networks and pair devices, volume, brightness), and three Skins (`docs/architecture.md` §3). Keep it simple: one structure and a few Skins; don't add Theme-style structural switching to it.
+- **The Pleamar Shell** (`shells/pleamar/`) has a first version, verified live on niri: a liquid-glass pill at the bottom of each monitor with Workspaces and a dock of the active Workspace's Windows (both from saturnctl), a clock, the battery, and a settings button that grows a Control Center out of the pill (Wi-Fi and Bluetooth with pages to join networks and pair devices, volume, brightness), a Launcher (search field on a second level of the pill; apps, Windows, commands, clipboard, emoji and qalc math), and three Skins (`docs/architecture.md` §3). Keep it simple: one structure and a few Skins; don't add Theme-style structural switching to it.
 - **Extensions are out of scope** (ADR 0003). Don't design for them or add hooks for them.
 
 ## Read first
@@ -65,6 +65,8 @@ Its logic runs `saturnctl` from PATH (`make install` in `saturnctl/` puts it in 
 - On niri, `name.cursor.x` is not kept up to date, so something that follows the pointer on a surface is drawn by a shader from `s.pointer` over the whole surface (the magnifier). A full-screen surface gets the room the pinned pill reserves only with `reserve: -1`.
 - What a shader's `behind()` sees is worked out from a screenshot with the scene in it, so a shader that is fully opaque somewhere loses what is behind it there for good, The magnifier (`shaders/magnifier.wgsl`) stops at 0.88 alpha, like pleamar's own lens.
 - hyprpicker 0.4.8 can't run on niri 26.04 (it needs `ext-image-copy-capture-v1`), which is why the colour picker draws its own magnifier and reads the pixel with grim.
+- A list's measured `name.content` isn't reliable under `screens: each` either (it showed a scroll bar under lists that fit), so the emoji page and the Launcher give `Scrollbar` a computed height (`emoji_content_h`, `ln_content_h`).
+- Luau allows 200 locals in one function, and `saturn.luau`'s top level is close to it: put a new feature's logic in a module of its own (`require("launcher")(shared)`, as `launcher.luau` does), handing it what it needs from `saturn.luau`.
 - Event payloads are numbers. An event with named arguments reaches the logic as a table by name (`arg()` in `saturn.luau`).
 - `spawn` throws when the program isn't on PATH.
 

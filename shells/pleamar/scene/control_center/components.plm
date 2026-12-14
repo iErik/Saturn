@@ -70,6 +70,132 @@ part CcComponents {
         on press hit { emit emoji_cat_pick(i) }
     }
 
+    // --- The Launcher (launcher/) ---------------------------------------
+
+    // One emoji of a strip in the Launcher's list: its place among the items
+    // is `i`.
+    component LnStripCell(ch: text, i: number, there: bool) {
+        size: 44, ln_strip_h
+        show: there
+        prop hover = 0 ~quick
+        box { from: 2, 2; size: 40, 40; corner: 12; color: veil; opacity: if(ln_sel == i, 100%, 70% * hover) }
+        box { from: 2, 2; size: 40, 40; corner: 12; stroke: 1.2; color: accent; opacity: if(ln_sel == i, 70%, 0) }
+        text ch { at: 22, ln_strip_h / 2; anchor: center; size: 24; family: "Noto Color Emoji" }
+        zone box hit { from: 2, 2; size: 40, 40; corner: 12; cursor: pointer; label: "Emoji" }
+        on enter hit { hover: 1 }
+        on leave hit { hover: 0 }
+        on press hit while key.ctrl == 0 { emit ln_pick(i) }
+        on press hit while key.ctrl > 0 { emit ln_keep(i) }
+    }
+
+    // A row of the Launcher's list (saturn.plm, `ln_rows`): a section's
+    // heading, a result, a calculation, or a strip of emoji.
+    component LnRow(
+        kind: number, item: number, title: text, sub: text, has_sub: bool, pic: image, has_icon: bool,
+        fig: number, danger: bool, n: number,
+        e0: text, e1: text, e2: text, e3: text, e4: text, e5: text, e6: text, e7: text
+    ) {
+        let h = pick(kind, ln_head_h, ln_item_h, ln_math_h, ln_strip_h)
+        let on = ln_sel == item and kind != 0 and kind != 3
+        size: ln_inner, h
+        prop hover = 0 ~quick
+
+        // A heading.
+        text title { show: kind == 0; at: 6, 15; anchor: left center; size: 11; weight: 600; family: "Geist"; color: ink_dim }
+
+        // A result or a calculation.
+        group {
+            show: kind == 1 or kind == 2
+            box { from: 0, 0; size: ln_inner, h; corner: 12; color: veil; opacity: if(on, 100%, 55% * hover) }
+            box { from: 0, 0; size: ln_inner, h; corner: 12; stroke: 1; color: accent; opacity: if(on, 45%, 0) }
+            image pic { at: 10, (h - 28) / 2; size: 28, 28; fit: contain; show: has_icon }
+            group {
+                show: not has_icon
+                figure ic_power { at: 24, h / 2; size: icon, icon; color: if(danger, warn, ink); show: fig == 1 }
+                figure ic_restart { at: 24, h / 2; size: icon, icon; color: if(danger, warn, ink); show: fig == 2 }
+                figure ic_logout { at: 24, h / 2; size: icon, icon; color: if(danger, warn, ink); show: fig == 3 }
+                figure wx_moon { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 4 }
+                figure gear { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 5 }
+                figure pin { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 6 }
+                figure ic_palette { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 7 }
+                figure tool_camera { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 8 }
+                figure tool_pipette { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 9 }
+                figure tool_book { at: 24, h / 2; size: icon, icon; color: ink; show: fig == 10 }
+                figure tool_clipboard { at: 24, h / 2; size: icon, icon; color: ink_dim; show: fig == 11 }
+                figure ic_calc { at: 24, h / 2; size: icon, icon; color: accent; show: fig == 12 }
+                figure ic_window { at: 24, h / 2; size: icon, icon; color: ink_dim; show: fig == 13 }
+            }
+            text title {
+                at: 48, if(not has_sub, h / 2, if(kind == 2, 20, 16))
+                anchor: left center
+                width: ln_inner - 60
+                lines: 1
+                size: if(kind == 2, 18, 13)
+                weight: if(kind == 2, 600, 500)
+                family: "Geist"
+                color: if(danger, warn, ink)
+            }
+            text sub {
+                show: has_sub
+                at: 48, if(kind == 2, 40, 31)
+                anchor: left center
+                width: ln_inner - 60
+                lines: 1
+                size: 11.5
+                family: "Geist"
+                color: ink_dim
+            }
+            zone box hit { from: 0, 0; size: ln_inner, h; corner: 12; cursor: pointer; label: title; active: kind == 1 or kind == 2 }
+            on enter hit { hover: 1 }
+            on leave hit { hover: 0 }
+            on press hit while key.ctrl == 0 { emit ln_pick(item) }
+            on press hit while key.ctrl > 0 { emit ln_keep(item) }
+        }
+
+        // A strip of emoji.
+        row {
+            show: kind == 3
+            at: 0, 0
+            gap: 0
+            LnStripCell(e0, item, n > 0)
+            LnStripCell(e1, item + 1, n > 1)
+            LnStripCell(e2, item + 2, n > 2)
+            LnStripCell(e3, item + 3, n > 3)
+            LnStripCell(e4, item + 4, n > 4)
+            LnStripCell(e5, item + 5, n > 5)
+            LnStripCell(e6, item + 6, n > 6)
+            LnStripCell(e7, item + 7, n > 7)
+        }
+    }
+
+    // A tile of the Launcher's Emoji tab: the emoji and its name.
+    component LnTile(ch: text, name: text, i: number) {
+        size: ln_tile_w, ln_tile_h
+        prop hover = 0 ~quick
+        box { from: 0, 0; size: ln_tile_w, ln_tile_h; corner: 12; color: veil; opacity: if(ln_sel == i, 100%, 45% + 55% * hover) }
+        box { from: 0, 0; size: ln_tile_w, ln_tile_h; corner: 12; stroke: 1.2; color: accent; opacity: if(ln_sel == i, 70%, 0) }
+        text ch { at: ln_tile_w / 2, 25; anchor: center; size: 24; family: "Noto Color Emoji" }
+        text name { at: ln_tile_w / 2, 50; anchor: center; width: ln_tile_w - 10; lines: 1; align: center; size: 10.5; family: "Geist"; color: ink_dim }
+        zone box hit { from: 0, 0; size: ln_tile_w, ln_tile_h; corner: 12; cursor: pointer; label: name }
+        on enter hit { hover: 1 }
+        on leave hit { hover: 0 }
+        on press hit while key.ctrl == 0 { emit ln_pick(i) }
+        on press hit while key.ctrl > 0 { emit ln_keep(i) }
+    }
+
+    // A tab of the Launcher, lit while it is what the list shows.
+    component LnTab(label: text, i: number) {
+        size: ln_inner / 6, ln_tab_h
+        prop hover = 0 ~quick
+        let on = ln_view == i
+        box { from: 2, 0; size: ln_inner / 6 - 4, ln_tab_h; corner: 10; color: veil; opacity: if(on, 100%, 60% * hover) }
+        text label { at: ln_inner / 12, ln_tab_h / 2; anchor: center; size: 12; weight: if(on, 600, 500); family: "Geist"; color: if(on, ink, ink_dim) }
+        zone box hit { from: 2, 0; size: ln_inner / 6 - 4, ln_tab_h; corner: 10; cursor: pointer; label: label; role: tab; selected: on }
+        on enter hit { hover: 1 }
+        on leave hit { hover: 0 }
+        on press hit { emit ln_tab_pick(i) }
+    }
+
     // A placeholder where a list would be.
     component Empty(words: text) {
         size: inner, empty_h

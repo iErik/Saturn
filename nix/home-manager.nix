@@ -188,6 +188,18 @@ in
       };
     };
 
+    terminal = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "kitty";
+      description = ''
+        The terminal the Launcher opens apps that run in a terminal with (htop, nvim…), through
+        `xdg-terminal-exec`: a desktop entry's id, with or without `.desktop`. Written to
+        `xdg-terminals.list`. Left null, `xdg-terminal-exec` picks one of the installed terminals
+        by itself.
+      '';
+    };
+
     extraPackages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = [ ];
@@ -213,6 +225,10 @@ in
 
     # So the fonts above are found outside the Shell's own wrappers too.
     fonts.fontconfig.enable = lib.mkIf cfg.enable (lib.mkDefault true);
+
+    xdg.configFile."xdg-terminals.list" = lib.mkIf (cfg.enable && cfg.terminal != null) {
+      text = (if lib.hasSuffix ".desktop" cfg.terminal then cfg.terminal else "${cfg.terminal}.desktop") + "\n";
+    };
 
     systemd.user.services = lib.mkMerge [
       (lib.mkIf cfg.saturnctl.enable {

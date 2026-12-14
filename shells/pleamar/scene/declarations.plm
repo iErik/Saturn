@@ -22,6 +22,13 @@ part Declarations {
     figure tool_clipboard = file "../icons/clipboard.svg"
     figure tool_emoji = file "../icons/face-slightly-smiling.svg"
     figure ic_search = file "../icons/search.svg"
+    // The Launcher's commands and rows (control_center/launcher/).
+    figure ic_power = file "../icons/power.svg"
+    figure ic_restart = file "../icons/rotate-ccw.svg"
+    figure ic_logout = file "../icons/log-out.svg"
+    figure ic_palette = file "../icons/palette.svg"
+    figure ic_calc = file "../icons/calculator.svg"
+    figure ic_window = file "../icons/app-window.svg"
     figure lock = file "../icons/lock.svg"
     figure back = file "../icons/chevron-left.svg"
     figure more = file "../icons/chevron-right.svg"

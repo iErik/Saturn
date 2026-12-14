@@ -10,6 +10,8 @@
   python3,
   wl-clipboard,
   cliphist,
+  libqalculate,
+  xdg-terminal-exec,
   grim,
   imagemagick,
   libnotify,
@@ -54,6 +56,10 @@ let
     ddcutil
     tesseractEng
     ffmpeg
+    # The Launcher: qalc for calculations, and xdg-terminal-exec, through
+    # which pleamar launches apps that run in a terminal.
+    libqalculate
+    xdg-terminal-exec
   ];
 
   runtimePrefixPath =

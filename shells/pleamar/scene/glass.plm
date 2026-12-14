@@ -19,7 +19,14 @@ part Glass {
     // glass's top edge (`pill_top`).
     prop toolbar_k = 0 ~300ms
     follow toolbar_k = if(toolbar_here, 1, 0)
-    let toolbar_top = cy - pill_h / 2 - toolbar_h * toolbar_k
+
+    // The Launcher's level, 0 to 1: it raises the top edge by `launcher_h`
+    // (`floor_top`), under the Control Center's launcher page. It and the
+    // toolbar are never both open.
+    prop launcher_k = 0 ~300ms
+    follow launcher_k = if(ln_here, 1, 0)
+    let floor_top = cy - pill_h / 2 - launcher_h * launcher_k
+    let toolbar_top = floor_top - toolbar_h * toolbar_k
 
     // The colour picker's presence, 0 to 1: it raises the top edge again,
     // by `picker_h`, above the toolbar (toolbar/picker.plm).
@@ -37,9 +44,10 @@ part Glass {
     let pill_r = min(pill_corner, pill_h / 2)
 
     // The panel: as wide as `panel_w_cur` when open (300..360 for Control
-    // Center, 596 for the Calendar & Weather view); closed, it has no height.
+    // Center, 596 for the Calendar & Weather view, `ln_w` for the Launcher);
+    // closed, it has no height.
     prop panel_w_cur = 320 ~300ms
-    follow panel_w_cur = if(cc_page == calendar, 596, panel_w)
+    follow panel_w_cur = if(cc_page == calendar, 596, if(cc_page == launcher, ln_w, panel_w))
     let panel_box_w = mix(max(pill_w - 2 * (pill_r + fillet), 40), panel_w_cur, wide)
     let panel_top = mix(pill_top, pill_top - (panel_h + 36), grow)
 

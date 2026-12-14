@@ -1,0 +1,86 @@
+// The Launcher's results, above its search field (launcher/field.plm): the
+// list, then the tabs. All mixes every source in sections (a calculation,
+// apps, Windows, commands, the clipboard, emoji); each other tab searches
+// one, and the Emoji tab shows tiles instead of rows. saturn.luau fills it
+// and says how tall the list is (`ln_list_h`, sizes.plm).
+
+part Launcher {
+    group {
+        size: ln_inner, ln_list_h
+
+        text ln_empty {
+            show: (ln_grid and ln_emojis_n == 0) or (not ln_grid and ln_rows_n == 0)
+            at: ln_inner / 2, ln_list_h / 2; anchor: center; size: 12.5; family: "Geist"; color: ink_dim
+        }
+
+        // A list with `view:` scrolls with the wheel only if it has a name
+        // (CLAUDE.md).
+        column ln_list {
+            show: not ln_grid and ln_rows_n > 0
+            at: 0, 0
+            gap: ln_row_gap
+            view: ln_inner, ln_list_h
+            for r in ln_rows {
+                LnRow(r.kind, r.item, r.title, r.sub, r.has_sub, r.icon, r.has_icon, r.fig, r.warn, r.n,
+                      r.e0, r.e1, r.e2, r.e3, r.e4, r.e5, r.e6, r.e7)
+            }
+        }
+
+        // The Emoji tab: a wrapped row inside a column with `view:`, so it
+        // scrolls up and down.
+        column ln_tiles {
+            show: ln_grid and ln_emojis_n > 0
+            at: 0, 0
+            view: ln_inner, ln_list_h
+            row {
+                gap: ln_tile_gap
+                wrap: 5
+                for e in ln_emojis {
+                    LnTile(e.ch, e.name, e.index)
+                }
+            }
+        }
+
+        // A new list starts at its top; a highlight moved by the keyboard is
+        // scrolled into view.
+        on change ln_gen { ln_list.scroll: 0; ln_tiles.scroll: 0 }
+        on change ln_sel_gen {
+            ln_list.scroll: clamp(ln_list.scroll, ln_sel_bot - ln_list_h, ln_sel_top)
+            ln_tiles.scroll: clamp(ln_tiles.scroll, ln_sel_bot - ln_list_h, ln_sel_top)
+        }
+
+        event seek_ln(v)
+        on seek_ln(v) { ln_list.scroll: v }
+        Scrollbar(
+            ln_list.scroll,
+            ln_content_h,
+            ln_list_h,
+            ln_inner + 11,
+            0,
+            ln_here and not ln_grid and ln_rows_n > 0,
+            seek_ln
+        )
+        event seek_tiles(v)
+        on seek_tiles(v) { ln_tiles.scroll: v }
+        Scrollbar(
+            ln_tiles.scroll,
+            ln_content_h,
+            ln_list_h,
+            ln_inner + 11,
+            0,
+            ln_here and ln_grid and ln_emojis_n > 0,
+            seek_tiles
+        )
+    }
+
+    row {
+        size: ln_inner, ln_tab_h
+        gap: 0
+        LnTab("All", 0)
+        LnTab("Apps", 1)
+        LnTab("Windows", 2)
+        LnTab("Commands", 3)
+        LnTab("Clipboard", 4)
+        LnTab("Emoji", 5)
+    }
+}

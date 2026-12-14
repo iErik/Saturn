@@ -76,11 +76,31 @@ part CcSizes {
     let emoji_grid_w = emoji_cols * emoji_cell + (emoji_cols - 1) * emoji_gap
     let emoji_grid_h = emoji_rows * emoji_cell + (emoji_rows - 1) * emoji_gap
     let emoji_body_h = if(emoji_n == 0, empty_h, emoji_grid_h)
+    // All of the grid, for its scroll bar (a list's measured `content` is
+    // not reliable under `screens: each`).
+    let emoji_content_h = ceil(emoji_n / emoji_cols) * (emoji_cell + emoji_gap) - emoji_gap
     let emoji_h = head_h + 14 + emoji_field_h + 14 + emoji_tab_h + 14 + emoji_body_h
+
+    // --- The Launcher's page (launcher/) -------------------------------
+    // Its list, as tall as the logic says (`ln_list_h`, at most
+    // `ln_list_max`: saturn.luau works it out from these rows' heights),
+    // then the tabs. Keep the numbers in step with saturn.luau's.
+    let ln_head_h = 24
+    let ln_item_h = 44
+    let ln_math_h = 54
+    let ln_strip_h = 44
+    let ln_row_gap = 2
+    let ln_tile_h = 64
+    let ln_tile_gap = 6
+    let ln_tile_cols = 5
+    let ln_tile_w = floor((ln_inner - (ln_tile_cols - 1) * ln_tile_gap) / ln_tile_cols)
+    let ln_tab_h = 28
+    let ln_list_max = 360
+    let ln_h = ln_list_h + 14 + ln_tab_h
 
     // --- The calendar & weather page -----------------------------------
     // Weather strip (84) + gap (12) + middle row (254) + gap (12) + input (44).
     let cal_h = 406
 
-    let content_h = pick(cc_page, main_h, wifi_h, bt_h, sound_h, clip_h, cal_h, emoji_h)
+    let content_h = pick(cc_page, main_h, wifi_h, bt_h, sound_h, clip_h, cal_h, emoji_h, ln_h)
 }

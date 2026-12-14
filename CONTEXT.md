@@ -70,6 +70,10 @@ _Avoid_: quick settings, card, popup, control panel
 The Pleamar Shell's row of tools that grows out of the pill as a second level above it, as one piece of glass with it, when the pill's toolbar button (the tool-case icon) is pressed. It and the Control Center close each other.
 _Avoid_: floor, tray, drawer
 
+**Launcher**:
+The Pleamar Shell's search: a second level of the pill opened by its search button, with a field and the results above it, from apps, Windows, commands, the clipboard history, emoji and math.
+_Avoid_: search bar, spotlight, runner, app menu
+
 **Dock**:
 The row of icons at the centre of the Pleamar Shell's pill: one per Window on that Output's active Workspace, its app's icon, in the order of the Compositor's columns where it has them (niri). Pressing one focuses its Window.
 _Avoid_: taskbar, app bar, launcher

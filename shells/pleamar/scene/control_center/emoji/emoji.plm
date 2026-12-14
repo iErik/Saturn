@@ -83,7 +83,7 @@ part Emoji {
         on seek_emoji(v) { emoji_list.scroll: v }
         Scrollbar(
             emoji_list.scroll,
-            emoji_list.content,
+            emoji_content_h,
             emoji_grid_h,
             inner + 11,
             0,
