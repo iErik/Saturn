@@ -15,8 +15,14 @@ thumb)
 	mkdir -p -m 700 "$dir"
 	out="$dir/$2.$3"
 	if [ ! -s "$out" ]; then
-		cliphist decode "$2" > "$out.part"
-		mv "$out.part" "$out"
+		# Written beside it and moved into place, so a half-written
+		# thumbnail is never shown; removed if the decode fails.
+		part=$(mktemp "$dir/.$2.$3.XXXXXX")
+		trap 'rm -f "$part"' EXIT
+		trap 'exit 1' HUP INT TERM
+		cliphist decode "$2" > "$part"
+		mv "$part" "$out"
+		part=
 	fi
 	printf '%s\n' "$out"
 	;;
