@@ -1,5 +1,6 @@
 package daemon
 
+import "core:fmt"
 import "core:sys/linux"
 import "core:testing"
 
@@ -10,11 +11,13 @@ test_lock_path :: proc(t: ^testing.T) {
 }
 
 // flock locks belong to the open file description, so a second take_lock in
-// the same process stands in for a second Daemon.
+// the same process stands in for a second Daemon. The lock path carries the
+// test process's PID, so test runs from other checkouts at the same time
+// neither hold this lock nor unlink it.
 @(test)
 test_take_lock_is_exclusive :: proc(t: ^testing.T) {
 	defer free_all(context.temp_allocator)
-	path := "/tmp/saturnctl-daemon-test.lock"
+	path := fmt.tprintf("/tmp/saturnctl-daemon-test-%d.lock", linux.getpid())
 	defer linux.unlink(cstr(path))
 
 	first, err := take_lock(path)
