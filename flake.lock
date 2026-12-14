@@ -23,11 +23,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796677550,
-        "narHash": "sha256-os3FTdNW78/APbhXqzZaUydb1NPiApl8FVURPhV0Xk8=",
+        "lastModified": 1797182726,
+        "narHash": "sha256-AbZJhlPk3O19rhNQlrmxacAhOT3Y6awPlwyaTKKdgN0=",
         "owner": "k4ditano",
         "repo": "pleamar",
-        "rev": "9bebf83e7a45fac485fca884f7c53388c6de686c",
+        "rev": "9e9349b8141bd9d1a4f9a2a0afb389a98be350e1",
         "type": "github"
       },
       "original": {
