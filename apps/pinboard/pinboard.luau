@@ -18,7 +18,7 @@ local MENU_MARGIN = 10
 local VIDEO_MAX_H = 1080
 local VIDEO_SKIP_S = 5.0
 local SCRUB_THROTTLE_S = 0.07
-local SPEED_STEPS = { 1.0, 0.5, 0.25, 2.0 }
+local SPEED_STEPS = { 1.0, 0.5, 0.25, 1.25, 1.5, 1.75, 2.0 }
 local FILM_CARD_W = 92
 local FILM_GAP = 6
 local FILM_STEP = FILM_CARD_W + FILM_GAP
@@ -288,17 +288,6 @@ local function format_timecode(sec: number): string
 	return string.format("%d:%02d", mins, rem)
 end
 
-local function format_speed(spd: number): string
-	if math.abs(spd - 1.0) < 0.01 then
-		return "x1"
-	elseif math.abs(spd - 2.0) < 0.01 then
-		return "x2"
-	elseif math.abs(spd - 0.5) < 0.01 then
-		return "x0.5"
-	end
-	return "x0.25"
-end
-
 local function sanitize_speed(spd: number?): number
 	local v = spd or 1.0
 	for _, s in SPEED_STEPS do
@@ -307,6 +296,10 @@ local function sanitize_speed(spd: number?): number
 		end
 	end
 	return 1.0
+end
+
+local function format_speed(spd: number): string
+	return string.format("x%g", sanitize_speed(spd))
 end
 
 local function video_total_frames(it: BoardItem): number

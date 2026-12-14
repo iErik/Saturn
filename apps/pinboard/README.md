@@ -22,7 +22,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Align selected items (left / right / top / bottom) | `Ctrl+Left` / `Ctrl+Right` / `Ctrl+Up` / `Ctrl+Down` or Context menu → **Selection** |
 | Play / pause selected video | Video HUD button, `K`, or `Space` (when canvas is unlocked) |
 | Skip selected video back / forward 5 seconds | `←` / `→` |
-| Cycle playback speed (`x1`, `x0.5`, `x0.25`, `x2`) | Video HUD speed button |
+| Cycle playback speed (`x1`, `x0.5`, `x0.25`, `x1.25`, `x1.5`, `x1.75`, `x2`) | Video HUD speed button |
 | Step selected video frame-by-frame | Video HUD Prev/Next buttons or `,` / `.` |
 | Scrub selected video timeline | Click or drag the video HUD scrubber bar |
 | Show frame-by-frame thumbnail strip | Video HUD `gallery-horizontal-end` toggle button (scroll with wheel or scrollbar, click any frame to jump, `Ctrl+C` to copy active frame, or drag a frame onto the canvas) |

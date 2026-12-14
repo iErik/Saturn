@@ -87,7 +87,7 @@ part VideoHud {
             label: "Video controls"
         }
 
-        // Playback speed cycle button (x0.25 / x0.5 / x1 / x2).
+        // Playback speed cycle button (x0.25 / x0.5 / x1 / x1.25 / x1.5 / x1.75 / x2).
         let speed_cx = vhud_x + 24
         box {
             at: speed_cx, vhud_cy
