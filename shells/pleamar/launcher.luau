@@ -141,6 +141,10 @@ return function(shared)
 	local ln_math_token = 0
 	local ln_settle_token = 0
 	local ln_want_h = LN_EMPTY_H
+	-- What the last list was a search for: a new one starts at its top, while
+	-- a refresh of the same one (a thumbnail arriving, the apps changing)
+	-- keeps where it was scrolled to.
+	local ln_shown_for = ""
 
 	-- The text in the field, split into the tab it asks for (a prefix) and
 	-- what to search: { view, q (lower case), expr (as typed), math_only }.
@@ -191,7 +195,7 @@ return function(shared)
 				return
 			end
 			place(LN_HEAD_H)
-			table.insert(rows, { key = "h" .. #rows, kind = 0, item = -1, title = title, sub = "", has_sub = false, icon = "", has_icon = false, fig = 0, warn = false, n = 0 })
+			table.insert(rows, { key = "h" .. #rows, kind = 0, item = -1, title = title, sub = "", has_sub = false, icon = "", has_icon = false, fig = 0, warn = false })
 		end
 		local function item(what, title: string, sub: string, icon: string, fig: number, warn: boolean?, kind: number?)
 			if #rows >= LN_ROWS_MAX then
@@ -203,21 +207,22 @@ return function(shared)
 			table.insert(items, what)
 			table.insert(rows, {
 				key = "i" .. #rows, kind = k, item = #items - 1, title = title, sub = sub, has_sub = sub ~= "",
-				icon = icon, has_icon = icon ~= "", fig = fig, warn = warn == true, n = 0,
+				icon = icon, has_icon = icon ~= "", fig = fig, warn = warn == true,
 			})
 		end
+		-- The strip after the rows (All's last section).
+		local strip_cells, strip_item = {}, 0
 		local function strip(list: { any })
-			if #rows >= LN_ROWS_MAX or #list == 0 then
+			if #list == 0 then
 				return
 			end
 			local top = place(LN_STRIP_H)
-			local row = { key = "s" .. #rows, kind = 3, item = #items, title = "", sub = "", has_sub = false, icon = "", has_icon = false, fig = 0, warn = false, n = math.min(#list, 8) }
-			for k = 1, row.n do
+			strip_item = #items
+			for k = 1, math.min(#list, 8) do
 				local e = list[k]
-				row["e" .. (k - 1)] = e[1]
+				strip_cells[k] = { ch = e[1] }
 				table.insert(items, { kind = "emoji", e = e, top = top, bot = y })
 			end
-			table.insert(rows, row)
 		end
 
 		-- Each source, ranked, at most `max`.
@@ -433,6 +438,9 @@ return function(shared)
 		else
 			model.ln_rows = rows
 			fact.ln_rows_n = #rows
+			model.ln_strip = strip_cells
+			fact.ln_strip_n = #strip_cells
+			fact.ln_strip_item = strip_item
 		end
 		local empty = #items == 0
 		text.ln_empty = if not empty then ""
@@ -446,7 +454,11 @@ return function(shared)
 		if fact.ln_sel >= #items then
 			fact.ln_sel = math.max(#items - 1, 0)
 		end
-		fact.ln_gen += 1
+		local shown_for = q.view .. "\n" .. (if q.math_only then "=" else "") .. q.q
+		if shown_for ~= ln_shown_for then
+			ln_shown_for = shown_for
+			fact.ln_gen += 1
+		end
 	end
 
 	-- The list's height follows its rows once typing pauses (each change moves
@@ -516,6 +528,7 @@ return function(shared)
 			return
 		end
 		ln_active = true
+		ln_shown_for = ""
 		ln_confirm = nil
 		ln_math = nil
 		fact.ln_tab = 0

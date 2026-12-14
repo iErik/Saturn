@@ -211,17 +211,21 @@ scene Saturn {
     // 5 Emoji) and the one shown, which a prefix in the field can change.
     fact ln_tab = 0
     fact ln_view = 0
-    // The rows: a section's heading (kind 0), a result (1), a calculation
-    // (2), or a strip of up to 8 emoji (3). `item` is the place of what
-    // Enter or a press activates, which `ln_sel` says is highlighted; a
-    // strip's emoji are `item` to `item + n - 1`. `fig` picks a Lucide icon
-    // where there is no `icon` (commands, the clipboard, a calculation).
+    // The rows: a section's heading (kind 0), a result (1) or a calculation
+    // (2). `item` is the place of what Enter or a press activates, which
+    // `ln_sel` says is highlighted. `fig` picks a Lucide icon where there is
+    // no `icon` (commands, the clipboard, a calculation).
     model ln_rows max 64 {
         key: text; kind: number; item: number = -1; title: text; sub: text; has_sub: bool
-        icon: image 28, 28; has_icon: bool; fig: number; warn: bool; n: number
-        e0: text; e1: text; e2: text; e3: text; e4: text; e5: text; e6: text; e7: text
+        icon: image 28, 28; has_icon: bool; fig: number; warn: bool
     }
     fact ln_rows_n = 0
+    // All's emoji, a strip after the rows (always its last section), one
+    // list of its own rather than cells in every row: items `ln_strip_item`
+    // onwards.
+    model ln_strip max 8 { ch: text }
+    fact ln_strip_n = 0
+    fact ln_strip_item = 0
     // The Emoji tab's tiles, shown instead of the rows while `ln_grid`.
     model ln_emojis max 400 { key: text; ch: text; name: text }
     fact ln_emojis_n = 0

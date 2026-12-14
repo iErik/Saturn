@@ -5,72 +5,94 @@
 // and says how tall the list is (`ln_list_h`, sizes.plm).
 
 part Launcher {
+    // The list's height glides to the one the logic settles on, with the
+    // glass (`panel_h`, glass.plm, also 300 ms): set at once, the page grew
+    // in a step under a glass still gliding, and every row jumped.
+    prop ln_view_h = 36 ~300ms
+    follow ln_view_h = ln_list_h
+
     group {
-        size: ln_inner, ln_list_h
+        size: ln_inner, ln_view_h
 
         text ln_empty {
             show: (ln_grid and ln_emojis_n == 0) or (not ln_grid and ln_rows_n == 0)
-            at: ln_inner / 2, ln_list_h / 2; anchor: center; size: 12.5; family: "Geist"; color: ink_dim
+            at: ln_inner / 2, ln_view_h / 2; anchor: center; size: 12.5; family: "Geist"; color: ink_dim
         }
 
-        // A list with `view:` scrolls with the wheel only if it has a name
-        // (CLAUDE.md).
-        column ln_list {
+        // Each list in a group of its own, which `show:` hides, as the
+        // other pages do (a list with `view:` scrolls with the wheel only if
+        // it has a name, CLAUDE.md).
+        group {
             show: not ln_grid and ln_rows_n > 0
-            at: 0, 0
-            gap: ln_row_gap
-            view: ln_inner, ln_list_h
-            for r in ln_rows {
-                LnRow(r.kind, r.item, r.title, r.sub, r.has_sub, r.icon, r.has_icon, r.fig, r.warn, r.n,
-                      r.e0, r.e1, r.e2, r.e3, r.e4, r.e5, r.e6, r.e7)
+            size: ln_inner, ln_view_h
+            column ln_list {
+                at: 0, 0
+                gap: ln_row_gap
+                view: ln_inner, ln_view_h
+                // Its real length: a list whose only child is a `for` is
+                // otherwise taken for a windowed one, its length worked out
+                // as if every row were as tall as the first, and with a
+                // short heading first, All did not scroll at all.
+                content: ln_content_h
+                for r in ln_rows {
+                    LnRow(r.kind, r.item, r.title, r.sub, r.has_sub, r.icon, r.has_icon, r.fig, r.warn)
+                }
+                row {
+                    show: ln_strip_n > 0
+                    gap: 0
+                    for e in ln_strip {
+                        LnStripCell(e.ch, ln_strip_item + e.index)
+                    }
+                }
             }
+            // A new list starts at its top; a highlight moved by the
+            // keyboard is scrolled into view.
+            on change ln_gen { ln_list.scroll: 0 }
+            on change ln_sel_gen { ln_list.scroll: clamp(ln_list.scroll, ln_sel_bot - ln_list_h, ln_sel_top) }
+            event seek_ln(v)
+            on seek_ln(v) { ln_list.scroll: v }
+            Scrollbar(
+                ln_list.scroll,
+                ln_content_h,
+                ln_view_h,
+                ln_inner + 11,
+                0,
+                ln_here and not ln_grid and ln_rows_n > 0,
+                seek_ln
+            )
         }
 
         // The Emoji tab: a wrapped row inside a column with `view:`, so it
         // scrolls up and down.
-        column ln_tiles {
+        group {
             show: ln_grid and ln_emojis_n > 0
-            at: 0, 0
-            view: ln_inner, ln_list_h
-            row {
-                gap: ln_tile_gap
-                wrap: 5
-                for e in ln_emojis {
-                    LnTile(e.ch, e.name, e.index)
+            size: ln_inner, ln_view_h
+            column ln_tiles {
+                at: 0, 0
+                view: ln_inner, ln_view_h
+                content: ln_content_h
+                row {
+                    gap: ln_tile_gap
+                    wrap: 5
+                    for e in ln_emojis {
+                        LnTile(e.ch, e.name, e.index)
+                    }
                 }
             }
+            on change ln_gen { ln_tiles.scroll: 0 }
+            on change ln_sel_gen { ln_tiles.scroll: clamp(ln_tiles.scroll, ln_sel_bot - ln_list_h, ln_sel_top) }
+            event seek_tiles(v)
+            on seek_tiles(v) { ln_tiles.scroll: v }
+            Scrollbar(
+                ln_tiles.scroll,
+                ln_content_h,
+                ln_view_h,
+                ln_inner + 11,
+                0,
+                ln_here and ln_grid and ln_emojis_n > 0,
+                seek_tiles
+            )
         }
-
-        // A new list starts at its top; a highlight moved by the keyboard is
-        // scrolled into view.
-        on change ln_gen { ln_list.scroll: 0; ln_tiles.scroll: 0 }
-        on change ln_sel_gen {
-            ln_list.scroll: clamp(ln_list.scroll, ln_sel_bot - ln_list_h, ln_sel_top)
-            ln_tiles.scroll: clamp(ln_tiles.scroll, ln_sel_bot - ln_list_h, ln_sel_top)
-        }
-
-        event seek_ln(v)
-        on seek_ln(v) { ln_list.scroll: v }
-        Scrollbar(
-            ln_list.scroll,
-            ln_content_h,
-            ln_list_h,
-            ln_inner + 11,
-            0,
-            ln_here and not ln_grid and ln_rows_n > 0,
-            seek_ln
-        )
-        event seek_tiles(v)
-        on seek_tiles(v) { ln_tiles.scroll: v }
-        Scrollbar(
-            ln_tiles.scroll,
-            ln_content_h,
-            ln_list_h,
-            ln_inner + 11,
-            0,
-            ln_here and ln_grid and ln_emojis_n > 0,
-            seek_tiles
-        )
     }
 
     row {

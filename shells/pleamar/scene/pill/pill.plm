@@ -8,7 +8,14 @@ part Pill {
     // The dock's width, gliding per monitor copy.
     follow dock_wf = strip[screen.index].dock_n * dock_slot
 
-    // Widths are fixed and add up to `pill_w` (saturn.plm).
+    // When the glass is wider than the pill (`pill_glass_w`, glass.plm: the
+    // Launcher's or the Control Center's panel stretches it), the extra goes
+    // to both sides of the dock in equal parts, so the left side moves to the
+    // glass's left end, the right side to its right end, and the dock stays
+    // where it is.
+    let pill_stretch = max((pill_glass_w - pill_w) / 2, 0)
+
+    // Widths are fixed and add up to `pill_w` (saturn.plm), plus the stretch.
     row pill {
         at: cx, cy
         anchor: center middle
@@ -25,9 +32,11 @@ part Pill {
         space 8
         include "workspaces.plm"
         space 14
+        group { size: pill_stretch, pill_h }
         group { size: pad_l, pill_h }
         include "dock.plm"
         group { size: pad_r, pill_h }
+        group { size: pill_stretch, pill_h }
         include "battery.plm"
         include "toolbar_button.plm"
         space 4

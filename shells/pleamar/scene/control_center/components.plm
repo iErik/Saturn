@@ -72,11 +72,10 @@ part CcComponents {
 
     // --- The Launcher (launcher/) ---------------------------------------
 
-    // One emoji of a strip in the Launcher's list: its place among the items
-    // is `i`.
-    component LnStripCell(ch: text, i: number, there: bool) {
+    // One emoji of the strip after the Launcher's rows: its place among the
+    // items is `i`.
+    component LnStripCell(ch: text, i: number) {
         size: 44, ln_strip_h
-        show: there
         prop hover = 0 ~quick
         box { from: 2, 2; size: 40, 40; corner: 12; color: veil; opacity: if(ln_sel == i, 100%, 70% * hover) }
         box { from: 2, 2; size: 40, 40; corner: 12; stroke: 1.2; color: accent; opacity: if(ln_sel == i, 70%, 0) }
@@ -89,14 +88,13 @@ part CcComponents {
     }
 
     // A row of the Launcher's list (saturn.plm, `ln_rows`): a section's
-    // heading, a result, a calculation, or a strip of emoji.
+    // heading, a result or a calculation.
     component LnRow(
         kind: number, item: number, title: text, sub: text, has_sub: bool, pic: image, has_icon: bool,
-        fig: number, danger: bool, n: number,
-        e0: text, e1: text, e2: text, e3: text, e4: text, e5: text, e6: text, e7: text
+        fig: number, danger: bool
     ) {
-        let h = pick(kind, ln_head_h, ln_item_h, ln_math_h, ln_strip_h)
-        let on = ln_sel == item and kind != 0 and kind != 3
+        let h = pick(kind, ln_head_h, ln_item_h, ln_math_h)
+        let on = ln_sel == item and kind != 0
         size: ln_inner, h
         prop hover = 0 ~quick
 
@@ -152,20 +150,6 @@ part CcComponents {
             on press hit while key.ctrl > 0 { emit ln_keep(item) }
         }
 
-        // A strip of emoji.
-        row {
-            show: kind == 3
-            at: 0, 0
-            gap: 0
-            LnStripCell(e0, item, n > 0)
-            LnStripCell(e1, item + 1, n > 1)
-            LnStripCell(e2, item + 2, n > 2)
-            LnStripCell(e3, item + 3, n > 3)
-            LnStripCell(e4, item + 4, n > 4)
-            LnStripCell(e5, item + 5, n > 5)
-            LnStripCell(e6, item + 6, n > 6)
-            LnStripCell(e7, item + 7, n > 7)
-        }
     }
 
     // A tile of the Launcher's Emoji tab: the emoji and its name.

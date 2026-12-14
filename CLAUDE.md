@@ -66,6 +66,7 @@ Its logic runs `saturnctl` from PATH (`make install` in `saturnctl/` puts it in 
 - What a shader's `behind()` sees is worked out from a screenshot with the scene in it, so a shader that is fully opaque somewhere loses what is behind it there for good, The magnifier (`shaders/magnifier.wgsl`) stops at 0.88 alpha, like pleamar's own lens.
 - hyprpicker 0.4.8 can't run on niri 26.04 (it needs `ext-image-copy-capture-v1`), which is why the colour picker draws its own magnifier and reads the pixel with grim.
 - A list's measured `name.content` isn't reliable under `screens: each` either (it showed a scroll bar under lists that fit), so the emoji page and the Launcher give `Scrollbar` a computed height (`emoji_content_h`, `ln_content_h`).
+- A list with `view:` whose only child is an unkeyed `for` is taken for a windowed list (pleamar's long-list mode): it scrolls over a length worked out as if every row were as tall as the first. With rows of different heights (the Launcher's All: a short heading first), it didn't scroll at all. Give such a list its real length with `content:` (`content: ln_content_h`).
 - Luau allows 200 locals in one function, and `saturn.luau`'s top level is close to it: put a new feature's logic in a module of its own (`require("launcher")(shared)`, as `launcher.luau` does), handing it what it needs from `saturn.luau`.
 - Event payloads are numbers. An event with named arguments reaches the logic as a table by name (`arg()` in `saturn.luau`).
 - `spawn` throws when the program isn't on PATH.
