@@ -32,22 +32,30 @@ scene Picker {
 
     // Set by saturn.luau (`--say`); cleared here by a click or Escape.
     fact picking = false
+    // Raised by picker.luau once it has snapshotted the clean desktop for live
+    // hover readings, so neither grim nor the initial backdrop capture sees
+    // the magnifier overlay.
+    fact mag_ready = false
     // To picker.luau: the monitor, the point and its width; or nothing.
     event pick_at(s, x, y, w) ->
     event cancelled ->
     // To picker.luau, as the pointer moves: the monitor and the point on it.
     // pleamar lays the monitors' copies 10000 apart on its plane, so
-    // `cursor.y` says which one and where. `picking` is in the sum so the
-    // first reading comes as picking starts, before the pointer moves (the
-    // logic ignores readings while not picking).
+    // `cursor.y` says which one and where. Watch X, Y and `picking` in
+    // separate `on change` rules: packing `x + y * 100000` into one f32 loses
+    // up to 128 px of horizontal precision on non-primary monitors.
     event hover(s, x, y) ->
-    on change floor(cursor.x) + floor(cursor.y) * 100000 + if(picking, 0.5, 0) { emit hover(floor(cursor.y / 10000), floor(cursor.x), floor(mod(cursor.y, 10000))) }
+    on change floor(cursor.x) { emit hover(max(floor(cursor.y / 10000), 0), floor(cursor.x), floor(mod(cursor.y, 10000))) }
+    on change floor(cursor.y) { emit hover(max(floor(cursor.y / 10000), 0), floor(cursor.x), floor(mod(cursor.y, 10000))) }
+    on change if(picking, 1, 0) { emit hover(max(floor(cursor.y / 10000), 0), floor(cursor.x), floor(mod(cursor.y, 10000))) }
 
     zone box pick_hit { from: 0, 0; size: screen.width, screen.height; label: "Pick the colour under the pointer"; agent: no; active: picking }
-    on press pick_hit { picking = false; emit pick_at(screen.index, floor(pointer.x), floor(pointer.y), screen.width) }
-    on key Escape while picking { picking = false; emit cancelled }
+    on press pick_hit { picking = false; mag_ready = false; emit pick_at(screen.index, floor(pointer.x), floor(pointer.y), screen.width) }
+    on key Escape while picking { picking = false; mag_ready = false; emit cancelled }
 
     // The whole surface: the shader draws the lens where its own pointer is
-    // (`s.pointer`), and only on the monitor the pointer is over.
-    shader magnifier { at: 0, 0; size: screen.width, screen.height; values: 6, 64; show: picking }
+    // (`s.pointer`), and only on the monitor the pointer is over. `screen.index`
+    // lets it undo pleamar 0.8.12's missing `screens: each` copy offset in
+    // `behind()`.
+    shader magnifier { at: 0, 0; size: screen.width, screen.height; values: 6, 64, screen.index, if(mag_ready, 1, 0); show: picking }
 }

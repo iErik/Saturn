@@ -54,79 +54,186 @@ end)
 -- Live: the colour under the pointer
 ---------------------------------------------------------------------------
 
--- Where each monitor is on the desktop, from saturnctl's Outputs, to read
--- one pixel there with grim (`color.sh point`). Asked each time picking
--- starts: monitors come and go.
-local places: { [string]: { number } } = {}
+-- Snapshot each Output cleanly before raising `mag_ready`: reading with
+-- `grim` while the overlay magnifier is visible captures the magnifier itself.
+-- Logical widths come from saturnctl's Outputs so HiDPI monitors map logical
+-- pointer coordinates to physical PPM pixels.
+local widths: { [string]: number } = {}
 -- One reading at a time, always of the newest place; at least this long
 -- between two.
-local GAP_MS = 40
+local GAP_MS = 10
+local SNAP_TIMEOUT_MS = 500
+local session = 0
+local snap_id = 0
+local snap_ready = false
 local busy = false
 local wanted: { number }? = nil
+local last_hover: { number }? = nil
 local last_sent = -1
 local read_next: () -> ()
 
-local function load_places()
-	run("saturnctl", { "outputs" }, function(out, code)
-		if code ~= 0 or type(out) ~= "string" then
+local function clean_snap(id: number)
+	if id > 0 then
+		run("sh", { "scripts/color.sh", "clean", string.format("%d", id) }, nil, { output = false })
+	end
+end
+
+local function screen_names(): { string }
+	local list = {}
+	for i = 0, 15 do
+		local name = text["screen." .. i .. ".name"]
+		if not name or name == "" then
+			break
+		end
+		table.insert(list, name)
+	end
+	return list
+end
+
+local function begin_snap(sid: number, names: { string })
+	if session ~= sid or not fact.picking then
+		return
+	end
+	if #names == 0 then
+		fact.mag_ready = true
+		return
+	end
+	local args = { "scripts/color.sh", "snap", string.format("%d", sid) }
+	for _, n in names do
+		table.insert(args, n)
+	end
+	run("sh", args, function(_, code)
+		if session ~= sid or not fact.picking then
+			clean_snap(sid)
 			return
 		end
-		local ok, list = pcall(json.decode, out)
-		if not ok or type(list) ~= "table" then
-			return
+		if code == 0 then
+			snap_id = sid
+			snap_ready = true
 		end
-		local by_name = {}
-		for _, o in list do
-			if type(o.name) == "string" and tonumber(o.x) and tonumber(o.y) then
-				by_name[o.name] = { tonumber(o.x) :: number, tonumber(o.y) :: number }
-			end
-		end
-		places = by_name
+		fact.mag_ready = true
 		read_next()
 	end)
 end
 
+local function start_session()
+	session += 1
+	local sid = session
+	clean_snap(snap_id)
+	snap_id = 0
+	snap_ready = false
+	fact.mag_ready = false
+	last_hover = nil
+	last_sent = -1
+	busy = false
+
+	-- Never leave the magnifier hidden if saturnctl or grim stalls.
+	after(SNAP_TIMEOUT_MS, function()
+		if session == sid and fact.picking and not fact.mag_ready then
+			fact.mag_ready = true
+		end
+	end)
+
+	run("saturnctl", { "outputs" }, function(out, code)
+		if session ~= sid or not fact.picking then
+			return
+		end
+		local names: { string } = {}
+		if code == 0 and type(out) == "string" then
+			local ok, list = pcall(json.decode, out)
+			if ok and type(list) == "table" then
+				local by_name = {}
+				for _, o in list do
+					if type(o.name) == "string" and o.name ~= "" then
+						table.insert(names, o.name)
+						if tonumber(o.width) then
+							by_name[o.name] = tonumber(o.width) :: number
+						end
+					end
+				end
+				widths = by_name
+			end
+		end
+		if #names == 0 then
+			names = screen_names()
+		end
+		begin_snap(sid, names)
+	end)
+end
+
 function read_next()
-	if busy or not wanted or not fact.picking then
+	if busy or not wanted or not fact.picking or not snap_ready then
 		return
 	end
 	local w = wanted :: { number }
 	local name = text["screen." .. w[1] .. ".name"]
-	local at = name and places[name]
-	if not at then
-		return -- kept until the places arrive (load_places)
+	if not name or name == "" then
+		return
 	end
+	local sw = widths[name] or 0
 	wanted = nil
 	busy = true
-	local gx, gy = string.format("%d", at[1] + w[2]), string.format("%d", at[2] + w[3])
-	run("sh", { "scripts/color.sh", "point", gx, gy }, function(out, code)
+	local sid = snap_id
+	local args = {
+		"scripts/color.sh",
+		"read",
+		string.format("%d", sid),
+		name,
+		string.format("%d", w[2]),
+		string.format("%d", w[3]),
+		string.format("%d", sw),
+	}
+	run("sh", args, function(out, code)
+		local function done()
+			after(GAP_MS, function()
+				if session == sid then
+					busy = false
+					read_next()
+				end
+			end)
+		end
 		local r, g, b = string.match(out or "", "(%d+)%D+(%d+)%D+(%d+)")
-		if code == 0 and r and fact.picking then
+		if code == 0 and r and fact.picking and snap_id == sid then
 			local rgb = (tonumber(r) :: number) * 65536 + (tonumber(g) :: number) * 256 + (tonumber(b) :: number)
 			if rgb ~= last_sent then
 				last_sent = rgb
-				tell_shell("emit color_hover " .. string.format("%d", rgb))
+				-- Wait for `--say` to finish before the next read so two
+				-- `color_hover` updates cannot race and arrive out of order.
+				run("pleamar", { "--say", "saturn", "emit color_hover " .. string.format("%d", rgb) }, function()
+					done()
+				end, { output = false })
+				return
 			end
 		end
-		after(GAP_MS, function()
-			busy = false
-			read_next()
-		end)
+		done()
 	end)
 end
 
 on("hover", function(p)
-	wanted = { arg(p, "s", 1), arg(p, "x", 2), arg(p, "y", 3) }
+	local s, x, y = arg(p, "s", 1), arg(p, "x", 2), arg(p, "y", 3)
+	if fact.picking and last_hover and last_hover[1] == s and last_hover[2] == x and last_hover[3] == y then
+		return
+	end
+	if fact.picking then
+		last_hover = { s, x, y }
+	end
+	wanted = { s, x, y }
 	read_next()
 end)
 
 on("fact:picking", function(picking)
 	if picking then
-		last_sent = -1
-		load_places()
+		start_session()
 	else
+		session += 1
+		fact.mag_ready = false
+		snap_ready = false
+		last_hover = nil
 		wanted = nil
+		clean_snap(snap_id)
+		snap_id = 0
 	end
 end)
 
-load_places()
+-- Sweep any snapshot left behind by a previous process.
+run("sh", { "scripts/color.sh", "clean" }, nil, { output = false })

@@ -4,11 +4,15 @@
 // cover; everywhere else it is clear.
 //   s.a.x  zoom (pixels shown per real pixel)
 //   s.a.y  the lens's radius, in logical pixels
+//   s.a.z  screen.index (under `screens: each`, pleamar 0.8.12 places copy k
+//          at y = k * 10000 on its plane while leaving s.origin at (0, 0), so
+//          behind() subtracts k * 10000 unless we add it back)
+//   s.a.w  ready (0 while picker.luau snapshots the clean screen)
 
 fn shade(s: Shader) -> vec4<f32> {
     let zoom = s.a.x;
     let r = s.a.y;
-    if (s.hovered < 0.5) {
+    if (s.hovered < 0.5 || s.a.w < 0.5) {
         return vec4<f32>(0.0);
     }
     // The middle of the cursor's pixel, where the lens is centred.
@@ -20,8 +24,13 @@ fn shade(s: Shader) -> vec4<f32> {
     }
 
     // Which real pixel this point shows: nearest, so pixels stay squares.
-    let src = floor(mid + d / zoom);
-    let seen = behind(s, src + vec2<f32>(0.5, 0.5));
+    let sc = max(s.scale, 1.0);
+    let src = (floor((mid + d / zoom) * sc) + vec2<f32>(0.5, 0.5)) / sc;
+    // Compensate for pleamar's missing `screens: each` copy offset in
+    // `shader_behind()`; subtracting `s.origin.y` keeps this safe if a future
+    // pleamar populates `s.origin` with the copy's plane origin.
+    let copy_y = max(s.a.z * 10000.0 - s.origin.y, 0.0);
+    let seen = behind(s, src + vec2<f32>(0.0, copy_y));
     var col = mix(vec3<f32>(0.08, 0.09, 0.11), seen.rgb, seen.a);
 
     // The cursor's pixel: a two-tone outline just outside it, readable over
