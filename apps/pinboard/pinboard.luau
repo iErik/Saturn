@@ -24,6 +24,9 @@ local FILM_GAP = 6
 local FILM_STEP = FILM_CARD_W + FILM_GAP
 local FILM_MAX_SLOTS = 32
 local THUMB_CHUNK = 32
+-- At most this many filmstrip thumbnails are kept (film_cache.luau); at
+-- 160 px wide, a few MB in $XDG_RUNTIME_DIR.
+local THUMB_CACHE_MAX = 1024
 local FILM_DRAG_DEBOUNCE_MS = 90
 local LOAD_SPIN_PERIOD_S = 0.9
 local IMPORT_PILL_DELAY_MS = 120
@@ -228,8 +231,7 @@ local film_item_id: string? = nil
 local film_scroll_px = 0
 local film_last_active_frame = -1
 local film_drag_token = 0
-local film_thumbs: { [string]: { [number]: string } } = {}
-local film_inflight: { [string]: boolean } = {}
+local film_thumbs = require("film_cache")({ feeder = VIDEO_FEEDER, chunk = THUMB_CHUNK, max_frames = THUMB_CACHE_MAX })
 
 ---------------------------------------------------------------------------
 -- Helpers
@@ -479,63 +481,22 @@ local function request_thumb_chunk(it: BoardItem, chunk_start: number)
 		return
 	end
 	local abs_path = it.abs
-	local cache = film_thumbs[abs_path]
-	if not cache then
-		cache = {}
-		film_thumbs[abs_path] = cache
-	end
 	local chunk_end = math.min(total - 1, chunk_start + THUMB_CHUNK - 1)
-	local any_missing = false
-	for f = chunk_start, chunk_end do
-		if cache[f] == nil then
-			any_missing = true
-			break
-		end
-	end
-	if not any_missing then
+	if film_thumbs.has_all(abs_path, chunk_start, chunk_end) then
 		return
 	end
-	local inflight_key = abs_path .. ":" .. tostring(chunk_start)
-	if film_inflight[inflight_key] then
-		return
-	end
-	film_inflight[inflight_key] = true
-
 	local fps = it.fps or 30
-	run(
-		"python3",
+	film_thumbs.fetch(
+		abs_path,
+		chunk_start,
 		{
-			VIDEO_FEEDER,
-			"thumbs",
-			abs_path,
 			tostring(chunk_start),
 			tostring(THUMB_CHUNK),
 			string.format("%.4f", fps),
 			tostring(total),
 		},
-		function(out, code)
-			film_inflight[inflight_key] = nil
-			if code ~= 0 or not out or out == "" then
-				return
-			end
-			local ok, res = pcall(json.decode, out)
-			if not ok or type(res) ~= "table" or res.ok ~= true or type(res.files) ~= "table" then
-				return
-			end
-			local c = film_thumbs[abs_path]
-			if not c then
-				c = {}
-				film_thumbs[abs_path] = c
-			end
-			local added = false
-			for k, path in res.files do
-				local fn = tonumber(k)
-				if fn ~= nil and type(path) == "string" and path ~= "" then
-					c[fn] = path
-					added = true
-				end
-			end
-			if added and frames_open then
+		function()
+			if frames_open then
 				local idx = find_item_index(selected_id)
 				local cur = if idx then items[idx] else nil
 				if cur and cur.abs == abs_path then
@@ -581,11 +542,12 @@ publish_filmstrip = function(fetch_chunks: boolean?)
 	local first_frame = math.max(0, math.floor(film_scroll_px / FILM_STEP))
 	local vis_count = math.min(FILM_MAX_SLOTS, math.ceil(vp_w / FILM_STEP) + 2)
 	local last_frame = math.min(total - 1, first_frame + vis_count - 1)
-	local cache = film_thumbs[it.abs] or {}
+	film_thumbs.touch(it.abs, first_frame)
+	film_thumbs.touch(it.abs, last_frame)
 
 	local rows = {}
 	for f = first_frame, last_frame do
-		local thumb_path = cache[f]
+		local thumb_path = film_thumbs.frame(it.abs, f)
 		table.insert(rows, {
 			key = string.format("%s_%d", it.id, f),
 			frame = f,
@@ -999,6 +961,7 @@ local function apply_board_state(board: any)
 	frames_open = false
 	film_item_id = nil
 	film_scroll_px = 0
+	film_thumbs.clear()
 	fact.frames_open = false
 	fact.vid_scrubbing = false
 	model.filmstrip = {}
@@ -2005,6 +1968,17 @@ local function delete_selected()
 	for _, removed in removed_list do
 		if removed.is_video then
 			close_video_stream(removed)
+			-- Its thumbnails, unless another item shows the same file.
+			local shared_file = false
+			for _, k in kept do
+				if k.abs == removed.abs then
+					shared_file = true
+					break
+				end
+			end
+			if not shared_file then
+				film_thumbs.drop(removed.abs)
+			end
 			if scrub and scrub.item_id == removed.id then
 				scrub = nil
 				fact.vid_scrubbing = false
@@ -2868,7 +2842,7 @@ on("film_thumb_drag", function(p)
 		fd.dragging = true
 		local idx = find_item_index(fd.item_id)
 		local it = if idx then items[idx] else nil
-		local thumb_path = if it and film_thumbs[it.abs] then film_thumbs[it.abs][fd.frame] else nil
+		local thumb_path = if it then film_thumbs.frame(it.abs, fd.frame) else nil
 		text.film_drag_label = tostring(fd.frame + 1)
 		model.film_ghost = {
 			{
