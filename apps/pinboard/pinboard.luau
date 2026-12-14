@@ -1354,10 +1354,17 @@ local function save_to_pin(dest_path: string)
 			show_hud("Could not save board")
 			return
 		end
+		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
+		-- Another board opened while this one was saved: the file is written,
+		-- but it is not the board on screen, whose path and state stay as
+		-- they are (or the next Ctrl+S would write it over this file).
+		if work_dir ~= pack_dir then
+			show_hud("Saved " .. name)
+			return
+		end
 		current_file = res.path
 		dirty = false
 		update_doc_title()
-		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
 		show_hud("Saved " .. name)
 
 		-- Detach from autosave/ once saved to an explicit .pin file so future
@@ -1368,6 +1375,11 @@ local function save_to_pin(dest_path: string)
 				if ccode == 0 and cout and cout ~= "" then
 					local cok, cres = pcall(json.decode, cout)
 					if cok and type(cres) == "table" and cres.ok == true and type(cres.dir) == "string" then
+						-- Another board opened meanwhile: the copy is of no use.
+						if work_dir ~= pack_dir then
+							sessions.retire(cres.dir)
+							return
+						end
 						work_dir = cres.dir
 						for _, it in items do
 							it.abs = work_dir .. "/" .. it.file
