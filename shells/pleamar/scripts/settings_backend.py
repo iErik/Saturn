@@ -19,6 +19,7 @@ Handles:
 from __future__ import annotations
 
 import configparser
+import contextlib
 import concurrent.futures
 import hashlib
 import json
@@ -29,8 +30,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+from safe_files import atomic_write_text, locked
 
 WALLPAPER_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif", ".jxl"}
 
@@ -160,55 +164,134 @@ def normalize_hex(hex_color: str, fallback: str) -> str:
     return fallback
 
 
-def load_settings_dict() -> dict[str, Any]:
+def read_saved_settings() -> dict[str, Any]:
+    """settings.json as saved, without defaults: {} if missing or unreadable."""
     path = config_path()
-    saved: dict[str, Any] = {}
     if path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                saved = data
+                return data
         except Exception:
-            saved = {}
-    merged = deep_merge(DEFAULT_SETTINGS, saved)
+            pass
+    return {}
 
-    # Seed empty desktop values from live gsettings so initial view matches the desktop.
+
+def desktop_keys_needed(merged: dict[str, Any], saved: dict[str, Any]) -> list[str]:
+    """The gsettings keys whose live values fill in appearance values that are
+    empty or not saved yet, so the first view matches the desktop."""
     app = merged["appearance"]
     saved_app = saved.get("appearance") if isinstance(saved.get("appearance"), dict) else {}
+    keys = []
     if not app.get("cursor_theme"):
-        cur = gsettings_get("cursor-theme")
-        if cur:
-            app["cursor_theme"] = cur
+        keys.append("cursor-theme")
     if "cursor_size" not in saved_app:
-        csize = gsettings_get("cursor-size")
-        if csize.isdigit():
-            app["cursor_size"] = max(16, min(64, int(csize)))
+        keys.append("cursor-size")
     if not app.get("icon_theme"):
-        ico = gsettings_get("icon-theme")
-        if ico:
-            app["icon_theme"] = ico
+        keys.append("icon-theme")
     if "font_family" not in saved_app:
-        gfont = gsettings_get("font-name")
-        if gfont:
-            parts = gfont.rsplit(" ", 1)
-            if len(parts) == 2 and parts[1].replace(".", "", 1).isdigit():
-                app["font_family"] = parts[0].strip()
-                app["font_size"] = max(8, min(20, int(round(float(parts[1])))))
-            else:
-                app["font_family"] = gfont
+        keys.append("font-name")
     if "color_scheme" not in saved_app:
-        scheme = gsettings_get("color-scheme")
-        if "light" in scheme:
-            app["color_scheme"] = "light"
+        keys.append("color-scheme")
+    return keys
+
+
+def read_desktop(keys: list[str]) -> dict[str, str]:
+    return {k: gsettings_get(k) for k in keys}
+
+
+def fill_from_desktop(merged: dict[str, Any], saved: dict[str, Any], desktop: dict[str, str]) -> None:
+    """Fill in the values desktop_keys_needed names from `desktop`, the live
+    values read_desktop got (a key it lacks is left as it is)."""
+    app = merged["appearance"]
+    needed = desktop_keys_needed(merged, saved)
+    cur = desktop.get("cursor-theme", "") if "cursor-theme" in needed else ""
+    if cur:
+        app["cursor_theme"] = cur
+    csize = desktop.get("cursor-size", "") if "cursor-size" in needed else ""
+    if csize.isdigit():
+        app["cursor_size"] = max(16, min(64, int(csize)))
+    ico = desktop.get("icon-theme", "") if "icon-theme" in needed else ""
+    if ico:
+        app["icon_theme"] = ico
+    gfont = desktop.get("font-name", "") if "font-name" in needed else ""
+    if gfont:
+        parts = gfont.rsplit(" ", 1)
+        if len(parts) == 2 and parts[1].replace(".", "", 1).isdigit():
+            app["font_family"] = parts[0].strip()
+            app["font_size"] = max(8, min(20, int(round(float(parts[1])))))
+        else:
+            app["font_family"] = gfont
+    scheme = desktop.get("color-scheme", "") if "color-scheme" in needed else ""
+    if "light" in scheme:
+        app["color_scheme"] = "light"
+
+
+def load_settings_dict() -> dict[str, Any]:
+    saved = read_saved_settings()
+    merged = deep_merge(DEFAULT_SETTINGS, saved)
+    fill_from_desktop(merged, saved, read_desktop(desktop_keys_needed(merged, saved)))
     return merged
 
 
 def save_settings_dict(data: dict[str, Any]) -> None:
-    path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(".settings.json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write_text(config_path(), json.dumps(data, indent=2) + "\n")
+
+
+@contextlib.contextmanager
+def settings_update() -> Iterator[dict[str, Any]]:
+    """Read settings.json, let the caller change it, and write it back, all
+    under its lock, so a change made meanwhile by another helper (or by
+    weather.py) is not lost.
+
+    The lock is held only for the file: the desktop values it may need are read
+    with gsettings before taking it (a writer that saved meanwhile has filled
+    them in itself). Keep other slow work (gsettings, saturnctl) outside too."""
+    before = read_saved_settings()
+    desktop = read_desktop(desktop_keys_needed(deep_merge(DEFAULT_SETTINGS, before), before))
+    with locked(config_path()):
+        saved = read_saved_settings()
+        settings = deep_merge(DEFAULT_SETTINGS, saved)
+        fill_from_desktop(settings, saved, desktop)
+        yield settings
+        save_settings_dict(settings)
+
+
+def request_order_path(channel: str) -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    base = Path(runtime) if runtime and os.path.isdir(runtime) else Path(tempfile.gettempdir())
+    return base / "saturn" / f"settings-{channel}.order"
+
+
+@contextlib.contextmanager
+def latest_request(channel: str, req: dict[str, Any]) -> Iterator[bool]:
+    """Apply Settings' requests on `channel` in the order Settings sent them.
+
+    Some pages send their whole state on every change (a slider, every 140 ms),
+    each to a helper of its own, and the helpers take the locks in whatever
+    order they get there: an older state could land after a newer one. Each
+    request carries Settings' `session` (one per run) and a `seq` that grows
+    with every request. Under the channel's lock, held while the request is
+    saved and applied, this yields False for a request older than the last one
+    applied, which the caller then drops; True otherwise. A request without
+    them (an older Settings) is always applied."""
+    path = request_order_path(channel)
+    session = req.get("session")
+    seq = req.get("seq")
+    ordered = isinstance(session, str) and session != "" and isinstance(seq, (int, float))
+    with locked(path):
+        if ordered:
+            try:
+                last = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                last = {}
+            if (isinstance(last, dict) and last.get("session") == session
+                    and isinstance(last.get("seq"), (int, float)) and seq <= last["seq"]):
+                yield False
+                return
+        yield True
+        if ordered:
+            atomic_write_text(path, json.dumps({"session": session, "seq": seq}) + "\n")
 
 
 def list_fonts() -> list[str]:
@@ -464,19 +547,7 @@ def apply_compositor_appearance(app: dict[str, Any]) -> dict[str, Any]:
     return {"applied": True}
 
 
-def cmd_apply_appearance() -> None:
-    raw = sys.stdin.read().strip()
-    try:
-        patch = json.loads(raw) if raw else {}
-    except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}))
-        return
-    if not isinstance(patch, dict):
-        print(json.dumps({"ok": False, "error": "expected JSON object"}))
-        return
-
-    current = load_settings_dict()
-    app = current["appearance"]
+def apply_appearance_patch(app: dict[str, Any], patch: dict[str, Any]) -> None:
     for key in DEFAULT_SETTINGS["appearance"]:
         if key in patch:
             app[key] = patch[key]
@@ -501,10 +572,28 @@ def cmd_apply_appearance() -> None:
     app["blur_offset"] = round(max(0.5, min(10.0, float(app.get("blur_offset", 3.0)))), 1)
     app["blur_saturation"] = max(0, min(200, int(app.get("blur_saturation", 120))))
 
-    save_settings_dict(current)
-    push_shell_appearance(app)
-    apply_gsettings(app)
-    comp_res = apply_compositor_appearance(app)
+
+def cmd_apply_appearance() -> None:
+    raw = sys.stdin.read().strip()
+    try:
+        patch = json.loads(raw) if raw else {}
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return
+    if not isinstance(patch, dict):
+        print(json.dumps({"ok": False, "error": "expected JSON object"}))
+        return
+
+    with latest_request("appearance", patch) as latest:
+        if not latest:
+            print(json.dumps({"ok": True, "stale": True}))
+            return
+        with settings_update() as current:
+            app = current["appearance"]
+            apply_appearance_patch(app, patch)
+        push_shell_appearance(app)
+        apply_gsettings(app)
+        comp_res = apply_compositor_appearance(app)
 
     print(json.dumps({
         "ok": True,
@@ -706,8 +795,8 @@ def cmd_wallpapers_list(explicit_root: str = "", explicit_browse: str = "") -> N
     root = Path(root_str).expanduser()
 
     if explicit_root.strip():
-        settings["wallpaper"]["folder"] = str(root)
-        save_settings_dict(settings)
+        with settings_update() as saved:
+            saved["wallpaper"]["folder"] = str(root)
 
     browse = Path(explicit_browse).expanduser() if explicit_browse.strip() else root
     try:
@@ -844,19 +933,18 @@ def cmd_wallpaper_set(target_output: str, wp_path_raw: str) -> None:
         print(json.dumps({"ok": False, "error": "awww_failed", "detail": err.strip() or "awww img failed"}))
         return
 
-    settings = load_settings_dict()
-    per_out = settings.setdefault("wallpaper", {}).setdefault("per_output", {})
     outputs, active = detect_active_wallpapers_map()
-    if target_output and target_output != "ALL":
-        per_out[target_output] = str(wp)
-        active[target_output] = str(wp)
-    else:
-        for o in outputs:
-            per_out[o] = str(wp)
-            active[o] = str(wp)
-        if not outputs:
-            per_out["default"] = str(wp)
-    save_settings_dict(settings)
+    with settings_update() as settings:
+        per_out = settings.setdefault("wallpaper", {}).setdefault("per_output", {})
+        if target_output and target_output != "ALL":
+            per_out[target_output] = str(wp)
+            active[target_output] = str(wp)
+        else:
+            for o in outputs:
+                per_out[o] = str(wp)
+                active[o] = str(wp)
+            if not outputs:
+                per_out["default"] = str(wp)
 
     thumb = ensure_wp_thumb(wp, wp_thumb_cache_dir())
     print(json.dumps({
@@ -1448,9 +1536,7 @@ def write_xdg_terminals_list(desktop_id: str) -> None:
         except OSError:
             pass
     lines = ["# Managed by Saturn Settings (xdg-terminal-exec)", desktop_id, *existing]
-    tmp = p.with_name(".xdg-terminals.list.tmp")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    atomic_write_text(p, "\n".join(lines) + "\n")
 
 
 def current_default_app_id(cat: str, settings: dict[str, Any], apps: dict[str, dict[str, Any]]) -> str:
@@ -1566,9 +1652,8 @@ def cmd_app_set(cat: str, desktop_id: str) -> None:
         if shutil.which("xdg-mime"):
             run_cmd(["xdg-mime", "default", desktop_id, *APP_CATEGORIES["browser"]["mimes"]], timeout=2.5)
     elif cat == "terminal":
-        settings = load_settings_dict()
-        settings.setdefault("default_apps", {})["terminal"] = desktop_id
-        save_settings_dict(settings)
+        with settings_update() as settings:
+            settings.setdefault("default_apps", {})["terminal"] = desktop_id
         try:
             write_xdg_terminals_list(desktop_id)
         except OSError as exc:
@@ -1683,15 +1768,14 @@ def cmd_location_apply() -> None:
         print(json.dumps({"ok": False, "error": "expected JSON object"}))
         return
 
-    settings = load_settings_dict()
-    loc = settings.setdefault("location", {})
+    changes: dict[str, Any] = {}
 
     tz_applied = True
     tz_error = ""
     if "timezone" in patch and isinstance(patch["timezone"], str) and patch["timezone"].strip():
         new_tz = patch["timezone"].strip()
         cur_tz = detect_current_timezone()
-        loc["timezone"] = new_tz
+        changes["timezone"] = new_tz
         if new_tz != cur_tz:
             if shutil.which("timedatectl"):
                 rc, _, err = run_cmd(["timedatectl", "set-timezone", new_tz], timeout=10.0)
@@ -1702,18 +1786,20 @@ def cmd_location_apply() -> None:
                 tz_applied = False
                 tz_error = "timedatectl is not installed"
     else:
-        loc["timezone"] = detect_current_timezone()
+        changes["timezone"] = detect_current_timezone()
 
     if "clock_24h" in patch:
         clock_24h = bool(patch["clock_24h"])
-        loc["clock_24h"] = clock_24h
+        changes["clock_24h"] = clock_24h
         gsettings_set("clock-format", "24h" if clock_24h else "12h")
         push_shell_clock_format(clock_24h)
 
     if "weather_city" in patch and isinstance(patch["weather_city"], str):
-        loc["weather_city"] = patch["weather_city"].strip()[:80]
+        changes["weather_city"] = patch["weather_city"].strip()[:80]
 
-    save_settings_dict(settings)
+    with settings_update() as settings:
+        loc = settings.setdefault("location", {})
+        loc.update(changes)
 
     print(json.dumps({
         "ok": True,
@@ -1853,9 +1939,7 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str, str]:
                 "}",
                 "",
             ])
-        tmp = target.with_name(".saturn-idle.conf.tmp")
-        tmp.write_text("\n".join(lines), encoding="utf-8")
-        os.replace(tmp, target)
+        atomic_write_text(target, "\n".join(lines))
         return "hypridle", str(target), locker
 
     if daemon == "swayidle":
@@ -1877,23 +1961,19 @@ def write_idle_config(pwr: dict[str, Any]) -> tuple[str, str, str]:
             lines.append(f"timeout {suspend_sec} 'systemctl suspend'")
         if hibernate_sec > 0:
             lines.append(f"timeout {hibernate_sec} 'systemctl hibernate'")
-        tmp = target.with_name(".saturn-idle.tmp")
-        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        os.replace(tmp, target)
+        atomic_write_text(target, "\n".join(lines) + "\n")
         return "swayidle", str(target), locker
 
     # Fallback: write generic summary in ~/.config/saturn/idle.conf
     target = cfg_root / "saturn" / "idle.conf"
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(".idle.conf.tmp")
-    tmp.write_text(json.dumps({
+    atomic_write_text(target, json.dumps({
         "lock_sec": lock_sec,
         "screen_off_sec": screen_sec,
         "suspend_sec": suspend_sec,
         "hibernate_sec": hibernate_sec,
         "lid_action": lid_action,
-    }, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, target)
+    }, indent=2) + "\n")
     return "none", str(target), locker
 
 
@@ -1926,9 +2006,8 @@ def cmd_power_set_profile(profile: str) -> None:
     if profile not in VALID_POWER_PROFILES:
         print(json.dumps({"ok": False, "error": "invalid_profile"}))
         return
-    settings = load_settings_dict()
-    settings.setdefault("power", {})["profile"] = profile
-    save_settings_dict(settings)
+    with settings_update() as settings:
+        settings.setdefault("power", {})["profile"] = profile
 
     if not shutil.which("powerprofilesctl"):
         print(json.dumps({"ok": False, "error": "no_ppd", "detail": "powerprofilesctl is not installed", "profile": profile}))
@@ -1951,19 +2030,21 @@ def cmd_power_apply_idle() -> None:
         print(json.dumps({"ok": False, "error": "expected JSON object"}))
         return
 
-    settings = load_settings_dict()
-    pwr = settings.setdefault("power", {})
-    for k in ("lock_min", "screen_off_min", "suspend_min", "hibernate_min"):
-        if k in patch:
-            try:
-                pwr[k] = max(0, min(480, int(patch[k])))
-            except (ValueError, TypeError):
-                pass
-    if "lid_action" in patch and str(patch["lid_action"]) in VALID_LID_ACTIONS:
-        pwr["lid_action"] = str(patch["lid_action"])
-
-    save_settings_dict(settings)
-    daemon, cfg_file, locker = write_idle_config(pwr)
+    with latest_request("power-idle", patch) as latest:
+        if not latest:
+            print(json.dumps({"ok": True, "stale": True}))
+            return
+        with settings_update() as settings:
+            pwr = settings.setdefault("power", {})
+            for k in ("lock_min", "screen_off_min", "suspend_min", "hibernate_min"):
+                if k in patch:
+                    try:
+                        pwr[k] = max(0, min(480, int(patch[k])))
+                    except (ValueError, TypeError):
+                        pass
+            if "lid_action" in patch and str(patch["lid_action"]) in VALID_LID_ACTIONS:
+                pwr["lid_action"] = str(patch["lid_action"])
+            daemon, cfg_file, locker = write_idle_config(pwr)
 
     print(json.dumps({
         "ok": True,

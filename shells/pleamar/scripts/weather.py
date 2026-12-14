@@ -20,8 +20,12 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+from safe_files import atomic_write_text, locked
 
 CACHE_TTL_SEC = 1200  # 20 minutes
 HTTP_TIMEOUT = 5.0
@@ -55,11 +59,22 @@ def load_settings() -> dict[str, Any]:
 
 
 def save_settings(data: dict[str, Any]) -> None:
-    p = settings_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(".settings.json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    atomic_write_text(settings_path(), json.dumps(data, indent=2) + "\n")
+
+
+@contextmanager
+def location_update() -> Iterator[dict[str, Any]]:
+    """Change settings.json's `location` under its lock (the same one
+    settings_backend.py takes), so a change Saturn Settings makes meanwhile
+    is not lost."""
+    with locked(settings_path()):
+        cfg = load_settings()
+        loc_cfg = cfg.get("location")
+        if not isinstance(loc_cfg, dict):
+            loc_cfg = {}
+            cfg["location"] = loc_cfg
+        yield loc_cfg
+        save_settings(cfg)
 
 
 def http_json(url: str) -> dict[str, Any] | None:
@@ -177,11 +192,7 @@ def read_cache() -> dict[str, Any] | None:
 
 
 def write_cache(payload: dict[str, Any]) -> None:
-    p = cache_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(".weather.json.tmp")
-    tmp.write_text(json.dumps(payload), encoding="utf-8")
-    os.replace(tmp, p)
+    atomic_write_text(cache_path(), json.dumps(payload))
 
 
 def fetch_weather(force: bool = False) -> dict[str, Any]:
@@ -286,33 +297,24 @@ def fetch_weather(force: bool = False) -> dict[str, Any]:
 
 
 def toggle_unit() -> dict[str, Any]:
-    cfg = load_settings()
-    loc_cfg = cfg.setdefault("location", {})
-    if not isinstance(loc_cfg, dict):
-        loc_cfg = {}
-        cfg["location"] = loc_cfg
-    cur = str(loc_cfg.get("weather_unit") or "c").strip().lower()
-    loc_cfg["weather_unit"] = "f" if cur == "c" else "c"
-    save_settings(cfg)
+    with location_update() as loc_cfg:
+        cur = str(loc_cfg.get("weather_unit") or "c").strip().lower()
+        loc_cfg["weather_unit"] = "f" if cur == "c" else "c"
     return fetch_weather(force=True)
 
 
 def set_city(city: str) -> dict[str, Any]:
     city = city.strip()
-    cfg = load_settings()
-    loc_cfg = cfg.setdefault("location", {})
-    if not isinstance(loc_cfg, dict):
-        loc_cfg = {}
-        cfg["location"] = loc_cfg
-    prev_city = str(loc_cfg.get("weather_city") or "")
-    loc_cfg["weather_city"] = city
-    save_settings(cfg)
+    with location_update() as loc_cfg:
+        prev_city = str(loc_cfg.get("weather_city") or "")
+        loc_cfg["weather_city"] = city
     res = fetch_weather(force=True)
     # If an explicit city could not be geocoded, restore the previous preference
-    # so future auto-refreshes aren't stuck on a typo.
+    # so future auto-refreshes aren't stuck on a typo, unless it changed meanwhile.
     if not res.get("ok") and city:
-        loc_cfg["weather_city"] = prev_city
-        save_settings(cfg)
+        with location_update() as loc_cfg:
+            if loc_cfg.get("weather_city") == city:
+                loc_cfg["weather_city"] = prev_city
     return res
 
 
