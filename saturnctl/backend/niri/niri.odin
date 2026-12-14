@@ -122,7 +122,12 @@ start_events :: proc(n: ^Niri) -> Maybe(protocol.Error) {
 		linux.close(fd)
 		return protocol.make_error(.Compositor_Error, "cannot start the niri event stream")
 	}
-	unixsock.set_nonblocking(fd)
+	// on_readable drains until EAGAIN, so a blocking event socket would stall
+	// the Daemon's loop: fail instead of keeping it.
+	if nerr := unixsock.set_nonblocking(fd); nerr != .NONE {
+		linux.close(fd)
+		return protocol.make_error(.Compositor_Error, fmt.tprintf("cannot make the niri event stream non-blocking: %v", nerr))
+	}
 	n.event_fd = fd
 	return nil
 }
