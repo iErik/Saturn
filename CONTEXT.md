@@ -18,6 +18,14 @@ _Avoid_: compositor state, IPC data
 The part of the Daemon that translates one Compositor's native interface into the Compositor Model.
 _Avoid_: driver, adapter, plugin
 
+**Key Binding**:
+Keys (or a modifier held with the wheel or a mouse button) that the Compositor runs an action for. The user's are in their Compositor config; Saturn's, set in Saturn Settings, are in Saturn's bindings file (`saturn-keybindings.kdl` or `.conf`), which the user's config loads last so they win. Saturn writes only its own file, and never removes one of the user's.
+_Avoid_: hotkey, keymap
+
+**Saturn Shortcut**:
+One of the Pleamar Shell's actions that a Key Binding can run (the Launcher, the Control Center, the Toolbar…), on the focused Output, through `saturn-shortcut N`.
+_Avoid_: global shortcut, hotkey
+
 **Session**:
 The graphical login Saturn runs in, identified by which Compositor is running it.
 _Avoid_: seat, login, environment

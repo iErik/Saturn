@@ -1,0 +1,306 @@
+// Keybindings settings page: the Compositor's key bindings (settings_keybindings.luau).
+//   * Left: a search field and the groups (Saturn's shortcuts, then the
+//     Compositor's bindings by what they do), with how many each holds.
+//   * Right: a banner while Saturn's file isn't loaded last, the group's
+//     rows (a name, a note, two slots of keycaps and a reset), and, while a
+//     slot is recording, a bar that says what to do and takes typed keys.
+// A slot is pressed to record, right-pressed to clear (only what Saturn set).
+
+part SettingsKeybindings {
+    let kb_top = header_h + page_top_gap
+    let kb_cw = min(w - page_pad_x * 2, card_max_w)
+    let kb_x0 = (w - kb_cw) / 2
+    let kb_side_w = 196
+    let kb_rx = kb_x0 + kb_side_w + 16
+    let kb_rw = kb_cw - kb_side_w - 16
+    let kb_bottom = h - page_bottom_pad
+    let kb_banner_h = if(kb_include != 0 and kb_loaded, 78, 0)
+    let kb_head_y = kb_top + kb_banner_h + if(kb_banner_h > 0, 10, 0)
+    let kb_cap_h = if(kb_capturing, 74, 0)
+    let kb_list_top = kb_head_y + 40
+    let kb_list_h = max(kb_bottom - kb_list_top - kb_cap_h - if(kb_capturing, 10, 0), 80)
+    let kb_row_h = 52
+    let kb_row_gap = 4
+    let kb_slot_w = 150
+    let kb_slot_h = 30
+    let kb_s2_x = kb_rw - 34 - kb_slot_w
+    let kb_s1_x = kb_s2_x - 8 - kb_slot_w
+    let kb_on = page == keybindings and not modal_open
+
+    event seek_kb(v)
+    on seek_kb(v) { kb_list.scroll: v }
+    on change kb_list_gen { kb_list.scroll: 0 }
+
+    group {
+        show: pg_kbd > 0.01
+        opacity: pg_kbd
+        move: (1 - pg_kbd) * 20, 0
+
+        // =================================================================
+        // LEFT: search and groups
+        // =================================================================
+        group {
+            move: kb_x0, kb_top
+            box { from: 0, 0; size: kb_side_w, 32; corner: 10; color: veil }
+            box { from: 0.5, 0.5; size: kb_side_w - 1, 31; corner: 10; stroke: 1; color: card_border }
+            figure ic_search { at: 16, 16; size: 13.5, 13.5; color: ink_dim }
+            input kb_q {
+                at: 30, 7
+                width: kb_side_w - 40
+                placeholder: "Search bindings…"
+                size: 12.5
+                family: "Geist"
+                color: ink
+                show: kb_on
+                label: "Search key bindings"
+            }
+
+            column {
+                at: 0, 44
+                gap: 4
+                for g in kb_groups {
+                    group {
+                        size: kb_side_w, 34
+                        prop gh = 0 ~quick
+                        box { from: 0, 0; size: kb_side_w, 34; corner: 9; color: if(g.sel, accent_soft, veil_hi); opacity: if(g.sel, 1, gh) }
+                        box { from: 0, 9; size: 3, 16; corner: 1.5; color: accent; opacity: if(g.sel, 1, 0) }
+                        text g.label {
+                            at: 14, 17
+                            anchor: left center
+                            size: 12.5
+                            weight: if(g.sel, 600, 500)
+                            family: "Geist"
+                            color: if(g.sel, ink, ink_dim)
+                        }
+                        text "{g.n}" {
+                            at: kb_side_w - 12, 17
+                            anchor: right center
+                            size: 11
+                            family: "Geist Mono"
+                            color: ink_faint
+                        }
+                        zone box g_hit {
+                            from: 0, 0; size: kb_side_w, 34; corner: 9; cursor: pointer
+                            active: kb_on; label: "{g.label} bindings"; role: tab; selected: g.sel
+                        }
+                        on enter g_hit { gh: 1 }
+                        on leave g_hit { gh: 0 }
+                        on press g_hit { emit kb_group_pick(i: g.gi) }
+                    }
+                }
+            }
+        }
+
+        // =================================================================
+        // RIGHT: banner, title, rows, recording bar
+        // =================================================================
+        group {
+            move: kb_rx, 0
+
+            // Saturn's file isn't loaded, or bindings come after it.
+            group {
+                show: kb_banner_h > 0
+                box { from: 0, kb_top; size: kb_rw, kb_banner_h; corner: 12; color: if(kb_include == 2, accent_soft, danger_bg) }
+                text kb_include_hint {
+                    at: 16, kb_top + 20
+                    anchor: left center
+                    width: kb_rw - 32
+                    lines: 1
+                    size: 12
+                    weight: 500
+                    family: "Geist"
+                    color: ink
+                }
+                box { from: 14, kb_top + 38; size: kb_rw - 28, 28; corner: 8; color: veil }
+                text kb_include_line {
+                    at: 26, kb_top + 52
+                    anchor: left center
+                    width: kb_rw - 130
+                    lines: 1
+                    size: 11.5
+                    family: "Geist Mono"
+                    color: ink
+                }
+                prop cp_h = 0 ~quick
+                box { at: kb_rw - 50, kb_top + 52; size: 60, 22; corner: 6; color: mix(veil_hi, accent_soft, cp_h) }
+                text "Copy" { at: kb_rw - 50, kb_top + 52; anchor: center center; size: 11.5; weight: 600; family: "Geist"; color: ink }
+                zone box cp_hit {
+                    at: kb_rw - 50, kb_top + 52; size: 60, 22; corner: 6; cursor: pointer
+                    active: kb_on and kb_banner_h > 0; label: "Copy the include line"; role: button
+                }
+                on enter cp_hit { cp_h: 1 }
+                on leave cp_hit { cp_h: 0 }
+                on press cp_hit { emit kb_copy_include }
+            }
+
+            text kb_group_title {
+                at: 2, kb_head_y + 16
+                anchor: left center
+                size: 15
+                weight: 600
+                family: "Geist"
+                color: ink
+            }
+
+            // Reset all: clears Saturn's file.
+            group {
+                show: kb_saturn_n > 0
+                prop ra_h = 0 ~quick
+                box { at: kb_rw - 46, kb_head_y + 16; size: 88, 26; corner: 8; color: mix(veil, danger_bg, ra_h) }
+                text "Reset all" { at: kb_rw - 46, kb_head_y + 16; anchor: center center; size: 11.5; weight: 600; family: "Geist"; color: mix(ink_dim, danger_ink, ra_h) }
+                zone box ra_hit {
+                    at: kb_rw - 46, kb_head_y + 16; size: 88, 26; corner: 8; cursor: pointer
+                    active: kb_on and kb_saturn_n > 0; label: "Remove every binding Saturn set"; role: button
+                }
+                on enter ra_hit { ra_h: 1 }
+                on leave ra_hit { ra_h: 0 }
+                on press ra_hit { emit kb_reset_all }
+            }
+
+            // Loading and failure.
+            text if(kb_failed, kb_error, "Reading the Compositor's bindings…") {
+                show: not kb_loaded or kb_failed
+                at: kb_rw / 2, kb_list_top + 40
+                anchor: center center
+                width: kb_rw - 40
+                align: center
+                size: 12.5
+                family: "Geist"
+                color: ink_dim
+            }
+            text "No bindings match your search" {
+                show: kb_loaded and not kb_failed and kb_rows_n == 0
+                at: kb_rw / 2, kb_list_top + 40
+                anchor: center center
+                size: 12.5
+                family: "Geist"
+                color: ink_dim
+            }
+
+            column kb_list {
+                at: 0, kb_list_top
+                gap: kb_row_gap
+                view: kb_rw + 10, kb_list_h
+                content: kb_rows_n * (kb_row_h + kb_row_gap)
+                step: scroll_step
+                for r in kb_rows {
+                    group {
+                        size: kb_rw, kb_row_h
+                        box { from: 0, 0; size: kb_rw, kb_row_h; corner: 10; color: card_bg }
+                        text r.title {
+                            at: 14, if(r.has_sub, 18, kb_row_h / 2)
+                            anchor: left center
+                            width: kb_s1_x - 24
+                            lines: 1
+                            size: 12.5
+                            weight: 500
+                            family: "Geist"
+                            color: ink
+                        }
+                        text r.sub {
+                            show: r.has_sub
+                            at: 14, 35
+                            anchor: left center
+                            width: kb_s1_x - 24
+                            lines: 1
+                            size: 10.5
+                            family: "Geist"
+                            color: if(r.warn, warn, ink_faint)
+                        }
+
+                        KbSlot(kb_s1_x, (kb_row_h - kb_slot_h) / 2, kb_slot_w, kb_slot_h, r.s1, r.idx, 1, kb_on) {
+                            row {
+                                at: kb_s1_x + kb_slot_w / 2, kb_row_h / 2
+                                anchor: center center
+                                gap: 3
+                                show: r.s1 != 0 and r.s1 != 5
+                                for c in r.k1 {
+                                    row {
+                                        padding: 2
+                                        corner: 5
+                                        fill: veil_hi
+                                        space 4
+                                        text c.t { size: 11; weight: 600; family: "Geist"; color: if(r.s1 == 2 or r.s1 == 4, ink_faint, if(r.s1 == 3, accent, ink)); tight: true }
+                                        space 4
+                                    }
+                                }
+                            }
+                        }
+                        KbSlot(kb_s2_x, (kb_row_h - kb_slot_h) / 2, kb_slot_w, kb_slot_h, r.s2, r.idx, 2, kb_on) {
+                            row {
+                                at: kb_s2_x + kb_slot_w / 2, kb_row_h / 2
+                                anchor: center center
+                                gap: 3
+                                show: r.s2 != 0 and r.s2 != 5
+                                for c in r.k2 {
+                                    row {
+                                        padding: 2
+                                        corner: 5
+                                        fill: veil_hi
+                                        space 4
+                                        text c.t { size: 11; weight: 600; family: "Geist"; color: if(r.s2 == 2 or r.s2 == 4, ink_faint, if(r.s2 == 3, accent, ink)); tight: true }
+                                        space 4
+                                    }
+                                }
+                            }
+                        }
+
+                        // Reset: removes what Saturn set for this row.
+                        group {
+                            show: r.can_reset
+                            prop rs_h = 0 ~quick
+                            box { at: kb_rw - 16, kb_row_h / 2; size: 24, 24; corner: 12; color: veil_hi; opacity: 40% + 60% * rs_h }
+                            figure ic_rotate_ccw { at: kb_rw - 16, kb_row_h / 2; size: 12, 12; color: mix(ink_dim, ink, rs_h) }
+                            zone box rs_hit {
+                                at: kb_rw - 16, kb_row_h / 2; size: 26, 26; corner: 13; cursor: pointer
+                                active: kb_on and r.can_reset; label: "Reset {r.title}"; role: button
+                            }
+                            on enter rs_hit { rs_h: 1 }
+                            on leave rs_hit { rs_h: 0 }
+                            on press rs_hit { emit kb_row_reset(r: r.idx) }
+                        }
+                    }
+                }
+            }
+
+            Scrollbar(
+                kb_list.scroll,
+                kb_rows_n * (kb_row_h + kb_row_gap),
+                kb_list_h,
+                kb_rw + 6,
+                kb_list_top,
+                kb_on,
+                seek_kb
+            )
+
+            // Recording: what to do, and a field for keys the Compositor keeps.
+            group {
+                show: kb_capturing
+                let cy0 = kb_bottom - kb_cap_h
+                box { from: 0, cy0; size: kb_rw, kb_cap_h; corner: 12; color: if(kb_conflict, danger_bg, accent_soft) }
+                box { from: 0.5, cy0 + 0.5; size: kb_rw - 1, kb_cap_h - 1; corner: 12; stroke: 1; color: if(kb_conflict, danger_ink, accent) }
+                text kb_cap_prompt {
+                    at: 16, cy0 + 20
+                    anchor: left center
+                    width: kb_rw - 32
+                    lines: 1
+                    size: 12
+                    weight: 500
+                    family: "Geist"
+                    color: ink
+                }
+                box { from: 14, cy0 + 36; size: kb_rw - 28, 28; corner: 8; color: veil }
+                input kb_type {
+                    at: 24, cy0 + 42
+                    width: kb_rw - 48
+                    placeholder: "Keys the Compositor already uses never reach this window: type them here, like Super+Q, then Enter"
+                    size: 11.5
+                    family: "Geist Mono"
+                    color: ink
+                    show: kb_capturing and kb_on
+                    label: "Type the keys"
+                }
+            }
+        }
+    }
+}

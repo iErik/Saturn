@@ -1,0 +1,25 @@
+// A synthetic niri config: bindings in the main file and in includes.
+input {
+    keyboard { xkb { layout "us"; } }
+    mod-key "Alt"
+}
+
+/- binds {
+    Mod+X { spawn "ignored"; }
+}
+
+binds {
+    Mod+Return hotkey-overlay-title="Open a Terminal" { spawn "kitty"; }
+    Mod+Q { close-window; }
+    Mod+Shift+1 { move-column-to-workspace 1; }
+    Mod+T repeat=false { spawn-sh "notify-send 'hi there'"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "pamixer" "-i" "5"; }
+    Mod+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
+    /* a block comment */ Mod+Print { screenshot show-pointer=false; }
+    Mod+Shift+E \
+        { quit; }
+    Mod+R hotkey-overlay-title=null { spawn r#"sh"# "-c" #"echo "raw""#; }
+}
+
+include "more.kdl"
+include "saturn-keybindings.kdl"

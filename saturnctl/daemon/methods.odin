@@ -108,6 +108,16 @@ call :: proc(d: ^Daemon, c: ^Client, req: protocol.Request) -> (result: string, 
 		refresh_cache(d, true)
 		return to_json(res, ta), nil
 
+	case "binds.list":
+		_ = require_compositor(d) or_return
+		res := backend.list_binds(d.backend, ta) or_return
+		return to_json(res, ta), nil
+	case "binds.set":
+		_ = require_compositor(d) or_return
+		specs := param_binds(req.params, ta) or_return
+		res := backend.set_binds(d.backend, specs, ta) or_return
+		return to_json(res, ta), nil
+
 	case "system.host":
 		return d.host_json, nil
 	case "system.stats":
@@ -283,6 +293,49 @@ param_outputs_configure :: proc(params: json.Object, allocator := context.alloca
 		append(&cfgs, cfg)
 	}
 	return cfgs[:], nil
+}
+
+// param_binds reads params.binds: [{"keys", "title"?, "command"? | "action",
+// "options"?}].
+@(private)
+param_binds :: proc(params: json.Object, allocator := context.allocator) -> ([]model.Bind_Spec, Maybe(protocol.Error)) {
+	v, found := params["binds"]
+	arr, is_arr := v.(json.Array)
+	if !found || !is_arr {
+		return nil, protocol.make_error(.Invalid_Params, "params.binds array is required")
+	}
+	specs := make([]model.Bind_Spec, len(arr), allocator)
+	for item, i in arr {
+		if _, is_obj := item.(json.Object); !is_obj {
+			return nil, protocol.make_error(.Invalid_Params, "each binding must be an object")
+		}
+		spec := model.Bind_Spec{
+			keys    = strings.clone(jsonx.get_string(item, "keys"), allocator),
+			title   = strings.clone(jsonx.get_string(item, "title"), allocator),
+			action  = strings.clone(jsonx.get_string(item, "action"), allocator),
+			options = strings.clone(jsonx.get_string(item, "options"), allocator),
+		}
+		if cmd, has_cmd := item.(json.Object)["command"]; has_cmd {
+			words, is_words := cmd.(json.Array)
+			if !is_words {
+				return nil, protocol.make_error(.Invalid_Params, "a binding's command must be an array of strings")
+			}
+			out := make([]string, len(words), allocator)
+			for w, j in words {
+				s, is_str := w.(json.String)
+				if !is_str {
+					return nil, protocol.make_error(.Invalid_Params, "a binding's command must be an array of strings")
+				}
+				out[j] = strings.clone(s, allocator)
+			}
+			spec.command = out
+		}
+		if len(spec.command) == 0 && spec.action == "" {
+			return nil, protocol.make_error(.Invalid_Params, "a binding needs a command or an action")
+		}
+		specs[i] = spec
+	}
+	return specs, nil
 }
 
 @(private)

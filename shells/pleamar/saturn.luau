@@ -3485,4 +3485,64 @@ end
 
 on("shown", check_screens)
 every(2000, check_screens)
+---------------------------------------------------------------------------
+-- Keyboard shortcuts
+---------------------------------------------------------------------------
+
+-- Saturn's bindings (Saturn Settings, Keybindings) run `saturn-shortcut N`,
+-- which is `pleamar --say saturn "emit shortcut N"`; each opens on the
+-- focused Output. The numbers are kept by Settings (settings_keybindings.luau,
+-- SATURN_SHORTCUTS): change neither without the other.
+on("shortcut", function(p)
+	local n = tonumber(arg(p, "n")) or 0
+	local scr = resolve_focused_output()
+	if n >= 1 and n <= 3 then
+		-- The Launcher: on All, Emoji or Clipboard.
+		launcher.toggle(scr, ({ 0, 5, 4 })[n])
+	elseif n == 4 then
+		-- The Control Center, as its button does.
+		local here = fact.cc_open and fact.cc_screen == scr and fact.cc_page == "main"
+		if fact.cc_open and fact.cc_page == "launcher" then
+			ln_closed()
+		end
+		moving()
+		fact.toolbar_open = false
+		if here then
+			fact.cc_open = false
+			cc_closed()
+		else
+			picker_close()
+			fact.cc_page = "main"
+			fact.cc_screen = scr
+			fact.cc_open = true
+		end
+	elseif n == 5 then
+		-- The Toolbar, as its button does.
+		moving()
+		if fact.cc_open then
+			fact.cc_open = false
+			cc_closed()
+		end
+		fact.toolbar_open = not (fact.toolbar_open and fact.toolbar_screen == scr)
+		fact.toolbar_screen = scr
+	elseif n == 6 then
+		if fact.notif_open and fact.notif_screen == scr then
+			notif_close_now()
+		else
+			notif_open_on(scr)
+		end
+	elseif n == 7 then
+		open_snap(scr)
+	elseif n == 8 then
+		picker_toggle()
+	elseif n == 9 then
+		open_pinboard()
+	elseif n == 10 then
+		open_settings()
+	elseif n == 11 then
+		fact.pinned = not fact.pinned
+		save_settings()
+	end
+end)
+
 subscribe()

@@ -129,6 +129,22 @@ configure_outputs :: proc(b: Backend, configs: []model.Output_Config, allocator 
 	return {}, no_compositor()
 }
 
+list_binds :: proc(b: Backend, allocator := context.allocator) -> (model.Binds_List, Maybe(protocol.Error)) {
+	switch v in b {
+	case ^niri.Niri:         return niri.list_binds(v, allocator)
+	case ^hyprland.Hyprland: return hyprland.list_binds(v, allocator)
+	}
+	return {}, no_compositor()
+}
+
+set_binds :: proc(b: Backend, specs: []model.Bind_Spec, allocator := context.allocator) -> (model.Binds_List, Maybe(protocol.Error)) {
+	switch v in b {
+	case ^niri.Niri:         return niri.set_binds(v, specs, allocator)
+	case ^hyprland.Hyprland: return hyprland.set_binds(v, specs, allocator)
+	}
+	return {}, no_compositor()
+}
+
 @(private)
 no_compositor :: proc() -> protocol.Error {
 	return protocol.make_error(.No_Compositor, "no compositor detected")

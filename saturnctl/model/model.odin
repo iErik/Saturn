@@ -3,6 +3,8 @@
 // field is a protocol change.
 package model
 
+import "core:strings"
+
 Compositor_Kind :: enum {
 	None,
 	Niri,
@@ -133,6 +135,126 @@ Output_Config :: struct {
 Outputs_Configure_Result :: struct {
 	config_file: string,
 	included:    bool,
+}
+
+// Bind is one key binding of the Compositor: from the user's own config, or
+// from Saturn's bindings file (`binds.set`).
+Bind :: struct {
+	// The keys, compositor-neutral: modifiers first, in the order Super,
+	// Ctrl, Alt, Shift, ISO_Level3_Shift, ISO_Level5_Shift, then the key
+	// (an xkb keysym name, a single letter in upper case, or one of
+	// WheelScrollUp|Down|Left|Right, MouseLeft|Right|Middle|Back|Forward),
+	// joined by "+": "Super+Shift+Q".
+	keys:     string,
+	// What it does, and its options, in the Compositor's own words. Opaque to
+	// a Shell: it hands them back unchanged to bind other keys to the same
+	// thing.
+	action:   string,
+	options:  string,
+	// The program and arguments it runs, when it runs one; else empty.
+	command:  []string,
+	title:    string, // its name in the config, "" when it has none
+	name:     string, // a readable name: title, or one made from the action
+	// apps | media | windows | workspaces | monitors | screenshots | system
+	category: string,
+	source:   string, // "user" or "saturn"
+	file:     string, // the file it is in; "" when the Compositor doesn't say
+	// false when the Compositor doesn't use it: another binding of the same
+	// keys wins, or Saturn's file isn't loaded.
+	active:   bool,
+}
+
+Modifier :: enum {
+	Super,
+	Ctrl,
+	Alt,
+	Shift,
+	ISO_Level3_Shift,
+	ISO_Level5_Shift,
+}
+
+Modifiers :: bit_set[Modifier]
+
+MODIFIER_NAMES := [Modifier]string{
+	.Super            = "Super",
+	.Ctrl             = "Ctrl",
+	.Alt              = "Alt",
+	.Shift            = "Shift",
+	.ISO_Level3_Shift = "ISO_Level3_Shift",
+	.ISO_Level5_Shift = "ISO_Level5_Shift",
+}
+
+// keys_string writes keys in Bind's form; a single letter goes in upper case.
+keys_string :: proc(mods: Modifiers, key: string, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	for m in Modifier {
+		if m in mods {
+			strings.write_string(&b, MODIFIER_NAMES[m])
+			strings.write_byte(&b, '+')
+		}
+	}
+	if len(key) == 1 && key[0] >= 'a' && key[0] <= 'z' {
+		strings.write_byte(&b, key[0] - 'a' + 'A')
+	} else {
+		strings.write_string(&b, key)
+	}
+	return strings.to_string(b)
+}
+
+// keys_parse reads keys in Bind's form (modifier names in any case). The key
+// must be a plain name: letters, digits and `_`.
+keys_parse :: proc(keys: string) -> (mods: Modifiers, key: string, ok: bool) {
+	parts := strings.split(keys, "+", context.temp_allocator)
+	if len(parts) == 0 {
+		return {}, "", false
+	}
+	for p in parts[:len(parts) - 1] {
+		found := false
+		for m in Modifier {
+			if strings.equal_fold(p, MODIFIER_NAMES[m]) {
+				mods += {m}
+				found = true
+			}
+		}
+		if !found {
+			return {}, "", false
+		}
+	}
+	key = parts[len(parts) - 1]
+	if key == "" {
+		return {}, "", false
+	}
+	for c in key {
+		switch c {
+		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_':
+		case:
+			return {}, "", false
+		}
+	}
+	return mods, key, true
+}
+
+// Binds_List is the result of `binds.list` and `binds.set`.
+Binds_List :: struct {
+	config_file:  string, // Saturn's bindings file
+	main_config:  string, // the user's main config, which should include it
+	// "last": Saturn's file is loaded after every other binding; "early":
+	// loaded, but bindings come after it and win over it; "missing".
+	include:      string,
+	include_line: string, // the line that loads it, to add to main_config
+	mod_key:      string, // the key the Compositor's "Mod" stands for
+	binds:        []Bind,
+}
+
+// Bind_Spec is one binding of Saturn's file, as `binds.set` takes it: keys
+// in Bind's form, and either a command to run or a Bind's action and options
+// handed back.
+Bind_Spec :: struct {
+	keys:    string,
+	title:   string,
+	command: []string,
+	action:  string,
+	options: string,
 }
 
 // focused_window returns the Focused Window, if there is one.

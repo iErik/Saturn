@@ -573,8 +573,7 @@ return function(shared)
 	end
 
 	-- Opens the Launcher on monitor copy `s`, or closes it: what the search
-	-- button does, for `pleamar --say saturn "emit ln_toggle 0"` (a keyboard
-	-- shortcut, later).
+	-- button does (`pleamar --say saturn "emit ln_toggle 0"`).
 	on("ln_toggle", function(s)
 		local scr = shared.arg(s, "s")
 		if ln_active and fact.cc_screen == scr then
@@ -757,5 +756,28 @@ return function(shared)
 		ln_close()
 	end)
 
-	return { closed = ln_closed, clips_changed = clips_changed, apps_changed = apps_changed }
+	-- A keyboard shortcut (saturn.luau, `shortcut`): opens the Launcher on
+	-- copy `scr`, on tab `tab` (0 All … 5 Emoji), or closes it when it is open
+	-- there on that tab already.
+	local function toggle(scr: number, tab: number)
+		if ln_active and fact.cc_screen == scr and fact.ln_view == tab then
+			ln_close()
+			return
+		end
+		if not (ln_active and fact.cc_screen == scr) then
+			shared.moving()
+			shared.picker_close()
+			fact.toolbar_open = false
+			if fact.notif_open then
+				fact.notif_open = false
+			end
+			fact.cc_page = "launcher"
+			fact.cc_screen = scr
+			fact.cc_open = true
+			ln_open()
+		end
+		ln_set_tab(tab)
+	end
+
+	return { closed = ln_closed, clips_changed = clips_changed, apps_changed = apps_changed, toggle = toggle }
 end

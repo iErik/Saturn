@@ -11,7 +11,7 @@ Saturn provides a Nix flake (`x86_64-linux`, `aarch64-linux`) that pins [`github
 | Output | Description |
 |---|---|
 | `packages.<system>.default` | Alias for `saturn-shell` |
-| `packages.<system>.saturn-shell` | Pleamar Shell + Settings + Snap wrappers (`saturn-shell`, `saturn-settings`, `saturn-snap`), with every program they need on their PATH, `ddcutil`, `tesseract` (English), `awww`, `matugen` and `pinboard` included |
+| `packages.<system>.saturn-shell` | Pleamar Shell + Settings + Snap wrappers (`saturn-shell`, `saturn-settings`, `saturn-snap`) and `saturn-shortcut`, which Saturn's Key Bindings run, with every program they need on their PATH, `ddcutil`, `tesseract` (English), `awww`, `matugen` and `pinboard` included |
 | `packages.<system>.saturnctl` | `saturnctl` compositor Daemon & CLI (Odin release build) |
 | `packages.<system>.pinboard` | Pinboard app (`pinboard`), `.desktop` entry, icon, and `.pin` MIME registration |
 | `packages.<system>.pleamar` | Re-exported `pleamar` runtime from `github:k4ditano/pleamar` |

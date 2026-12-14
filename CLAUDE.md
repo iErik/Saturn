@@ -4,9 +4,9 @@ Saturn is a Linux desktop shell. This repository is a monorepo for its Daemon (*
 
 ## Status
 
-- **saturnctl** (`saturnctl/`) has a first working version: niri and Hyprland Backends, Session detection, system stats, the socket protocol and the CLI.
+- **saturnctl** (`saturnctl/`) has a first working version: niri and Hyprland Backends, Session detection, system stats, Key Bindings (`binds.list`, `binds.set`: niri's read from its KDL config and its includes, Hyprland's from `hyprctl binds`), the socket protocol and the CLI.
 - **The Quickshell Shell** has its Shared layer's saturnctl client and Services (`shells/quickshell/shared/`: `Saturnctl`, `Compositor`, `System`), verified live against niri. There is no Theme or Theme `Loader` yet; `shell.qml` only exposes an IPC target, `saturn`, for inspection. Structure: `docs/architecture.md` §2 and ADR 0002.
-- **The Pleamar Shell** (`shells/pleamar/`) has a first version, verified live on niri: a liquid-glass pill at the bottom of each monitor with Workspaces and a dock of the active Workspace's Windows (both from saturnctl), a clock, the battery, and a settings button that grows a Control Center out of the pill (Wi-Fi and Bluetooth with pages to join networks and pair devices, volume, brightness), a Launcher (search field on a second level of the pill; apps, Windows, commands, clipboard, emoji and qalc math), and three Skins (`docs/architecture.md` §3). Keep it simple: one structure and a few Skins; don't add Theme-style structural switching to it.
+- **The Pleamar Shell** (`shells/pleamar/`) has a first version, verified live on niri: a liquid-glass pill at the bottom of each monitor with Workspaces and a dock of the active Workspace's Windows (both from saturnctl), a clock, the battery, and a settings button that grows a Control Center out of the pill (Wi-Fi and Bluetooth with pages to join networks and pair devices, volume, brightness), a Launcher (search field on a second level of the pill; apps, Windows, commands, clipboard, emoji and qalc math), Saturn Shortcuts (`saturn-shortcut N`) that Key Bindings run, a Keybindings page in Saturn Settings, and three Skins (`docs/architecture.md` §3). Keep it simple: one structure and a few Skins; don't add Theme-style structural switching to it.
 - **Extensions are out of scope** (ADR 0003). Don't design for them or add hooks for them.
 
 ## Read first
@@ -70,6 +70,8 @@ Its logic runs `saturnctl` from PATH (`make install` in `saturnctl/` puts it in 
 - Luau allows 200 locals in one function, and `saturn.luau`'s top level is close to it: put a new feature's logic in a module of its own (`require("launcher")(shared)`, as `launcher.luau` does), handing it what it needs from `saturn.luau`.
 - Event payloads are numbers. An event with named arguments reaches the logic as a table by name (`arg()` in `saturn.luau`).
 - `spawn` throws when the program isn't on PATH.
+- pleamar can't inhibit the Compositor's shortcuts, and niri runs its own Key Bindings before any window hears the keys. So Saturn Settings' Keybindings page records only keys still free; for one the Compositor already uses (taking it over), it takes the keys typed into a field (`Super+Q`). A Saturn Key Binding runs `saturn-shortcut N` (the flake's package); from a checkout without it, Settings writes pleamar's full store path instead, as the Compositor's PATH has no pleamar.
+- In `--film`, `keydown:Super_L` is heard by the logic's `held()` but not by a rule's `key.super`: the Keybindings page reads both.
 
 ## Architectural rules
 

@@ -32,6 +32,45 @@ part SettingsComponents {
         }
     }
 
+    // A key binding's slot on the Keybindings page: pressed, it records (state 5,
+    // settings_keybindings.luau); right-pressed, it clears; the wheel with a
+    // modifier held over it while recording is taken as the binding. Its
+    // keycaps are its children. States: 0 empty, 1 the user's, 2 the user's
+    // but overridden, 3 Saturn's, 4 Saturn's but not loaded, 5 recording.
+    component KbSlot(x: number, y: number, sw: number, sh: number, st: number, row_i: number, slot_i: number, on_when: bool) {
+        group {
+            prop sl_h = 0 ~quick
+            box {
+                from: x, y; size: sw, sh; corner: 8
+                color: if(st == 5, accent_soft, mix(veil, veil_hi, sl_h))
+            }
+            box {
+                from: x + 0.5, y + 0.5; size: sw - 1, sh - 1; corner: 8; stroke: 1
+                color: if(st == 5, accent, if(st == 3, accent_soft, card_border))
+            }
+            text if(st == 5, "Press keys…", "Add") {
+                show: st == 0 or st == 5
+                at: x + sw / 2, y + sh / 2
+                anchor: center center
+                size: 11
+                weight: 500
+                family: "Geist"
+                color: if(st == 5, accent, ink_faint)
+            }
+            children { }
+            zone box sl_hit {
+                from: x, y; size: sw, sh; corner: 8; cursor: pointer
+                active: on_when
+                label: if(st == 0, "Add a binding", "Change this binding"); role: button
+            }
+            on enter sl_hit { sl_h: 1 }
+            on leave sl_hit { sl_h: 0 }
+            on press sl_hit { emit kb_slot(r: row_i, s: slot_i) }
+            on press right sl_hit { emit kb_slot_clear(r: row_i, s: slot_i) }
+            on scroll sl_hit while st == 5 { emit kb_wheel(d: wheel, super: key.super, ctrl: key.ctrl, alt: key.alt, shift: key.shift) }
+        }
+    }
+
     // Standard horizontal hairline divider inside a card.
     component CardDivider(cw: number, y: number) {
         box { from: card_pad, y; size: cw - card_pad * 2, 1; color: sep }

@@ -27,7 +27,7 @@ scene SaturnSettings {
 
     permissions {
         run: "python3 scripts/settings_backend.py"
-        services: "clock", "files", "files.write"
+        services: "clock", "files", "files.write", "clipboard.set"
     }
 
     service clock as now { hour: number; minute: number; weekday: number }
@@ -62,6 +62,7 @@ scene SaturnSettings {
     figure ic_shuffle = file "settings/icons/shuffle.svg"
     figure ic_star = file "settings/icons/star.svg"
     figure ic_rotate = file "settings/icons/rotate-cw.svg"
+    figure ic_rotate_ccw = file "settings/icons/rotate-ccw.svg"
     figure ic_video = file "icons/video.svg"
     figure ic_terminal = file "settings/icons/terminal.svg"
     figure ic_file_text = file "settings/icons/file-text.svg"
@@ -87,7 +88,7 @@ scene SaturnSettings {
     // --- Navigation & search state ----------------------------------------
     fact ui_ready = true
     fact scene_shown = true
-    fact page: home | appearance | wallpaper | display | apps | location | power | services | about = home
+    fact page: home | appearance | wallpaper | display | apps | keybindings | location | power | services | about = home
     text header_title = "Settings"
     text home_eyebrow = "ALL SETTINGS"
     text search_q = ""
@@ -349,12 +350,56 @@ scene SaturnSettings {
     text svc_d_code = ""
     text svc_d_logs = ""
 
+    // --- Keybindings page (settings_keybindings.luau) ----------------------------
+    fact kb_loaded = false
+    fact kb_failed = false
+    text kb_error = ""
+    // Where the main config loads Saturn's file: 0 last, 1 early, 2 missing.
+    fact kb_include = 0
+    text kb_include_line = ""
+    text kb_include_hint = ""
+    text kb_q = ""
+    text kb_type = ""
+    text kb_group_title = "Saturn"
+    text kb_cap_prompt = ""
+    fact kb_capturing = false
+    fact kb_conflict = false
+    fact kb_saturn_n = 0
+    fact kb_list_gen = 0
+    model kb_groups max 8 { key: text; label: text; n: number; sel: bool; gi: number }
+    fact kb_groups_n = 0
+    fact kb_searching = false
+    // A row: its slots' states (KbSlot) and keycaps.
+    model kb_rows max 64 {
+        key: text
+        idx: number
+        title: text
+        sub: text
+        has_sub: bool
+        warn: bool
+        can_reset: bool
+        s1: number
+        s2: number
+        list k1 max 5 { t: text }
+        list k2 max 5 { t: text }
+    }
+    fact kb_rows_n = 0
+
     // --- Toast HUD pill ---------------------------------------------------
     fact hud_open = false
     text hud_text = ""
 
     // --- Events to settings.luau ------------------------------------------
     event open_section(id) ->
+    event kb_slot(r, s) ->
+    event kb_slot_clear(r, s) ->
+    event kb_row_reset(r) ->
+    event kb_reset_all ->
+    event kb_group_pick(i) ->
+    event kb_cancel ->
+    event kb_reload ->
+    event kb_copy_include ->
+    event kb_wheel(d, super, ctrl, alt, shift) ->
     event go_home ->
     event set_widget_style(mode) ->
     event set_color_scheme(mode) ->
@@ -441,6 +486,7 @@ scene SaturnSettings {
     prop pg_wall = 0 ~220ms
     prop pg_disp = 0 ~220ms
     prop pg_apps = 0 ~220ms
+    prop pg_kbd = 0 ~220ms
     prop pg_loc = 0 ~220ms
     prop pg_power = 0 ~220ms
     prop pg_svc = 0 ~220ms
@@ -450,6 +496,7 @@ scene SaturnSettings {
     follow pg_wall = if(page == wallpaper, 1, 0)
     follow pg_disp = if(page == display, 1, 0)
     follow pg_apps = if(page == apps, 1, 0)
+    follow pg_kbd = if(page == keybindings, 1, 0)
     follow pg_loc = if(page == location, 1, 0)
     follow pg_power = if(page == power, 1, 0)
     follow pg_svc = if(page == services, 1, 0)
@@ -467,7 +514,8 @@ scene SaturnSettings {
     // --- Keyboard shortcuts -----------------------------------------------
     on key Escape while svc_detail_open { emit svc_close_detail }
     on key Escape while picker_open and not svc_detail_open { emit close_picker }
-    on key Escape while not modal_open and page != home { emit go_home }
+    on key Escape while kb_capturing and page == keybindings { emit kb_cancel }
+    on key Escape while not modal_open and page != home and not (kb_capturing and page == keybindings) { emit go_home }
     on key Escape while not modal_open and page == home { quit }
     on key Ctrl+q { quit }
     on key F11 { toggle fullscreen self }
@@ -645,6 +693,7 @@ scene SaturnSettings {
         include "settings/wallpaper.plm"
         include "settings/display.plm"
         include "settings/apps.plm"
+        include "settings/keybindings.plm"
         include "settings/location.plm"
         include "settings/power.plm"
         include "settings/services.plm"

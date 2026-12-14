@@ -2405,6 +2405,52 @@ def cmd_service_open(scope: str, mode: str, unit: str) -> None:
         print(json.dumps({"ok": False, "error": "launch_failed", "detail": str(exc)}))
 
 
+# --- Keyboard: the Compositor's key bindings, through saturnctl ------------
+
+
+def shortcut_command() -> list[str]:
+    """What Saturn's own bindings run, without their number: saturn-shortcut
+    (the flake's package) when it is on PATH, else pleamar's full path, as a
+    checkout run from `nix develop` has no saturn-shortcut and the
+    Compositor's PATH has no pleamar."""
+    if shutil.which("saturn-shortcut"):
+        return ["saturn-shortcut"]
+    pleamar = shutil.which("pleamar")
+    if pleamar:
+        return [os.path.realpath(pleamar), "--say", "saturn"]
+    return ["saturn-shortcut"]
+
+
+def binds_reply(rc: int, out: str, err: str) -> None:
+    if rc != 0 or not out.strip():
+        print(json.dumps({"ok": False, "error": "saturnctl_failed", "detail": err.strip() or "saturnctl did not answer"}))
+        return
+    try:
+        res = json.loads(out)
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": "parse_error", "detail": str(exc)}))
+        return
+    print(json.dumps({"ok": True, "result": res, "shortcut": shortcut_command()}))
+
+
+def cmd_binds_list() -> None:
+    if not shutil.which("saturnctl"):
+        print(json.dumps({"ok": False, "error": "no_saturnctl", "detail": "saturnctl not found in PATH"}))
+        return
+    binds_reply(*run_cmd(["saturnctl", "call", "binds.list"], timeout=4.0))
+
+
+def cmd_binds_set() -> None:
+    raw = sys.stdin.read().strip()
+    if not raw:
+        print(json.dumps({"ok": False, "error": "empty_payload"}))
+        return
+    if not shutil.which("saturnctl"):
+        print(json.dumps({"ok": False, "error": "no_saturnctl", "detail": "saturnctl not found in PATH"}))
+        return
+    binds_reply(*run_cmd(["saturnctl", "call", "binds.set", raw], timeout=6.0))
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(2)
@@ -2458,6 +2504,10 @@ def main() -> None:
         cmd_service_action(sys.argv[2], sys.argv[3], sys.argv[4])
     elif cmd == "service-open" and len(sys.argv) >= 5:
         cmd_service_open(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif cmd == "binds-list":
+        cmd_binds_list()
+    elif cmd == "binds-set":
+        cmd_binds_set()
     else:
         sys.exit(2)
 

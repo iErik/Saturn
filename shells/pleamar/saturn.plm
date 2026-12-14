@@ -256,6 +256,8 @@ scene Saturn {
     event pinboard_open ->
     event settings_open ->
     event snap_open(s) ->
+    // A keyboard shortcut, by number (saturn.luau, `shortcut`).
+    event shortcut(n) ->
     fact settings_open_win = false
     fact settings_focused = false
 

@@ -147,6 +147,12 @@ stdenvNoCC.mkDerivation {
       --prefix PATH : "${runtimePrefixPath}" \
       --suffix PATH : "${runtimeSuffixPath}"
 
+    # What Saturn's key bindings run (Saturn Settings, Keybindings).
+    makeWrapper "${lib.getExe' bash "sh"}" "$out/bin/saturn-shortcut" \
+      --add-flags "$share/scripts/shortcut.sh" \
+      --prefix PATH : "${runtimePrefixPath}" \
+      --suffix PATH : "${runtimeSuffixPath}"
+
     runHook postInstall
   '';
 

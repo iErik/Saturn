@@ -1,0 +1,4 @@
+binds {
+    Alt+Q hotkey-overlay-title="Launcher" { spawn "pleamar" "--say" "saturn" "emit ln_toggle -1"; }
+    Alt+W { close-window; }
+}

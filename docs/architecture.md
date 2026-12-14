@@ -104,6 +104,8 @@ Where its data comes from:
 | External monitors' brightness | `ddcutil` (DDC/CI), run by the logic, one monitor per copy |
 | A laptop panel's brightness | Pleamar's `brightness` service |
 
+Saturn Settings' **Keybindings** page shows the Compositor's Key Bindings, from saturnctl (`binds.list`): the Saturn Shortcuts first, then the user's by what they do, each with two slots of keys, recorded by pressing them (or typed, for keys the Compositor keeps for itself, which never reach the window). What it sets goes to Saturn's bindings file (`binds.set`), which the user's config has to load last: the page says so, with the line to add, until it does. Saturn never edits the user's config, so a key of theirs that is replaced stays bound, and the row says so.
+
 The three Skins are **Liquid** (the default: clear, bending glass), **Frosted** (more frost and tint) and **Classic** (an opaque plate, no glass). The Active Skin is saved in the scene's own folder (`~/.local/share/pleamar/saturn/settings.json`).
 
 ---

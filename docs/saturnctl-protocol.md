@@ -132,12 +132,44 @@ Sorted by `output`, then `index`.
 | `windows.close` | `{"id": string\|number}` | `null` |
 | `workspaces.activate` | `{"id": string\|number}` | `null` |
 | `compositor.set_appearance` | `{"gaps"?, "corner_radius"?, "border_size"?, "border_color"?, "cursor_theme"?, "cursor_size"?, "blur_enabled"?, "blur_passes"?, "blur_offset"?, "blur_noise"?, "blur_saturation"?}` | `{"config_file", "included"}` |
+| `binds.list` | none | Binds object, below |
+| `binds.set` | `{"binds": [Bind_Spec]}` | Binds object, below |
 | `system.host` | none | Host object, below |
 | `system.stats` | none | Stats object, below |
 | `subscribe` | `{"topics": ["compositor", "system"]}` (optional; default: all) | `{"topics": [...]}` |
 | `unsubscribe` | none | `null` |
 
-The `outputs.*`, `workspaces.*` and `windows.*` methods return `no_compositor` when the Daemon runs without a Compositor.
+The `outputs.*`, `workspaces.*`, `windows.*` and `binds.*` methods return `no_compositor` when the Daemon runs without a Compositor.
+
+**Binds object.** The Compositor's key bindings: the user's, from their config and the files it includes, and Saturn's, from Saturn's own bindings file, which only `binds.set` writes (`saturn-keybindings.kdl` beside niri's `config.kdl`, or beside `$NIRI_CONFIG`; `saturn-keybindings.conf` in Hyprland's config directory). saturnctl never writes the user's config: it only reports whether that config loads Saturn's file.
+
+```json
+{
+  "config_file": "/home/u/.config/niri/saturn-keybindings.kdl",
+  "main_config": "/home/u/.config/niri/config.kdl",
+  "include": "last",                 // "last" | "early" | "missing"
+  "include_line": "include \"saturn-keybindings.kdl\"",
+  "mod_key": "Super",                // what the Compositor's "Mod" stands for
+  "binds": [Bind]
+}
+```
+
+`include` is `last` when the main config loads Saturn's file after every other binding, `early` when it loads it but bindings come after it (and win over Saturn's), and `missing` when it doesn't load it; `include_line` is the line to add at the end of `main_config`. Bindings are in the order the Compositor reads them.
+
+| Bind field | type | notes |
+|---|---|---|
+| `keys` | string | `"Super+Shift+Q"`: modifiers in the order `Super`, `Ctrl`, `Alt`, `Shift`, `ISO_Level3_Shift`, `ISO_Level5_Shift`, then the key: an xkb keysym name (a single letter in upper case), or `WheelScrollUp`/`Down`/`Left`/`Right`, `MouseLeft`/`Right`/`Middle`/`Back`/`Forward`. Compare them ignoring case |
+| `action` | string | what it does, in the Compositor's own words (niri: `focus-workspace 3`; Hyprland: `workspace, 3`). Opaque: hand it back to `binds.set` unchanged |
+| `options` | string | its options, in the Compositor's own words (niri: `repeat=false`; Hyprland: bind flags, `le`). Opaque, like `action` |
+| `command` | [string] | the program and arguments it runs, when it runs one (a shell command is `["sh", "-c", …]`); else `[]` |
+| `title` | string | its name in the config (niri: `hotkey-overlay-title`; Hyprland: a `bindd` description); `""` when it has none |
+| `name` | string | a readable name: `title`, or one made from the action ("Focus Workspace 3", "Run kitty") |
+| `category` | string | `apps` \| `media` \| `windows` \| `workspaces` \| `monitors` \| `screenshots` \| `system` |
+| `source` | string | `"user"` or `"saturn"` |
+| `file` | string | the file it is in; `""` when the Compositor doesn't say (the user's bindings on Hyprland) |
+| `active` | bool | `false` when the Compositor doesn't use it: a later binding of the same keys wins, or Saturn's file isn't loaded |
+
+**Bind_Spec**, one binding of Saturn's file for `binds.set`: `keys` (in Bind's form), `title` (optional), and either `command` (an array of strings: the program and its arguments) or `action` with `options` (optional), handed back from a Bind. `binds.set` replaces Saturn's whole file and returns the new list; the same `keys` twice is `invalid_params`. A Saturn binding wins over the user's for the same keys once the file is loaded last: niri lets a later binding win, and on Hyprland Saturn's file unbinds each key before binding it. Keys that only the user's config binds stay bound; Saturn removes none.
 
 **Session object**
 

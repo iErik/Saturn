@@ -228,6 +228,25 @@ local SECTIONS: { SectionDef } = {
 		},
 	},
 	{
+		id = 14,
+		page = "keybindings",
+		title = "Keybindings",
+		default_sub = "Window & Shell shortcuts",
+		cr = 0.98, cg = 0.78, cb = 0.44,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "keybind", label = "Keybindings" },
+			{ term = "keybindings", label = "Keybindings" },
+			{ term = "key binding", label = "Keybindings" },
+			{ term = "shortcut", label = "Shortcuts" },
+			{ term = "hotkey", label = "Hotkeys" },
+			{ term = "binding", label = "Keybindings" },
+			{ term = "launcher", label = "Launcher Shortcut" },
+		},
+	},
+	{
 		id = 4,
 		page = "location",
 		title = "Location",
@@ -330,23 +349,6 @@ local SECTIONS: { SectionDef } = {
 			{ term = "keymap", label = "Keymap" },
 			{ term = "repeat", label = "Key Repeat" },
 			{ term = "input", label = "Input Devices" },
-		},
-	},
-	{
-		id = 14,
-		page = "keybindings",
-		title = "Keybindings",
-		default_sub = "Window & Shell shortcuts",
-		cr = 0.98, cg = 0.78, cb = 0.44,
-		upcoming = true,
-		phase_label = "Soon",
-		soon_desc = "",
-		keywords = {
-			{ term = "keybind", label = "Keybindings" },
-			{ term = "keybindings", label = "Keybindings" },
-			{ term = "shortcut", label = "Shortcuts" },
-			{ term = "hotkey", label = "Hotkeys" },
-			{ term = "binding", label = "Keybindings" },
 		},
 	},
 	{
@@ -2311,6 +2313,14 @@ end
 -- Event Handlers
 ---------------------------------------------------------------------------
 
+-- The Keybindings page (settings_keybindings.luau).
+local keyboard = require("settings_keybindings")({
+	arg = arg,
+	trim = trim,
+	show_hud = show_hud,
+	backend = BACKEND,
+})
+
 local function load_section_data(id: number)
 	if id == 1 then
 		load_wallpapers(nil, wp_browse_dir)
@@ -2326,6 +2336,8 @@ local function load_section_data(id: number)
 		load_about()
 	elseif id == 7 then
 		load_services(svc_scope, false)
+	elseif id == 14 then
+		keyboard.load()
 	end
 end
 

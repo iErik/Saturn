@@ -1,0 +1,3 @@
+binds {
+    Mod+Ctrl+Left { focus-monitor-left; }
+}
