@@ -216,7 +216,15 @@ def read_session_owner(path: Path) -> dict | None:
         owner = json.loads(marker.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(owner, dict) or not isinstance(owner.get("pid"), int):
+    # The whole ownership record, or nothing: a marker without a start or boot
+    # (or with the wrong types) can't tell a live window from a dead one, and
+    # would read as dead, so such a session is left alone.
+    if not isinstance(owner, dict):
+        return None
+    pid, start, boot = owner.get("pid"), owner.get("start"), owner.get("boot")
+    if (not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1
+            or not isinstance(start, int) or isinstance(start, bool) or start < 0
+            or not isinstance(boot, str)):
         return None
     return owner
 

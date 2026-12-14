@@ -2804,6 +2804,11 @@ local function extract_frame_to_canvas(it: BoardItem, frame_idx: number, drop_sx
 		"python3",
 		{ VIDEO_FEEDER, "export", it.abs, string.format("%.6f", exact_sec), abs_dst },
 		function(out, code)
+			-- The board changed while the frame was decoded: it belongs to the
+			-- old one, whose session may be gone.
+			if work_dir .. "/" .. rel ~= abs_dst then
+				return
+			end
 			if code == 0 and out and out ~= "" then
 				local ok_j, res = pcall(json.decode, out)
 				if ok_j and type(res) == "table" and res.ok == true then
