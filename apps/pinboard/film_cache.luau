@@ -227,11 +227,15 @@ return function(opts: { feeder: string, chunk: number, max_frames: number })
 	-- or the video's folder, are being deleted, it waits for that to finish.
 	function cache.fetch(abs: string, start: number, args: { string }, on_added: () -> ())
 		local v = entry(abs)
-		if v.inflight[start] then
-			return
-		end
+		-- Checked before the in-flight one: a dropped video's fetch still
+		-- running will be thrown away with its folder, so a fetch asked again
+		-- (the item came back with undo) must wait and run after, not count
+		-- on it.
 		if v.doomed or v.wiping or v.deleting[start] then
 			v.waiting[start] = { args = args, on_added = on_added }
+			return
+		end
+		if v.inflight[start] then
 			return
 		end
 		v.inflight[start] = true
@@ -291,7 +295,14 @@ return function(opts: { feeder: string, chunk: number, max_frames: number })
 	-- Forgets `abs` and deletes its folder (once its fetches have answered).
 	function cache.drop(abs: string)
 		local v = videos[abs]
-		if not v or v.doomed then
+		if not v then
+			return
+		end
+		-- Dropped again (redo after undo) before its folder went: cancel what
+		-- was asked since, or it would run after the wipe and fetch the
+		-- removed video's thumbnails again.
+		v.waiting = {}
+		if v.doomed then
 			return
 		end
 		for _, c in v.chunks do
