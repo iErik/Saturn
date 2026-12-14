@@ -115,7 +115,12 @@ start_events :: proc(h: ^Hyprland) -> Maybe(protocol.Error) {
 	if cerr != .NONE {
 		return protocol.make_error(.Compositor_Error, "cannot connect to the Hyprland event socket")
 	}
-	unixsock.set_nonblocking(fd)
+	// on_readable drains until EAGAIN, so a blocking event socket would stall
+	// the Daemon's loop: fail instead of keeping it.
+	if nerr := unixsock.set_nonblocking(fd); nerr != .NONE {
+		linux.close(fd)
+		return protocol.make_error(.Compositor_Error, fmt.tprintf("cannot make the Hyprland event socket non-blocking: %v", nerr))
+	}
 	h.event_fd = fd
 	return nil
 }
