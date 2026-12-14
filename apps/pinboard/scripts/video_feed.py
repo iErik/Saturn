@@ -545,7 +545,13 @@ def run_export(path: str, pos_sec: float, dest_raw: str) -> None:
         return
     dest = Path(dest_raw)
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        # The frame goes into a board's images/ folder. Make only that folder:
+        # if the board itself is gone (a Pinboard session deleted on a board
+        # switch while the frame was decoded), fail rather than recreate it.
+        if not dest.parent.parent.is_dir():
+            print(json.dumps({"ok": False, "error": "board_gone"}))
+            return
+        dest.parent.mkdir(exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=".frame-", suffix=".png", dir=str(dest.parent))
         try:
             with os.fdopen(fd, "wb") as fp:

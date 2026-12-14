@@ -3,6 +3,7 @@
 -- import, selection/z-order/dragging/deletion, and session/.pin persistence.
 
 local HELPER = "scripts/board.py"
+local sessions = require("sessions")(HELPER)
 local VIDEO_FEEDER = "scripts/video_feed.py"
 local NEW_WINDOW_SCRIPT = "scripts/new-window.sh"
 local MAX_ITEMS = 128
@@ -1192,6 +1193,11 @@ local function open_pin_file(path: string, from_startup: boolean?)
 	local gen = begin_file_load("Loading board…", disp_name)
 	run("python3", { HELPER, "unpack", path }, function(out, code)
 		if gen ~= file_load_gen then
+			-- A later open took over: the board unpacked here is shown nowhere.
+			local ok, res = pcall(json.decode, out or "")
+			if ok and type(res) == "table" and type(res.dir) == "string" then
+				sessions.retire(res.dir)
+			end
 			return
 		end
 		if from_startup then
@@ -1218,12 +1224,16 @@ local function open_pin_file(path: string, from_startup: boolean?)
 			show_hud(if from_startup then "Could not open board" else "Invalid .pin file")
 			return
 		end
+		local old_dir = work_dir
 		work_dir = res.dir
 		is_autosave = false
 		current_file = if type(res.current_file) == "string" then res.current_file else path
 		dirty = false
 		apply_board_state(res.board)
 		end_file_load(gen)
+		if old_dir ~= work_dir then
+			sessions.retire(old_dir)
+		end
 		if not from_startup then
 			local name = if type(res.name) == "string" and res.name ~= "" then res.name else disp_name
 			show_hud("Opened " .. name)
@@ -1329,8 +1339,11 @@ local function save_to_pin(dest_path: string)
 	save_in_flight = true
 	local was_autosave = is_autosave
 	local encoded = serialize_board()
+	local pack_dir = work_dir
+	sessions.reading(pack_dir)
 	run("python3", helper_args("pack", dest_path), function(out, code)
 		save_in_flight = false
+		sessions.done_reading(pack_dir)
 		if code ~= 0 or not out or out == "" then
 			show_hud("Could not save board")
 			return
@@ -1341,10 +1354,17 @@ local function save_to_pin(dest_path: string)
 			show_hud("Could not save board")
 			return
 		end
+		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
+		-- Another board opened while this one was saved: the file is written,
+		-- but it is not the board on screen, whose path and state stay as
+		-- they are (or the next Ctrl+S would write it over this file).
+		if work_dir ~= pack_dir then
+			show_hud("Saved " .. name)
+			return
+		end
 		current_file = res.path
 		dirty = false
 		update_doc_title()
-		local name = if type(res.name) == "string" and res.name ~= "" then res.name else "board.pin"
 		show_hud("Saved " .. name)
 
 		-- Detach from autosave/ once saved to an explicit .pin file so future
@@ -1355,6 +1375,11 @@ local function save_to_pin(dest_path: string)
 				if ccode == 0 and cout and cout ~= "" then
 					local cok, cres = pcall(json.decode, cout)
 					if cok and type(cres) == "table" and cres.ok == true and type(cres.dir) == "string" then
+						-- Another board opened meanwhile: the copy is of no use.
+						if work_dir ~= pack_dir then
+							sessions.retire(cres.dir)
+							return
+						end
 						work_dir = cres.dir
 						for _, it in items do
 							it.abs = work_dir .. "/" .. it.file
@@ -2791,6 +2816,11 @@ local function extract_frame_to_canvas(it: BoardItem, frame_idx: number, drop_sx
 		"python3",
 		{ VIDEO_FEEDER, "export", it.abs, string.format("%.6f", exact_sec), abs_dst },
 		function(out, code)
+			-- The board changed while the frame was decoded: it belongs to the
+			-- old one, whose session may be gone.
+			if work_dir .. "/" .. rel ~= abs_dst then
+				return
+			end
 			if code == 0 and out and out ~= "" then
 				local ok_j, res = pcall(json.decode, out)
 				if ok_j and type(res) == "table" and res.ok == true then

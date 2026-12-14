@@ -51,7 +51,9 @@ Pasted and dropped images and videos are always kept at their natural pixel dime
 
 ## Storage & `.pin` format
 
-Fresh Pinboard windows always open as a blank canvas in an isolated session directory (under `$XDG_RUNTIME_DIR`), while global preferences (appearance, dot grid, canvas/mouse behavior, and keybindings) persist in `$XDG_DATA_HOME/pinboard/settings.json` (defaulting to `~/.local/share/pinboard/settings.json`).
+Fresh Pinboard windows always open as a blank canvas in an isolated session directory (under `$XDG_RUNTIME_DIR`, or `/tmp` without it), while global preferences (appearance, dot grid, canvas/mouse behavior, and keybindings) persist in `$XDG_DATA_HOME/pinboard/settings.json` (defaulting to `~/.local/share/pinboard/settings.json`).
+
+Session directories are temporary: every board a Window opens (a blank one, or a `.pin` unpacked) gets one, marked with the Window's process, and Pinboard deletes it when the Window shows another board and when the Window ends, however it ends (a small reaper process waits for it). Starting Pinboard also deletes those left by Windows no longer running. A board that was never saved to a `.pin` is therefore gone when its Window closes or opens another board, as it always was: no Window ever reopened a session. Only directories Pinboard marked as its own sessions are deleted; a `PINBOARD_BOARD_DIR` never is.
 
 Saved boards use the **`.pin`** format — a standard ZIP container (`application/x-pinboard`) written atomically:
 
@@ -85,13 +87,14 @@ apps/pinboard/scripts/open.sh path/to/board.pin
 |---|---|
 | `pinboard.plm` | the Pleamar scene: frameless window, canvas zones, image list, auto-hiding top strip, resize handles, HUD pill |
 | `pinboard.luau` | camera math, clipboard & drag-and-drop import, selection/z-order/drag/delete, session & `.pin` persistence |
+| `sessions.luau` | deletes the session a Window leaves when it opens another board (after any save from it), required by `pinboard.luau` |
 | `style.plm` | visual tokens (kept separate so a future Saturn liquid-glass frame Skin can plug in) |
 | `shaders/grid.wgsl` | adaptive infinite dot-grid shader |
 | `scene/menu.plm` | morphing translucent liquid-glass context menu, Settings, Appearance, and Keybindings widget |
 | `scene/video_hud.plm` | translucent liquid-glass floating video playback HUD & virtualized frame-by-frame filmstrip |
-| `scripts/board.py` | per-window session dirs, global settings, lossless media copying, probing (`ffprobe` for videos), and `.pin` pack/unpack |
+| `scripts/board.py` | per-window session dirs (and deleting them), global settings, lossless media copying, probing (`ffprobe` for videos), and `.pin` pack/unpack |
 | `scripts/video_feed.py` | silent `ffmpeg` frame feeder (with playback speed), zero-CPU paused still frames (`PLMS`), and lazy chunked thumbnail extraction |
-| `scripts/new-window.sh` | launches an independent empty Pinboard Window (`PINBOARD_BOARD_DIR`) |
+| `scripts/new-window.sh` | launches an independent empty Pinboard Window |
 | `scripts/open.sh` | launches Pinboard, optionally opening a `.pin` file in a new Window (`PINBOARD_OPEN_FILE`) |
 | `scripts/install-desktop.sh` | installs `saturn.pinboard.desktop` and registers `*.pin` (`application/x-pinboard`) |
 | `desktop/saturn-pinboard-mime.xml` | Freedesktop MIME type definition for `.pin` archives |
