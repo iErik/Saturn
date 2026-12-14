@@ -14,9 +14,13 @@ case "${1:-}" in
 pixel)
 	dir="${XDG_RUNTIME_DIR:-/tmp}/saturn-picker"
 	mkdir -p -m 700 "$dir"
-	shot="$dir/shot.ppm"
+	# A file of its own (two picks can overlap), removed however this ends.
+	# mktemp names it without .ppm, so magick is told the format.
+	shot=$(mktemp "$dir/shot.XXXXXX")
+	trap 'rm -f "$shot"' EXIT
+	trap 'exit 1' HUP INT TERM
 	grim -o "$2" -t ppm "$shot"
-	iw=$(magick identify -format %w "$shot")
+	iw=$(magick identify -format %w "ppm:$shot")
 	if [ "$5" -gt 0 ]; then
 		x=$(($3 * iw / $5))
 		y=$(($4 * iw / $5))
@@ -24,8 +28,7 @@ pixel)
 		x=$3
 		y=$4
 	fi
-	magick "$shot" -crop "1x1+$x+$y" +repage -format "%[fx:round(255*r)] %[fx:round(255*g)] %[fx:round(255*b)]\n" info:
-	rm -f "$shot"
+	magick "ppm:$shot" -crop "1x1+$x+$y" +repage -format "%[fx:round(255*r)] %[fx:round(255*g)] %[fx:round(255*b)]\n" info:
 	;;
 point)
 	grim -g "$2,$3 1x1" -t ppm - | magick ppm:- -format "%[fx:round(255*r)] %[fx:round(255*g)] %[fx:round(255*b)]\n" info:
