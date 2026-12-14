@@ -96,9 +96,11 @@ scene Saturn {
     // Workspaces from saturnctl, each tagged with the monitor copy that shows
     // it (`scr`, a screen index; -1 when no copy is on its Output).
     model ws max 32 { id: text; scr: number = -1; idx: number; active: bool; urgent: bool }
-    // Per monitor copy, by screen index: how many Workspaces it shows, and the
-    // place (from 0) of the active one; -1 for none.
-    model strip max 4 { n: number; active: number = -1; dock_n: number }
+    // Per monitor copy, by screen index: how many Workspaces it shows, the
+    // place (from 0) of the active one (-1 for none), how many dock icons it
+    // shows, and whether any Window on its active Workspace overlaps the
+    // Control Bar or Notification Pill (drives intelligent auto-hide).
+    model strip max 4 { n: number; active: number = -1; dock_n: number; bar_obstructed: bool = true; notif_obstructed: bool = true }
     // The dock: one icon per Window on each monitor's active Workspace
     // (`scr`), in the order of niri's columns, and whether it has the focus.
     // Pressing one focuses it (saturn.luau).

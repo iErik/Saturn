@@ -93,7 +93,7 @@ refresh :: proc(h: ^Hyprland, allocator := context.allocator) -> (state: model.C
 	state.outputs = parse_monitors(monitors, allocator)
 	state.workspaces = parse_workspaces(workspaces, monitors, allocator)
 	state.focused_window_id = strings.clone(jsonx.get_string(active, "address"), allocator)
-	state.windows = parse_clients(clients, state.focused_window_id, allocator)
+	state.windows = parse_clients(clients, state.focused_window_id, state.outputs, state.workspaces, allocator)
 	return state, nil
 }
 
@@ -561,7 +561,7 @@ event_is_relevant :: proc(name: string) -> bool {
 	     "activespecial", "activespecialv2",
 	     "monitoradded", "monitoraddedv2",
 	     "monitorremoved", "monitorremovedv2",
-	     "changefloatingmode", "fullscreen",
+	     "changefloatingmode", "fullscreen", "pin",
 	     "urgent", "configreloaded":
 		return true
 	}
@@ -662,8 +662,16 @@ parse_workspaces :: proc(v: json.Value, monitors: json.Value, allocator := conte
 	return workspaces[:]
 }
 
-// parse_clients translates j/clients, leaving out unmapped clients.
-parse_clients :: proc(v: json.Value, focused_address: string, allocator := context.allocator) -> []model.Window {
+// parse_clients translates j/clients, leaving out unmapped clients. When
+// outputs and workspaces are provided, each Window's global `at` position is
+// translated into Output-local coordinates.
+parse_clients :: proc(
+	v: json.Value,
+	focused_address: string,
+	outputs: []model.Output = nil,
+	workspaces: []model.Workspace = nil,
+	allocator := context.allocator,
+) -> []model.Window {
 	arr, _ := v.(json.Array)
 	windows := make([dynamic]model.Window, 0, len(arr), allocator)
 	for c in arr {
@@ -680,7 +688,7 @@ parse_clients :: proc(v: json.Value, focused_address: string, allocator := conte
 				workspace_id, _ = jsonx.get_id(ws, "id", allocator)
 			}
 		}
-		append(&windows, model.Window{
+		win := model.Window{
 			id            = strings.clone(address, allocator),
 			title         = strings.clone(jsonx.get_string(c, "title"), allocator),
 			app_id        = strings.clone(jsonx.get_string(c, "class"), allocator),
@@ -689,7 +697,51 @@ parse_clients :: proc(v: json.Value, focused_address: string, allocator := conte
 			is_focused    = address == focused_address,
 			is_floating   = jsonx.get_bool(c, "floating"),
 			is_fullscreen = jsonx.get_bool(c, "fullscreen"),
-		})
+		}
+		if at, has_at := jsonx.get_array(c, "at"); has_at && len(at) == 2 {
+			if sz, has_sz := jsonx.get_array(c, "size"); has_sz && len(sz) == 2 {
+				gx, ok_x := jsonx.as_int(at[0])
+				gy, ok_y := jsonx.as_int(at[1])
+				w, ok_w := jsonx.as_int(sz[0])
+				h, ok_h := jsonx.as_int(sz[1])
+				if ok_x && ok_y && ok_w && ok_h && w > 0 && h > 0 {
+					ox, oy := output_origin_for_workspace(workspace_id, outputs, workspaces)
+					win.x = gx - ox
+					win.y = gy - oy
+					win.width = w
+					win.height = h
+					win.has_geometry = true
+				}
+			}
+		}
+		append(&windows, win)
 	}
 	return windows[:]
+}
+
+@(private)
+output_origin_for_workspace :: proc(
+	workspace_id: string,
+	outputs: []model.Output,
+	workspaces: []model.Workspace,
+) -> (x, y: i64) {
+	if workspace_id == "" || len(outputs) == 0 || len(workspaces) == 0 {
+		return 0, 0
+	}
+	out_name := ""
+	for ws in workspaces {
+		if ws.id == workspace_id {
+			out_name = ws.output
+			break
+		}
+	}
+	if out_name == "" {
+		return 0, 0
+	}
+	for o in outputs {
+		if o.name == out_name {
+			return o.x, o.y
+		}
+	}
+	return 0, 0
 }

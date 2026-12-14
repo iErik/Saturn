@@ -21,27 +21,31 @@ part NotifPill {
         let np_morphed = (notif_open or nc_grow > 0.01) and notif_screen == screen.index
         let np_revealed = notif_pill_rev == screen.index
 
+        let np_obstructed = if(daemon_up, strip[screen.index].notif_obstructed, true)
+        let np_hide = not pinned and np_obstructed
+
         // 0 shown, 1 hidden below the bottom edge (strictly for pin/unpin autohide;
         // opening the Center hands off cleanly on the exact same pixel to notif_panel).
         prop np_slide = 0 ~280ms
-        follow np_slide = if(pinned or np_revealed, 0, 1)
+        follow np_slide = if(not np_hide or np_revealed, 0, 1)
 
         // Bottom-right edge hover zone when unpinned (mirrors scene/autohide.plm).
         zone box np_edge {
             from: np_sw - 116, np_sh - 6
             size: 116, 6
-            active: not pinned and not np_morphed
+            active: np_hide and not np_morphed
             agent: hidden
         }
         prop np_charge = 0 ~450ms
         follow np_charge = if(np_edge.hover > 0.5, 1, 0)
-        on hover np_edge for 450ms while not pinned and not np_morphed { notif_pill_rev = screen.index }
+        on hover np_edge for 450ms while np_hide and not np_morphed { notif_pill_rev = screen.index }
+        on change np_hide while not np_hide and notif_pill_rev == screen.index { notif_pill_rev = -1 }
         on away np_edge, np_btn for 800ms while notif_pill_rev == screen.index { notif_pill_rev = -1 }
 
         // Subtle charge indicator along the bottom-right edge while hidden.
         group {
             opacity: np_slide * if(np_morphed, 0, 1)
-            show: not pinned and not np_morphed and np_slide > 0.02
+            show: np_hide and not np_morphed and np_slide > 0.02
             let np_ind_cx = np_sw - 40
             box { at: np_ind_cx, np_sh - 4; size: 28 + 30 * np_charge, 4; corner: 2; color: ink_faint }
             box { at: np_ind_cx, np_sh - 4 - 2 * np_charge; size: (28 + 30 * np_charge) * np_charge, 4; corner: 2; color: if(notif_unread_n > 0 and not notif_dnd, accent, ink); opacity: max(np_charge, if(notif_unread_n > 0 and not notif_dnd, 0.75, 0)) }

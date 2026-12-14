@@ -95,8 +95,24 @@ test_parse_windows :: proc(t: ^testing.T) {
 	// The place in the scrolling layout; floating Windows have none.
 	testing.expect_value(t, windows[0].column, 2)
 	testing.expect_value(t, windows[0].row, 1)
+	testing.expect_value(t, windows[0].has_geometry, false)
+	testing.expect_value(t, windows[0].width, 1000)
+	testing.expect_value(t, windows[0].height, 1000)
 	testing.expect_value(t, windows[1].column, 0)
 	testing.expect_value(t, windows[1].row, 0)
+
+	// Floating window with exact workspace-view placement.
+	fv, ferr := jsonx.parse(`[{"id":99,"title":"Float","app_id":"pinboard","pid":5,"workspace_id":3,"is_focused":false,"is_floating":true,"is_urgent":false,"layout":{"pos_in_scrolling_layout":null,"tile_size":[800.4,500.6],"tile_pos_in_workspace_view":[120.2,40.8]}}]`)
+	testing.expect(t, ferr == nil)
+	fw, _ := parse_windows(fv)
+	testing.expect_value(t, len(fw), 1)
+	if len(fw) == 1 {
+		testing.expect_value(t, fw[0].has_geometry, true)
+		testing.expect_value(t, fw[0].x, 120)
+		testing.expect_value(t, fw[0].y, 41)
+		testing.expect_value(t, fw[0].width, 800)
+		testing.expect_value(t, fw[0].height, 501)
+	}
 }
 
 @(test)

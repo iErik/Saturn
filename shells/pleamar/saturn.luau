@@ -153,8 +153,20 @@ end
 
 local MAX_WORKSPACES = 32
 local publish_workspaces: () -> ()
-local workspaces = {} -- the last list saturnctl sent, protocol objects
+local outputs = {} -- the last list saturnctl sent, protocol objects
+local workspaces = {} -- the same, for Workspaces
 local windows = {} -- the same, for Windows
+local battery_present = false
+
+sys.watch("battery", function(b)
+	local p = type(b) == "table" and b.present == true
+	if p ~= battery_present then
+		battery_present = p
+		if publish_workspaces then
+			publish_workspaces()
+		end
+	end
+end)
 
 ---------------------------------------------------------------------------
 -- The dock: the apps with Windows on each monitor's active Workspace
@@ -341,23 +353,105 @@ function publish_workspaces()
 	model.ws = rows
 
 	-- Per monitor copy: how many Workspaces it shows, the place (from 0) of
-	-- the active one, which its indicator glides to, and how many dock icons.
+	-- the active one, which its indicator glides to, how many dock icons, and
+	-- whether any Window on its active Workspace overlaps the pill / notif pill.
 	local docks, dock_sig = publish_dock(by_name)
 	local strips = {}
 	for i = 1, MAX_SCREENS do
-		strips[i] = { n = 0, active = -1, dock_n = docks[i] }
+		strips[i] = {
+			n = 0,
+			active = -1,
+			dock_n = docks[i],
+			bar_obstructed = false,
+			notif_obstructed = false,
+		}
 	end
 	local ws_sig = {}
+	local active_ws: { [string]: number } = {}
 	for _, row in rows do
 		local strip = strips[row.scr + 1]
 		if strip then
 			if row.active then
 				strip.active = strip.n
+				active_ws[row.id] = row.scr
 				table.insert(ws_sig, tostring(row.scr) .. ":" .. tostring(row.id))
 			end
 			strip.n += 1
 		end
 	end
+
+	-- Intelligent auto-hide: test every Window on each monitor's active
+	-- Workspace (regardless of focus) against the Control Bar and Notification
+	-- Pill screen bounds on that monitor.
+	local output_size: { [number]: { w: number, h: number } } = {}
+	for _, o in outputs do
+		local scr = by_name[o.name]
+		local ow = tonumber(o.width) or 0
+		local oh = tonumber(o.height) or 0
+		if scr ~= nil and ow > 0 and oh > 0 then
+			output_size[scr] = { w = ow, h = oh }
+		end
+	end
+
+	local bar_rects: { [number]: { l: number, r: number, t: number, b: number } } = {}
+	local notif_rects: { [number]: { l: number, r: number, t: number, b: number } } = {}
+	local np_n = tonumber(fact.notif_active_n) or 0
+	local np_w = if np_n >= 10 then 86 elseif np_n > 0 then 78 else 48
+	local bat_w = if battery_present then 72 else 0
+	for i = 1, MAX_SCREENS do
+		local scr = i - 1
+		local sz = output_size[scr]
+		if sz then
+			local strip = strips[i]
+			local ws_w = math.max(strip.n, 1) * 22
+			local side_l = 145 + ws_w
+			local side_r = 100 + bat_w + 84
+			local dock_wf = strip.dock_n * 34
+			local dock_k = if strip.dock_n > 0 then 1 else 0
+			local pad_r = 13 * dock_k
+			local pill_w = side_l + dock_wf + pad_r + side_r
+			local cx = sz.w / 2 + ((side_r + pad_r) - side_l) / 2 * dock_k
+			local top = sz.h - 58 -- 44px pill height + 14px bottom margin
+			bar_rects[scr] = { l = cx - pill_w / 2 - 4, r = cx + pill_w / 2 + 4, t = top, b = sz.h }
+			notif_rects[scr] = { l = sz.w - 14 - np_w - 4, r = sz.w, t = top, b = sz.h }
+		end
+	end
+
+	for _, win in windows do
+		local scr = active_ws[win.workspace_id or ""]
+		if scr == nil then
+			continue
+		end
+		local strip = strips[scr + 1]
+		if not strip then
+			continue
+		end
+		if win.is_fullscreen == true then
+			strip.bar_obstructed = true
+			strip.notif_obstructed = true
+		elseif win.has_geometry == true then
+			local wx = tonumber(win.x) or 0
+			local wy = tonumber(win.y) or 0
+			local ww = tonumber(win.width) or 0
+			local wh = tonumber(win.height) or 0
+			if ww > 0 and wh > 0 then
+				local br = bar_rects[scr]
+				if br and wx < br.r and (wx + ww) > br.l and wy < br.b and (wy + wh) > br.t then
+					strip.bar_obstructed = true
+				end
+				local nr = notif_rects[scr]
+				if nr and wx < nr.r and (wx + ww) > nr.l and wy < nr.b and (wy + wh) > nr.t then
+					strip.notif_obstructed = true
+				end
+			end
+		else
+			-- Tiled windows on compositors without viewport coordinates (niri)
+			-- fill the usable column height down to the bottom outer gap.
+			strip.bar_obstructed = true
+			strip.notif_obstructed = true
+		end
+	end
+
 	model.strip = strips
 
 	-- Refresh the held backdrop when an active Workspace or its Window layout
@@ -382,8 +476,12 @@ local function on_event_line(line: string)
 	retry_ms = RETRY_MIN
 	fact.daemon_up = true
 	if msg.event == "state" then
+		outputs = msg.data.outputs or {}
 		workspaces = msg.data.workspaces or {}
 		windows = msg.data.windows or {}
+		publish_workspaces()
+	elseif msg.event == "outputs.changed" then
+		outputs = msg.data or {}
 		publish_workspaces()
 	elseif msg.event == "workspaces.changed" then
 		workspaces = msg.data or {}
@@ -400,6 +498,7 @@ local subscribe: () -> ()
 
 local function retry_later(why: string)
 	fact.daemon_up = false
+	outputs = {}
 	workspaces = {}
 	windows = {}
 	publish_workspaces()

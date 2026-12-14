@@ -6,6 +6,7 @@ package niri
 import "core:encoding/json"
 import "core:fmt"
 import "core:log"
+import "core:math"
 import "core:os"
 import "core:slice"
 import "core:strconv"
@@ -681,6 +682,23 @@ parse_windows :: proc(v: json.Value, allocator := context.allocator) -> (windows
 				win.column, _ = jsonx.as_int(pos[0])
 				win.row, _ = jsonx.as_int(pos[1])
 			}
+			if sz, has_sz := jsonx.get_array(layout, "tile_size"); has_sz && len(sz) == 2 {
+				if fw, ok_w := json_f64(sz[0]); ok_w {
+					win.width = i64(math.round(fw))
+				}
+				if fh, ok_h := json_f64(sz[1]); ok_h {
+					win.height = i64(math.round(fh))
+				}
+			}
+			if wp, has_wp := jsonx.get_array(layout, "tile_pos_in_workspace_view"); has_wp && len(wp) == 2 {
+				fx, ok_x := json_f64(wp[0])
+				fy, ok_y := json_f64(wp[1])
+				if ok_x && ok_y && win.width > 0 && win.height > 0 {
+					win.x = i64(math.round(fx))
+					win.y = i64(math.round(fy))
+					win.has_geometry = true
+				}
+			}
 		}
 		if win.is_focused {
 			focused_id = win.id
@@ -688,4 +706,15 @@ parse_windows :: proc(v: json.Value, allocator := context.allocator) -> (windows
 		append(&list, win)
 	}
 	return list[:], focused_id
+}
+
+@(private)
+json_f64 :: proc(v: json.Value) -> (f64, bool) {
+	#partial switch x in v {
+	case json.Float:
+		return x, true
+	case json.Integer:
+		return f64(x), true
+	}
+	return 0, false
 }

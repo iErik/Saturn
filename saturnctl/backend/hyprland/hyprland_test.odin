@@ -74,9 +74,13 @@ test_parse_clients :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	defer free_all(context.temp_allocator)
 
+	mons, err_m := jsonx.parse(#load("testdata/monitors.json", string))
+	ws_json, err_w := jsonx.parse(#load("testdata/workspaces.json", string))
 	v, err := jsonx.parse(#load("testdata/clients.json", string))
-	testing.expect(t, err == nil)
-	windows := parse_clients(v, "0x5600000b")
+	testing.expect(t, err_m == nil && err_w == nil && err == nil)
+	outputs := parse_monitors(mons)
+	workspaces := parse_workspaces(ws_json, mons)
+	windows := parse_clients(v, "0x5600000b", outputs, workspaces)
 
 	// The unmapped client is left out.
 	testing.expect_value(t, len(windows), 3)
@@ -87,13 +91,30 @@ test_parse_clients :: proc(t: ^testing.T) {
 	testing.expect_value(t, windows[0].app_id, "code")
 	testing.expect_value(t, windows[0].workspace_id, "1")
 	testing.expect_value(t, windows[0].is_focused, false)
+	testing.expect_value(t, windows[0].has_geometry, true)
+	testing.expect_value(t, windows[0].x, 0)
+	testing.expect_value(t, windows[0].y, 0)
+	testing.expect_value(t, windows[0].width, 1080)
+	testing.expect_value(t, windows[0].height, 1920)
 	testing.expect_value(t, windows[1].is_focused, true)
+	// DP-1 starts at x=1920; at=[1920,30] translates to Output-local (0, 30).
+	testing.expect_value(t, windows[1].has_geometry, true)
+	testing.expect_value(t, windows[1].x, 0)
+	testing.expect_value(t, windows[1].y, 30)
+	testing.expect_value(t, windows[1].width, 2048)
+	testing.expect_value(t, windows[1].height, 1122)
 	// fullscreen is a number in newer Hyprland versions and a bool in older ones.
 	testing.expect_value(t, windows[1].is_fullscreen, true)
 	testing.expect_value(t, windows[2].is_fullscreen, false)
 	testing.expect_value(t, windows[2].is_floating, true)
 	testing.expect_value(t, windows[2].workspace_id, "-98")
 	testing.expect_value(t, windows[2].pid, 2003)
+	// Floating window on DP-1: at=[2200,300] -> Output-local (280, 300).
+	testing.expect_value(t, windows[2].has_geometry, true)
+	testing.expect_value(t, windows[2].x, 280)
+	testing.expect_value(t, windows[2].y, 300)
+	testing.expect_value(t, windows[2].width, 800)
+	testing.expect_value(t, windows[2].height, 600)
 }
 
 @(test)

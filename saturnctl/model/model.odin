@@ -84,6 +84,17 @@ Window :: struct {
 	// floating or on no Workspace.
 	column:        i64,
 	row:           i64,
+	// Output-local logical geometry when the Compositor reports exact placement
+	// on the Output: Hyprland reports it for every Window (translated from
+	// global coordinates), and niri reports it for floating Windows
+	// (`tile_pos_in_workspace_view` + `tile_size`). When `has_geometry` is
+	// false (niri tiled Windows), `width` and `height` still carry `tile_size`
+	// when known.
+	has_geometry:  bool,
+	x:             i64,
+	y:             i64,
+	width:         i64,
+	height:        i64,
 }
 
 Compositor_State :: struct {

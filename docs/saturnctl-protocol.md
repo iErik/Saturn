@@ -116,6 +116,11 @@ Sorted by `output`, then `index`.
 | `is_floating` | bool | |
 | `is_fullscreen` | bool | always `false` on niri versions that don't report it |
 | `is_urgent` | bool | always `false` on Hyprland for now |
+| `column` | integer | its column in a scrolling layout, from 1, left to right (niri); `0` when the Compositor has no columns (Hyprland), or the Window is floating or on no Workspace |
+| `row` | integer | its place in that column, from 1, top to bottom; `0` when `column` is |
+| `has_geometry` | bool | `true` when `x`, `y`, `width`, `height` hold exact Output-local logical bounds (every mapped Window on Hyprland; floating Windows on niri) |
+| `x`, `y` | integer | Output-local logical top-left coordinates when `has_geometry` is `true`; `0` otherwise |
+| `width`, `height` | integer | logical tile/window size (`tile_size` on niri even when `has_geometry` is `false`) |
 
 ## Methods
 

@@ -25,9 +25,9 @@ To start it with the desktop, add this line to `~/.config/pleamar/autostart` (wi
 pleamar --scene /path/to/Saturn/shells/pleamar/saturn.plm --no-hud
 ```
 
-## Pinning
+## Pinning & Intelligent Auto-hide
 
-The pin at the pill's left end decides how it behaves. **Pinned** (the default), it keeps a strip at the bottom of the screen and windows stay clear of it. **Unpinned**, windows use the whole screen and the pill hides below the edge, leaving a short line where it was. Pushing the pointer against the bottom edge, where the pill sits, brings it back: hold it there for about half a second while the line fills up (passing by only half-fills it, and nothing happens); it hides again a moment after the pointer leaves, unless the Control Center is open. The choice is saved with the Skin.
+The pin at the pill's left end decides how it behaves. **Pinned** (the default), it keeps a strip at the bottom of the screen and windows stay clear of it. **Unpinned**, windows use the whole screen and intelligent auto-hide takes over per monitor: the pill (and bottom-right Notification Pill) stays visible whenever no window on that monitor's active Workspace overlaps it (such as an empty desktop, or floating windows placed clear of the bar), and slides below the edge whenever any window overlaps it—regardless of focus. While hidden, pushing the pointer against the bottom edge brings it back after holding for about half a second while the line fills up (passing by only half-fills it, and nothing happens); it hides again a moment after the pointer leaves, unless the Control Center, Toolbar, or Launcher is open. The choice is saved with the Skin.
 
 ## Skins
 
