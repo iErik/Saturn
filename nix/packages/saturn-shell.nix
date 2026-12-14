@@ -2,6 +2,8 @@
   lib,
   stdenvNoCC,
   makeWrapper,
+  writeText,
+  noto-fonts-color-emoji,
   pleamar,
   saturnctl,
   pinboard,
@@ -73,6 +75,19 @@ let
   ];
 
   runtimeSuffixPath = lib.makeBinPath runtimeSuffixTools;
+
+  # Fonts the scenes ask for by family without bundling them: Noto Color
+  # Emoji for the emoji selector. The wrappers point fontconfig at this file,
+  # which keeps the system's configuration and adds their folders, so the
+  # Shell finds them whatever the system has installed.
+  fonts = [ noto-fonts-color-emoji ];
+  fontsConf = writeText "saturn-fonts.conf" ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+    ${lib.concatMapStrings (f: "  <dir>${f}/share/fonts</dir>\n") fonts}</fontconfig>
+  '';
 in
 stdenvNoCC.mkDerivation {
   pname = if devCheckout == null then "saturn-shell" else "saturn-shell-dev";
@@ -110,12 +125,14 @@ stdenvNoCC.mkDerivation {
     makeWrapper "${lib.getExe pleamar}" "$out/bin/saturn-shell" \
       --add-flags "--scene $share/saturn.plm --no-hud" \
       --prefix PATH : "${runtimePrefixPath}" \
-      --suffix PATH : "${runtimeSuffixPath}"
+      --suffix PATH : "${runtimeSuffixPath}" \
+      --set FONTCONFIG_FILE "${fontsConf}"
 
     makeWrapper "${lib.getExe pleamar}" "$out/bin/saturn-settings" \
       --add-flags "--scene $share/settings.plm --answer-as saturn-settings --no-hud" \
       --prefix PATH : "${runtimePrefixPath}" \
-      --suffix PATH : "${runtimeSuffixPath}"
+      --suffix PATH : "${runtimeSuffixPath}" \
+      --set FONTCONFIG_FILE "${fontsConf}"
 
     # Through sh: makeWrapper checks its target exists, and a devCheckout is
     # out of the build's reach.
@@ -130,7 +147,7 @@ stdenvNoCC.mkDerivation {
   # The awww the shell bundles, so the Home Manager module can run the
   # matching awww-daemon.
   passthru = {
-    inherit awww;
+    inherit awww fonts fontsConf;
     runtimeTools = runtimeTools ++ runtimeSuffixTools;
   };
 

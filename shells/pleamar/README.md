@@ -8,7 +8,7 @@ A liquid-glass pill at the bottom centre of every monitor, built on [Pleamar](ht
 - **saturnctl** on PATH, with its daemon running, for the Workspaces: `make install` in `saturnctl/`, then `saturnctl daemon`. Without the daemon the pill still works and shows a placeholder where the Workspaces go.
 - **ddcutil** for external monitors' brightness. Your user needs access to `/dev/i2c-*` (usually the `i2c` group). A monitor without DDC/CI says so in the Control Center.
 - **cliphist** and **wl-clipboard** for the clipboard history. Something must record into it for the whole session, e.g. in niri's config: `spawn-at-startup "wl-paste" "--watch" "cliphist" "store"`.
-- **Noto Color Emoji** (or another colour emoji font known to fontconfig as `Noto Color Emoji`) for the emoji selector.
+- **Noto Color Emoji** for the emoji selector. The flake's wrappers and devShell point fontconfig at it, and the Home Manager module installs it.
 - **grim** and **ImageMagick** (`magick`) for the colour picker, which reads the pixel clicked with them; the colour is copied with `wl-copy`.
 - NetworkManager or iwd, BlueZ and PipeWire/PulseAudio, through Pleamar's own services.
 

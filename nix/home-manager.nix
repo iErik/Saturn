@@ -208,7 +208,11 @@ in
       ++ lib.optional cfg.pinboard.enable pinboardPackage
       ++ lib.optional cfg.saturnctl.enable saturnctlPackage
       ++ lib.optional cfg.wallpaper.enable cfg.wallpaper.package
+      ++ lib.optionals cfg.enable (cfg.package.fonts or [ ])
       ++ cfg.extraPackages;
+
+    # So the fonts above are found outside the Shell's own wrappers too.
+    fonts.fontconfig.enable = lib.mkIf cfg.enable (lib.mkDefault true);
 
     systemd.user.services = lib.mkMerge [
       (lib.mkIf cfg.saturnctl.enable {

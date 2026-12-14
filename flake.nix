@@ -128,6 +128,9 @@
               ++ p.saturn-shell.runtimeTools
               ++ p.pinboard.runtimeTools;
 
+            # The Shell's fonts (Noto Color Emoji), as its wrappers set them.
+            FONTCONFIG_FILE = p.saturn-shell.fontsConf;
+
             # A saturnctl built in this checkout comes before an installed one.
             shellHook = ''
               if root=$(git rev-parse --show-toplevel 2>/dev/null); then
