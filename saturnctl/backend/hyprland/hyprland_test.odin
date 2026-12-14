@@ -164,3 +164,45 @@ test_format_outputs_conf :: proc(t: ^testing.T) {
 	})
 	testing.expect(t, strings.contains(out, "monitor = DP-1,2560x1440@144.00,1920x0,1.25,transform,1"))
 }
+
+@(test)
+test_feed_events :: proc(t: ^testing.T) {
+	buf: [dynamic]u8
+	defer delete(buf)
+
+	// A line split across reads is kept until its newline arrives.
+	dirty, ok := feed_events(&buf, transmute([]u8)string("activelayout>>kb,us\nopenwin"))
+	testing.expect(t, ok)
+	testing.expect(t, !dirty)
+	testing.expect_value(t, string(buf[:]), "openwin")
+	dirty, ok = feed_events(&buf, transmute([]u8)string("dow>>5600000a,1,kitty,Terminal\n"))
+	testing.expect(t, ok)
+	testing.expect(t, dirty)
+	testing.expect_value(t, len(buf), 0)
+}
+
+@(test)
+test_feed_events_overflow :: proc(t: ^testing.T) {
+	buf: [dynamic]u8
+	defer delete(buf)
+
+	// An unterminated line that grows past the cap breaks the stream.
+	_, ok := feed_events(&buf, transmute([]u8)string("windowtitlev2>>5600000a,"), max_line = 32)
+	testing.expect(t, ok)
+	_, ok = feed_events(&buf, transmute([]u8)string("a very long title"), max_line = 32)
+	testing.expect(t, !ok)
+	testing.expect_value(t, len(buf), 0)
+
+	// So does a complete line longer than the cap arriving in one read, even
+	// after lines that fit.
+	dirty: bool
+	dirty, ok = feed_events(&buf, transmute([]u8)string("closewindow>>5600000a\nwindowtitlev2>>5600000a,a very long title\n"), max_line = 32)
+	testing.expect(t, !ok)
+	testing.expect(t, dirty)
+	testing.expect_value(t, len(buf), 0)
+
+	// A line exactly at the cap is fine.
+	_, ok = feed_events(&buf, transmute([]u8)string("closewindow>>0123456789abcdef012\n"), max_line = 32)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(buf), 0)
+}

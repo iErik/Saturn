@@ -205,3 +205,48 @@ test_format_output_ipc :: proc(t: ^testing.T) {
 		`{"Output":{"output":"DP-1","action":{"Transform":{"transform":"90"}}}}`,
 	)
 }
+
+@(test)
+test_feed_events :: proc(t: ^testing.T) {
+	buf: [dynamic]u8
+	defer delete(buf)
+
+	// A line split across reads is kept until its newline arrives.
+	dirty, ok := feed_events(&buf, transmute([]u8)string(`{"WindowFocusTimestampChanged":{}}` + "\n" + `{"WindowOpenedOrCh`))
+	testing.expect(t, ok)
+	testing.expect(t, !dirty)
+	testing.expect_value(t, string(buf[:]), `{"WindowOpenedOrCh`)
+	dirty, ok = feed_events(&buf, transmute([]u8)string(`anged":{"window":{}}}` + "\n"))
+	testing.expect(t, ok)
+	testing.expect(t, dirty)
+	testing.expect_value(t, len(buf), 0)
+}
+
+@(test)
+test_feed_events_overflow :: proc(t: ^testing.T) {
+	buf: [dynamic]u8
+	defer delete(buf)
+
+	// An unterminated line that grows past the cap breaks the stream.
+	_, ok := feed_events(&buf, transmute([]u8)string(`{"WindowsChanged":`), max_line = 32)
+	testing.expect(t, ok)
+	_, ok = feed_events(&buf, transmute([]u8)string(`{"windows":[1,2,3,4,5]}`), max_line = 32)
+	testing.expect(t, !ok)
+	testing.expect_value(t, len(buf), 0)
+
+	// So does a complete line longer than the cap arriving in one read, even
+	// after lines that fit.
+	dirty: bool
+	dirty, ok = feed_events(&buf, transmute([]u8)string(`{"WindowClosed":{"id":4}}` + "\n" + `{"WindowsChanged":{"windows":[1,2,3,4,5]}}` + "\n"), max_line = 32)
+	testing.expect(t, !ok)
+	testing.expect(t, dirty)
+	testing.expect_value(t, len(buf), 0)
+
+	// A line exactly at the cap is fine.
+	_, ok = feed_events(&buf, transmute([]u8)strings.repeat("x", 32, context.temp_allocator), max_line = 32)
+	testing.expect(t, ok)
+	_, ok = feed_events(&buf, transmute([]u8)string("\n"), max_line = 32)
+	testing.expect(t, ok)
+	testing.expect_value(t, len(buf), 0)
+	free_all(context.temp_allocator)
+}

@@ -5,6 +5,7 @@ package niri
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:log"
 import "core:os"
 import "core:slice"
 import "core:strconv"
@@ -18,6 +19,15 @@ import "../../unixsock"
 
 REQUEST_TIMEOUT_MS :: 2000
 MAX_REPLY          :: 16 << 20
+
+// MAX_EVENT_LINE caps one line of the event stream, and so the event buffer,
+// which holds at most one unterminated line. niri's largest events are the
+// full lists it sends when the stream starts and on bulk changes
+// (WindowsChanged, WorkspacesChanged): the same data as a "Windows" reply, a
+// few hundred bytes per Window, so tens of KiB in practice. The cap matches
+// MAX_REPLY, which already bounds that reply; a longer line means the stream
+// is broken.
+MAX_EVENT_LINE :: MAX_REPLY
 
 Niri :: struct {
 	socket_path: string,
@@ -146,18 +156,44 @@ on_readable :: proc(n: ^Niri) -> (dirty: bool, alive: bool) {
 		if err != .NONE || r == 0 {
 			return dirty, false
 		}
-		append(&n.event_buf, ..chunk[:r])
-	}
-	start := 0
-	for i in 0 ..< len(n.event_buf) {
-		if n.event_buf[i] == '\n' {
-			if event_is_relevant(event_name(string(n.event_buf[start:i]))) {
-				dirty = true
-			}
-			start = i + 1
+		changed, ok := feed_events(&n.event_buf, chunk[:r])
+		dirty ||= changed
+		if !ok {
+			log.errorf("niri sent an event line longer than %d bytes; dropping the event stream", MAX_EVENT_LINE)
+			return dirty, false
 		}
 	}
-	remove_range(&n.event_buf, 0, start)
+	return dirty, true
+}
+
+// feed_events appends data to buf, the event bytes not yet split into lines,
+// and consumes every complete line. dirty means one of them can change the
+// Compositor Model. ok is false once a line, complete or not, is longer than
+// max_line: the stream is then broken and buf is cleared. Between calls buf
+// holds at most one unterminated line, so it never grows past max_line plus
+// one read.
+feed_events :: proc(buf: ^[dynamic]u8, data: []u8, max_line := MAX_EVENT_LINE) -> (dirty: bool, ok: bool) {
+	scanned := len(buf) // the unterminated line kept from earlier has no '\n'
+	append(buf, ..data)
+	start := 0
+	for i in scanned ..< len(buf) {
+		if buf[i] != '\n' {
+			continue
+		}
+		if i - start > max_line {
+			clear(buf)
+			return dirty, false
+		}
+		if event_is_relevant(event_name(string(buf[start:i]))) {
+			dirty = true
+		}
+		start = i + 1
+	}
+	remove_range(buf, 0, start)
+	if len(buf) > max_line {
+		clear(buf)
+		return dirty, false
+	}
 	return dirty, true
 }
 
