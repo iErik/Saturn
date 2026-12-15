@@ -8,7 +8,7 @@
 //   * `file` — File menu (< back to ctx, New, Open…, Save, Save as…)
 //   * `cfg`  — Marea-style Settings screen (< back to ctx, Appearance & Keybindings tiles)
 //   * `look` — Appearance screen (< back to cfg, 3 preview tiles + Dot grid toggle)
-//   * `keys` — Keybindings screen (< back to cfg, Canvas & Mouse controls + 23 shortcut rows)
+//   * `keys` — Keybindings screen (< back to cfg, Canvas & Mouse controls + 24 shortcut rows)
 
 part ContextMenu {
     zone box menu_backdrop {
@@ -1270,7 +1270,7 @@ part ContextMenu {
             }
 
             // ===============================================================
-            // PAGE 4: Keybindings (`keys`) — Canvas & Mouse + 21 shortcut rows
+            // PAGE 4: Keybindings (`keys`) — Canvas & Mouse + 24 shortcut rows
             // ===============================================================
             group {
                 show: pg_keys > 0.02
@@ -1548,6 +1548,7 @@ part ContextMenu {
                     at: klist_x, klist_y
                     gap: 6
                     view: klist_w, klist_h
+                    content: kb_content_h
                     step: 44
 
                     for row in kb_rows {
@@ -1689,7 +1690,7 @@ part ContextMenu {
                 on seek_kb(v) { kb_list.scroll: v }
                 Scrollbar(
                     kb_list.scroll,
-                    kb_list.content,
+                    kb_content_h,
                     klist_h,
                     mx + keys_cw - scrollbar_inset,
                     klist_y,

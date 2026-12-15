@@ -42,6 +42,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Resize window | Drag window edges or corners |
 | Maximize / restore | Double-click top strip or its maximize button |
 | Fullscreen | `F11` |
+| Lock / unlock canvas | `Ctrl+L` or Context menu → **Lock canvas** |
 | Context menu (File, Lock canvas, Settings) | Right-click anywhere on the canvas |
 | Quit | `Ctrl+Q` or close button on top strip |
 

@@ -193,6 +193,7 @@ local KB_ACTIONS: { KbActionDef } = {
 	{ id = "view_reset", section = "VIEW", label = "Reset view", defaults = { "0", "home" } },
 	{ id = "view_fit", section = "VIEW", label = "Fit view", defaults = { "f", "" } },
 	{ id = "view_fullscreen", section = "VIEW", label = "Fullscreen", defaults = { "f11", "" } },
+	{ id = "view_lock", section = "VIEW", label = "Lock canvas", defaults = { "ctrl+l", "" } },
 	{ id = "vid_play_pause", section = "VIDEO", label = "Play / pause", defaults = { "k", "" } },
 	{ id = "vid_skip_back", section = "VIDEO", label = "Skip back 5s", defaults = { "left", "" } },
 	{ id = "vid_skip_fwd", section = "VIDEO", label = "Skip forward 5s", defaults = { "right", "" } },
@@ -3294,7 +3295,7 @@ on("menu_save", save_current_or_prompt)
 
 on("menu_save_as", prompt_save_as)
 
-on("menu_toggle_lock", function()
+local function toggle_canvas_lock()
 	canvas_locked = not canvas_locked
 	fact.canvas_locked = canvas_locked
 	if canvas_locked then
@@ -3313,7 +3314,9 @@ on("menu_toggle_lock", function()
 		show_hud("Canvas unlocked")
 	end
 	write_board_now()
-end)
+end
+
+on("menu_toggle_lock", toggle_canvas_lock)
 
 on("set_appearance", function(p)
 	local idx = tonumber(arg(p, "mode", 1))
@@ -3607,6 +3610,14 @@ publish_keybindings = function()
 	end
 	text.empty_hint = table.concat(hint_parts, " · ")
 
+	-- The list mixes 26 px section headers with 38 px rows, so pleamar's
+	-- windowed-list guess (every row as tall as the first) cuts it short:
+	-- give it its real length (`content: kb_content_h` in scene/menu.plm).
+	local content_h = 0
+	for _, row in rows do
+		content_h += if row.is_header then 26 else 38
+	end
+	fact.kb_content_h = content_h + 6 * math.max(#rows - 1, 0)
 	model.kb_rows = rows
 end
 
@@ -3640,6 +3651,8 @@ local function dispatch_action(action_id: string)
 	elseif action_id == "view_fullscreen" then
 		req_fullscreen_seq += 1
 		fact.req_fullscreen = req_fullscreen_seq
+	elseif action_id == "view_lock" then
+		toggle_canvas_lock()
 	elseif action_id == "vid_play_pause" then
 		toggle_selected_video_play()
 	elseif action_id == "vid_skip_back" then

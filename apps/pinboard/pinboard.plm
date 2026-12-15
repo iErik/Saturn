@@ -67,6 +67,7 @@ scene Pinboard {
     fact scroll_zoom_mod: none | ctrl | alt | shift = none
     fact kb_capturing = false
     fact kb_modified_count = 0
+    fact kb_content_h = 0
     fact req_quit = false
     fact req_fullscreen = 0
     text kb_summary = "Default"
@@ -148,7 +149,7 @@ scene Pinboard {
         active: bool = false
     }
 
-    // Keybindings list rows (section headers + 23 rebindable actions).
+    // Keybindings list rows (section headers + 24 rebindable actions).
     model kb_rows max 32 {
         key: text
         action: number
