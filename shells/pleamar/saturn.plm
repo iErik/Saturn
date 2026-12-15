@@ -27,6 +27,7 @@ scene Saturn {
         screens: each;
         level: top;
         reserve: 62 while pinned
+
         // Only while something is being typed: a Wi-Fi password, Bluetooth
         // pairing code, a new Calendar reminder, an emoji search, or the Launcher.
         keyboard: on_demand while cc_typing or (cc_here and (cc_page == calendar or cc_page == emoji or cc_page == launcher))
@@ -83,6 +84,7 @@ scene Saturn {
     service audio { volume: number; muted: bool; input: number; input_muted: bool }
     service network { online: bool; kind: none | wired | wifi = none; name: text; strength: number; wifi: bool }
     model bt_devs max 8 { name: text; connected: bool; battery: number = -1 }
+
     // Declaring `pairing` makes BlueZ ask this scene when a device it
     // connects to wants a code or a yes (saturn.luau answers).
     service bluetooth {
@@ -96,22 +98,27 @@ scene Saturn {
     // Workspaces from saturnctl, each tagged with the monitor copy that shows
     // it (`scr`, a screen index; -1 when no copy is on its Output).
     model ws max 32 { id: text; scr: number = -1; idx: number; active: bool; urgent: bool }
+
     // Per monitor copy, by screen index: how many Workspaces it shows, the
     // place (from 0) of the active one (-1 for none), how many dock icons it
     // shows, and whether any Window on its active Workspace overlaps the
     // Control Bar or Notification Pill (drives intelligent auto-hide).
     model strip max 4 { n: number; active: number = -1; dock_n: number; bar_obstructed: bool = true; notif_obstructed: bool = true }
+
     // The dock: one icon per Window on each monitor's active Workspace
     // (`scr`), in the order of niri's columns, and whether it has the focus.
     // Pressing one focuses it (saturn.luau).
     model dock max 24 { key: text; scr: number = -1; icon: image 24, 24; name: text; focused: bool; urgent: bool }
     event dock_pick(i) ->
     fact daemon_up = false
+
     // Each monitor copy's brightness, by screen index.
     model mon max 4 { light: number = 0.5; has_light: bool = false }
     let bt_connected = bt_devs.0.connected
+
     // How many Bluetooth devices are connected (the logic counts).
     fact bt_n = 0
+
     // The network service has been seen to report strength as 0..1, though its
     // reference says 0..100: take either.
     let wifi_pct = if(network.strength <= 1, network.strength * 100, network.strength)
@@ -131,6 +138,7 @@ scene Saturn {
     fact cc_page: main | wifi | bluetooth | sound | clipboard | calendar | emoji | launcher = main
     let cc_this = cc_screen == screen.index
     let cc_here = cc_open and cc_this
+
     // The toolbar: a second level of the pill, above it, opened by the
     // toolbar button on one monitor (toolbar/toolbar.plm). It and the Control
     // Center close each other.
@@ -160,10 +168,12 @@ scene Saturn {
     event color_pick ->
     event color_copy ->
     event color_model_step(n) ->
+
     // From the cover (picker.plm, its own process): the colour clicked, as
     // red × 65536 + green × 256 + blue; or nothing.
     event color_picked(c) ->
     event color_cancel ->
+
     // From the cover while picking: the colour under the pointer, the same.
     event color_hover(c) ->
 
@@ -184,12 +194,15 @@ scene Saturn {
     // the open category's, or what matches `emoji_q`. Pressing one copies it.
     model emojis max 400 { key: text; ch: text; name: text }
     fact emoji_n = 0
+
     // The open category, 0 to 8 (emoji.luau's groups), and whether a search
     // is shown instead of it.
     fact emoji_cat = 0
     fact emoji_searching = false
+
     // The emoji under the pointer (its place in `emojis`), or -1.
     fact emoji_hov = -1
+
     // Raised whenever `emojis` gets another list, which scrolls it to the top.
     fact emoji_gen = 0
     text emoji_q = ""
@@ -210,10 +223,12 @@ scene Saturn {
     let launcher_h = 48
     let ln_here = cc_here and cc_page == launcher
     text ln_q = ""
+
     // The tab chosen (0 All, 1 Apps, 2 Windows, 3 Commands, 4 Clipboard,
     // 5 Emoji, 6 Files) and the one shown, which a prefix in the field can change.
     fact ln_tab = 0
     fact ln_view = 0
+
     // The rows: a section's heading (kind 0), a result (1) or a calculation
     // (2). `item` is the place of what Enter or a press activates, which
     // `ln_sel` says is highlighted. `fig` picks a Lucide icon where there is
@@ -223,22 +238,26 @@ scene Saturn {
         icon: image 28, 28; has_icon: bool; fig: number; warn: bool
     }
     fact ln_rows_n = 0
+
     // All's emoji, a strip after the rows (always its last section), one
     // list of its own rather than cells in every row: items `ln_strip_item`
     // onwards.
     model ln_strip max 8 { ch: text }
     fact ln_strip_n = 0
     fact ln_strip_item = 0
+
     // The Emoji tab's tiles, shown instead of the rows while `ln_grid`.
     model ln_emojis max 400 { key: text; ch: text; name: text }
     fact ln_emojis_n = 0
     fact ln_grid = false
     fact ln_sel = 0
+
     // How tall the list is (the logic works it out from the rows and settles
     // it after a pause in typing), and the selected item's top and bottom in
     // it, to scroll it into view whenever `ln_sel_gen` changes. `ln_gen`
     // changes with every new list, which scrolls it back to the top.
     fact ln_list_h = 36
+
     // How tall all of it is, for its scroll bar (a list's measured
     // `content` is not reliable under `screens: each`).
     fact ln_content_h = 0
@@ -259,6 +278,7 @@ scene Saturn {
     event pinboard_open ->
     event settings_open ->
     event snap_open(s) ->
+
     // A keyboard shortcut, by number (saturn.luau, `shortcut`).
     event shortcut(n) ->
     fact settings_open_win = false
@@ -283,6 +303,7 @@ scene Saturn {
     // once it has closed. The logic raises `cc_moving` while it opens,
     // closes, changes page or resizes.
     fact cc_moving = false
+
     // `cc_peek` lets a fresh screenshot through near the end of a motion that
     // leaves something open, once the glass rests (saturn.luau, `moving()`),
     // and after a Workspace or Window layout change behind an open panel
@@ -291,12 +312,14 @@ scene Saturn {
     // so it cannot cover a tall page; and while `lens hold` is active, Pleamar
     // cancels its damage watch until `cc_peek` briefly releases it.
     fact cc_peek = false
+
     // Not while picking: the magnifier shows what is behind it as it is.
     lens hold while (cc_open or toolbar_open or notif_open or cc_moving) and not cc_peek and not picking
 
     // The Wi-Fi page: the line under its title, and the password prompt for
     // `wifi_target` (its field is `wifi_pw`).
     text wifi_status = ""
+
     // The networks in range as the logic sorts them (connected, saved, then
     // strongest; `strength` 0 to 100), `wifi_n` of them. Filled by the logic,
     // not straight from the service: a service-filled model under a keyed
@@ -470,11 +493,13 @@ scene Saturn {
     // from these numbers: Pleamar 0.8.11 does not hand a layout's measured
     // size to shapes in `screens: each` copies, so every piece of the pill has
     // a fixed width and this adds them up (keep it in step with scene/pill/).
+
     let surf_w = 1120
     let surf_h = 560
     let screen_cx = surf_w / 2
     let cy = surf_h - 36
     let slot = 22
+
     // The clock: as wide as its texts measure (pill/clock.plm), the hour and
     // the minutes flush together, then 5 and the wider of the weekday and
     // am/pm. It changes a little with the time (9:11 is narrower than 9:58),
@@ -488,6 +513,7 @@ scene Saturn {
     follow clock_w = if(clock_hour.width > 0, ceil(clock_text_w), 80)
     let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
     let bat_w = if(battery.present, 72, 0)
+
     // The pill's two sides. Left: padding (10), pin (30), gap (4), Launcher
     // button (34), gap (4), Settings gear (34), divider (15), Workspaces
     // (ws_w) and space after them (14).
@@ -495,22 +521,25 @@ scene Saturn {
     // (34), gap (14), clock and padding (14).
     let side_l = 145 + ws_w
     let side_r = 100 + bat_w + clock_w
+
     // Equal, compact visual gaps (~28 px) on both sides of the dock whenever
     // windows are open, while `cx` shifts each monitor copy's pill slightly so
     // its dock stays dead-centre on the screen (`screen_cx`). Computed as a
     // pure per-screen `let` so `glass.plm` and `pill.plm` always share the
     // exact same center on every monitor.
-    let dock_slot = 34
+    let dock_slot = 40
     prop dock_wf = 0 ~280ms
     let dock_k = clamp(dock_wf / dock_slot, 0, 1)
-    let pad_l = 0
-    let pad_r = 13 * dock_k
+    let pad_l = 25
+    let pad_r = 40 * dock_k
     let cx = screen_cx + ((side_r + pad_r) - (side_l + pad_l)) / 2 * dock_k
     let pill_w = side_l + pad_l + dock_wf + pad_r + side_r
+
     // The Control Center: at least 300 wide. The pill stretches while it is
     // open to stay wider (glass.plm), so the two meet in two curves.
     let panel_w = clamp(pill_w - 48, 300, 360)
     let inner = panel_w - 36
+
     // The Launcher's panel: as wide whatever it shows, so the glass never
     // changes width while typing.
     let ln_w = 596
