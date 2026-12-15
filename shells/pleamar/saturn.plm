@@ -595,8 +595,10 @@ scene Saturn {
     // Transparent exclusive-zone strut surface for dynamic spacing between the
     // pinned Control Bar and tiled Windows: `wlr-layer-shell` adds the anchored
     // edge's `margin` to a positive `reserve: 1`, yielding an exact live strip
-    // of `bar_edge_gap + 44 + bar_window_gap` px without recreating surfaces.
-    let strut_m = max(round(clamp(bar_edge_gap, 0, 32)) + 44 + round(clamp(bar_window_gap, 0, 32)) - 1, 0)
+    // of `bar_edge_gap + 44 + bar_window_gap` px while pinned, and 0 px when
+    // unpinned (kept open with no zones so `reserve: ... while pinned` and
+    // `margin:` always commit live on toggle).
+    let strut_m = if(pinned, max(round(clamp(bar_edge_gap, 0, 32)) + 44 + round(clamp(bar_window_gap, 0, 32)) - 1, 0), 0)
     let strut_top = if(is_top, strut_m, 0)
     let strut_bot = if(is_top, 0, strut_m)
     surface bar_strut {
@@ -604,9 +606,8 @@ scene Saturn {
         anchor: bar_edge
         screens: each
         level: bottom
-        reserve: 1
+        reserve: 1 while pinned
         margin: strut_top, 0, strut_bot, 0
-        open: pinned
     }
 
     // Full-screen transparent click-outside backdrop opened ONLY while the
