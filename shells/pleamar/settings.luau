@@ -171,6 +171,52 @@ local SECTIONS: { SectionDef } = {
 		},
 	},
 	{
+		id = 16,
+		page = "control_bar",
+		title = "Control Bar",
+		default_sub = "Pinned · Fit",
+		cr = 0.38, cg = 0.86, cb = 0.90,
+		upcoming = false,
+		phase_label = "",
+		soon_desc = "",
+		keywords = {
+			{ term = "control bar", label = "Control Bar" },
+			{ term = "bar", label = "Control Bar Width" },
+			{ term = "dock", label = "Control Bar & Dock" },
+			{ term = "pill", label = "Control Bar Pill" },
+			{ term = "autohide", label = "Intelligent Auto-hide" },
+			{ term = "auto-hide", label = "Intelligent Auto-hide" },
+			{ term = "auto hide", label = "Intelligent Auto-hide" },
+			{ term = "intelligent", label = "Intelligent Auto-hide" },
+			{ term = "smart", label = "Intelligent Auto-hide" },
+			{ term = "dodge", label = "Intelligent Auto-hide" },
+			{ term = "overlap", label = "Intelligent Auto-hide" },
+			{ term = "pin", label = "Pin Control Bar" },
+			{ term = "width", label = "Bar Width" },
+			{ term = "full width", label = "Full Width Bar" },
+			{ term = "compact", label = "Fit Contents Width" },
+			{ term = "fit", label = "Fit Contents Width" },
+			{ term = "percent", label = "Bar Width (%)" },
+			{ term = "pixel", label = "Fixed Bar Width (px)" },
+			{ term = "top", label = "Screen Edge (Top / Bottom)" },
+			{ term = "bottom", label = "Screen Edge (Top / Bottom)" },
+			{ term = "position", label = "Screen Edge & Alignment" },
+			{ term = "align", label = "Horizontal Alignment" },
+			{ term = "left", label = "Left Alignment" },
+			{ term = "center", label = "Center Alignment" },
+			{ term = "right", label = "Right Alignment" },
+			{ term = "spacing", label = "Control Bar Spacing" },
+			{ term = "margin", label = "Screen Edge Spacing" },
+			{ term = "edge", label = "Screen Edge Spacing" },
+			{ term = "padding", label = "Control Bar Spacing" },
+			{ term = "window", label = "Window Spacing" },
+			{ term = "clearance", label = "Window Spacing" },
+			{ term = "corner", label = "Widget Corner Radius" },
+			{ term = "radius", label = "Widget Corner Radius" },
+			{ term = "rounded", label = "Widget Corner Radius" },
+		},
+	},
+	{
 		id = 1,
 		page = "wallpaper",
 		title = "Wallpaper",
@@ -493,6 +539,7 @@ local state = {
 	cursor_size = 24,
 	icon_theme = "",
 	corner_size = 22,
+	widget_corner_size = 22,
 	gaps = 10,
 	border_size = 2,
 	blur_enabled = true,
@@ -589,6 +636,33 @@ local pwr_suspend_min = 30
 local pwr_hibernate_min = 0
 local pwr_lid_action = "suspend"
 
+-- Control Bar state
+local CB_ALIGN_CHOICES = {
+	{ key = "left", label = "Left", pw = 54 },
+	{ key = "center", label = "Center", pw = 66 },
+	{ key = "right", label = "Right", pw = 58 },
+}
+local CB_WIDTH_CHOICES = {
+	{ key = "fit", label = "Fit", pw = 48 },
+	{ key = "percent", label = "Percent", pw = 70 },
+	{ key = "pixels", label = "Pixels", pw = 62 },
+	{ key = "full", label = "Full", pw = 50 },
+}
+local cb_state = {
+	pinned = true,
+	intelligent_autohide = true,
+	edge = "bottom",
+	align = "center",
+	width_mode = "fit",
+	width_pct = 60,
+	width_px = 720,
+	edge_gap = 14,
+	window_gap = 4,
+	apply_token = 0,
+	last_align_sig = "",
+	last_modes_sig = "",
+}
+
 -- Wallpaper state
 type WpItem = { kind: string, path: string, name: string, meta: string, thumb: string }
 local wp_folder = ""
@@ -654,6 +728,18 @@ local function live_subtitle_for(sec: SectionDef): string
 		return about_summary
 	elseif sec.id == 7 then
 		return svc_tile_summary
+	elseif sec.id == 16 then
+		local edge_lbl = if cb_state.edge == "top" then "Top" else "Bottom"
+		local w_lbl = if cb_state.width_mode == "percent"
+			then string.format("%d%%", cb_state.width_pct)
+			elseif cb_state.width_mode == "pixels" then string.format("%dpx", cb_state.width_px)
+			elseif cb_state.width_mode == "full" then "Full"
+			else "Fit"
+		local hide_lbl = if cb_state.pinned
+			then "Pinned"
+			elseif cb_state.intelligent_autohide then "Smart"
+			else "Auto"
+		return edge_lbl .. " · " .. w_lbl .. " · " .. hide_lbl
 	end
 	return sec.default_sub
 end
@@ -666,6 +752,17 @@ local function save_startup_cache()
 	end
 	local payload = {
 		appearance = state,
+		control_bar = {
+			pinned = cb_state.pinned,
+			intelligent_autohide = cb_state.intelligent_autohide,
+			edge = cb_state.edge,
+			align = cb_state.align,
+			width_mode = cb_state.width_mode,
+			width_pct = cb_state.width_pct,
+			width_px = cb_state.width_px,
+			edge_gap = cb_state.edge_gap,
+			window_gap = cb_state.window_gap,
+		},
 		location = {
 			timezone = loc_timezone,
 			clock_24h = loc_clock_24h,
@@ -871,8 +968,10 @@ local function sync_appearance_ui()
 	fact.cursor_size_norm = clamp((state.cursor_size - 16) / 48, 0, 1)
 
 	fact.corner_size = state.corner_size
-	fact.corner_override = clamp(state.corner_size - 4, 8, 20)
 	fact.corner_norm = clamp(state.corner_size / 28, 0, 1)
+	fact.widget_corner_size = state.widget_corner_size
+	fact.widget_corner_norm = clamp(state.widget_corner_size / 28, 0, 1)
+	fact.corner_override = clamp(state.widget_corner_size - 4, 0, 20)
 
 	fact.gaps = state.gaps
 	fact.gaps_norm = clamp(state.gaps / 32, 0, 1)
@@ -958,6 +1057,183 @@ local function schedule_apply(immediate: boolean?)
 	after(APPLY_DEBOUNCE_MS, function()
 		if token == apply_token then
 			apply_appearance_now()
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- Control Bar Publishing & Backend Persistence
+---------------------------------------------------------------------------
+
+local function publish_control_bar_ui()
+	fact.cb_pinned = cb_state.pinned
+	fact.cb_intelligent_autohide = cb_state.intelligent_autohide
+	fact.cb_edge_top = (cb_state.edge == "top")
+	fact.cb_align_idx = if cb_state.align == "left" then 0 elseif cb_state.align == "right" then 2 else 1
+
+	local mode_idx = 0
+	if cb_state.width_mode == "percent" then
+		mode_idx = 1
+	elseif cb_state.width_mode == "pixels" then
+		mode_idx = 2
+	elseif cb_state.width_mode == "full" then
+		mode_idx = 3
+	end
+	fact.cb_width_mode = mode_idx
+	fact.cb_width_pct = cb_state.width_pct
+	fact.cb_width_pct_norm = clamp((cb_state.width_pct - 10) / 90, 0, 1)
+	fact.cb_width_px = cb_state.width_px
+	fact.cb_width_px_norm = clamp((cb_state.width_px - 360) / 2200, 0, 1)
+	fact.cb_edge_gap = cb_state.edge_gap
+	fact.cb_edge_gap_norm = clamp(cb_state.edge_gap / 32, 0, 1)
+	fact.cb_window_gap = cb_state.window_gap
+	fact.cb_window_gap_norm = clamp(cb_state.window_gap / 32, 0, 1)
+
+	if cb_state.pinned then
+		local total_res = cb_state.edge_gap + 44 + cb_state.window_gap
+		text.cb_spacing_status = string.format(
+			"Reserved strip when pinned: %d px (%d px edge + 44 px bar + %d px window)",
+			total_res, cb_state.edge_gap, cb_state.window_gap
+		)
+	else
+		text.cb_spacing_status = "Window spacing applies while pinned · currently unpinned (0 px reserved)"
+	end
+
+	if cb_state.pinned then
+		text.cb_hide_status = "Currently pinned — unpin here or from the Control Bar to use auto-hide"
+	elseif cb_state.intelligent_autohide then
+		text.cb_hide_status = "Active: bar & notification pill stay visible until overlapped by a window"
+	else
+		local edge_word = if cb_state.edge == "top" then "top" else "bottom"
+		text.cb_hide_status = "Active: always hides until you reach the " .. edge_word .. " edge"
+	end
+
+	local edge_tag = if cb_state.edge == "top" then "TOP" else "BOTTOM"
+	local align_tag = if cb_state.align == "left" then "LEFT" elseif cb_state.align == "right" then "RIGHT" else "CENTER"
+	local mode_tag = if cb_state.width_mode == "percent"
+		then string.format("%d%%", cb_state.width_pct)
+		elseif cb_state.width_mode == "pixels" then string.format("%dPX", cb_state.width_px)
+		elseif cb_state.width_mode == "full" then "FULL"
+		else "FIT"
+	text.cb_preview_badge = edge_tag .. " · " .. align_tag .. " · " .. mode_tag
+
+	if cb_state.width_mode == "fit" then
+		text.cb_width_hint = "Compact natural width around Workspaces, Dock, and status controls"
+	elseif cb_state.width_mode == "percent" then
+		text.cb_width_hint = "Extra space spreads evenly around the centered dock · clamps per Output"
+	elseif cb_state.width_mode == "pixels" then
+		text.cb_width_hint = "Fixed pixel target with centered dock · clamps safely per Output"
+	elseif cb_state.edge == "top" then
+		text.cb_width_hint = string.format("Spans each Output edge-to-edge along the top with %dpx side margins", cb_state.edge_gap)
+	else
+		text.cb_width_hint = "Spans each Output edge-to-edge while keeping clearance for notifications"
+	end
+
+	if cb_state.last_align_sig ~= cb_state.align then
+		cb_state.last_align_sig = cb_state.align
+		local arows = {}
+		for _, opt in CB_ALIGN_CHOICES do
+			table.insert(arows, {
+				key = "cba_" .. opt.key,
+				label = opt.label,
+				pw = opt.pw,
+				active = (opt.key == cb_state.align),
+			})
+		end
+		model.cb_align_opts = arows
+	end
+
+	if cb_state.last_modes_sig ~= cb_state.width_mode then
+		cb_state.last_modes_sig = cb_state.width_mode
+		local rows = {}
+		for _, opt in CB_WIDTH_CHOICES do
+			table.insert(rows, {
+				key = "cbm_" .. opt.key,
+				label = opt.label,
+				pw = opt.pw,
+				active = (opt.key == cb_state.width_mode),
+			})
+		end
+		model.cb_width_modes = rows
+	end
+
+	publish_tiles()
+end
+
+local function apply_control_bar_data(d: any)
+	if type(d) ~= "table" then
+		return
+	end
+	if type(d.pinned) == "boolean" then
+		cb_state.pinned = d.pinned
+	end
+	if type(d.intelligent_autohide) == "boolean" then
+		cb_state.intelligent_autohide = d.intelligent_autohide
+	end
+	if d.edge == "bottom" or d.edge == "top" then
+		cb_state.edge = d.edge
+	end
+	if d.align == "left" or d.align == "center" or d.align == "right" then
+		cb_state.align = d.align
+	end
+	if d.width_mode == "fit" or d.width_mode == "percent" or d.width_mode == "pixels" or d.width_mode == "full" then
+		cb_state.width_mode = d.width_mode
+	end
+	if type(d.width_pct) == "number" then
+		cb_state.width_pct = clamp(round(d.width_pct), 10, 100)
+	end
+	if type(d.width_px) == "number" then
+		cb_state.width_px = clamp(round(d.width_px), 360, 2560)
+	end
+	if type(d.edge_gap) == "number" then
+		cb_state.edge_gap = clamp(round(d.edge_gap), 0, 32)
+	end
+	if type(d.window_gap) == "number" then
+		cb_state.window_gap = clamp(round(d.window_gap), 0, 32)
+	end
+end
+
+local function load_control_bar()
+	pcall(run, "python3", { BACKEND, "control-bar-load" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				apply_control_bar_data(res.control_bar)
+				publish_control_bar_ui()
+				save_startup_cache()
+			end
+		end
+	end)
+end
+
+local function apply_control_bar_now()
+	save_startup_cache()
+	local payload = json.encode(in_order({
+		pinned = cb_state.pinned,
+		intelligent_autohide = cb_state.intelligent_autohide,
+		edge = cb_state.edge,
+		align = cb_state.align,
+		width_mode = cb_state.width_mode,
+		width_pct = cb_state.width_pct,
+		width_px = cb_state.width_px,
+		edge_gap = cb_state.edge_gap,
+		window_gap = cb_state.window_gap,
+	}))
+	pcall(run, "python3", { BACKEND, "apply-control-bar" }, function(_out, _code)
+	end, { input = payload })
+end
+
+local function schedule_apply_control_bar(immediate: boolean?)
+	publish_control_bar_ui()
+	cb_state.apply_token += 1
+	if immediate then
+		apply_control_bar_now()
+		return
+	end
+	local token = cb_state.apply_token
+	after(APPLY_DEBOUNCE_MS, function()
+		if token == cb_state.apply_token then
+			apply_control_bar_now()
 		end
 	end)
 end
@@ -2365,6 +2641,8 @@ local function load_section_data(id: number)
 		load_services(svc_scope, false)
 	elseif id == 14 then
 		keyboard.load()
+	elseif id == 16 then
+		load_control_bar()
 	end
 end
 
@@ -2845,6 +3123,98 @@ on("set_corner_size", function(p)
 	end
 end)
 
+on("set_widget_corner_size", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.78, 0, 1)
+	local next_wc = round(v * 28)
+	if next_wc ~= state.widget_corner_size then
+		state.widget_corner_size = next_wc
+		schedule_apply(false)
+	end
+end)
+
+-- Control Bar events
+on("cb_toggle_pinned", function()
+	cb_state.pinned = not cb_state.pinned
+	schedule_apply_control_bar(true)
+	show_hud(if cb_state.pinned then "Control Bar pinned" else "Control Bar unpinned (auto-hide)")
+end)
+
+on("cb_toggle_intelligent", function()
+	cb_state.intelligent_autohide = not cb_state.intelligent_autohide
+	schedule_apply_control_bar(true)
+	show_hud(if cb_state.intelligent_autohide then "Intelligent auto-hide enabled" else "Intelligent auto-hide disabled")
+end)
+
+on("cb_set_edge", function(p)
+	local idx = tonumber(arg(p, "idx", 1)) or 0
+	local next_edge = if idx >= 1 then "top" else "bottom"
+	if next_edge ~= cb_state.edge then
+		cb_state.edge = next_edge
+		schedule_apply_control_bar(true)
+		show_hud(if next_edge == "top" then "Control Bar moved to Top" else "Control Bar moved to Bottom")
+	end
+end)
+
+on("cb_pick_align", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then
+		return
+	end
+	local opt = CB_ALIGN_CHOICES[round(i) + 1]
+	if opt and opt.key ~= cb_state.align then
+		cb_state.align = opt.key
+		schedule_apply_control_bar(true)
+	end
+end)
+
+on("cb_pick_width_mode", function(p)
+	local i = tonumber(arg(p, "i", 1))
+	if i == nil then
+		return
+	end
+	local opt = CB_WIDTH_CHOICES[round(i) + 1]
+	if opt and opt.key ~= cb_state.width_mode then
+		cb_state.width_mode = opt.key
+		schedule_apply_control_bar(true)
+	end
+end)
+
+on("cb_set_width_pct", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.5556, 0, 1)
+	local next_pct = clamp(round(10 + v * 90), 10, 100)
+	if next_pct ~= cb_state.width_pct then
+		cb_state.width_pct = next_pct
+		schedule_apply_control_bar(false)
+	end
+end)
+
+on("cb_set_width_px", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.1636, 0, 1)
+	local next_px = clamp(round((360 + v * 2200) / 10) * 10, 360, 2560)
+	if next_px ~= cb_state.width_px then
+		cb_state.width_px = next_px
+		schedule_apply_control_bar(false)
+	end
+end)
+
+on("cb_set_edge_gap", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.4375, 0, 1)
+	local next_eg = clamp(round(v * 32), 0, 32)
+	if next_eg ~= cb_state.edge_gap then
+		cb_state.edge_gap = next_eg
+		schedule_apply_control_bar(false)
+	end
+end)
+
+on("cb_set_window_gap", function(p)
+	local v = clamp(tonumber(arg(p, "v", 1)) or 0.125, 0, 1)
+	local next_wg = clamp(round(v * 32), 0, 32)
+	if next_wg ~= cb_state.window_gap then
+		cb_state.window_gap = next_wg
+		schedule_apply_control_bar(false)
+	end
+end)
+
 on("set_gaps", function(p)
 	local v = clamp(tonumber(arg(p, "v", 1)) or 0.31, 0, 1)
 	local next_g = round(v * 32)
@@ -3261,6 +3631,11 @@ local function apply_loaded_settings(s: any)
 		if type(a.corner_size) == "number" then
 			state.corner_size = clamp(round(a.corner_size), 0, 28)
 		end
+		if type(a.widget_corner_size) == "number" then
+			state.widget_corner_size = clamp(round(a.widget_corner_size), 0, 28)
+		elseif type(a.corner_size) == "number" then
+			state.widget_corner_size = state.corner_size
+		end
 		if type(a.gaps) == "number" then
 			state.gaps = clamp(round(a.gaps), 0, 32)
 		end
@@ -3319,6 +3694,9 @@ local function apply_loaded_settings(s: any)
 		if type(pw.hibernate_min) == "number" then pwr_hibernate_min = pw.hibernate_min end
 		if type(pw.lid_action) == "string" and pw.lid_action ~= "" then pwr_lid_action = pw.lid_action end
 	end
+	if type(s.control_bar) == "table" then
+		apply_control_bar_data(s.control_bar)
+	end
 end
 
 -- Synchronously hydrate from Pleamar's local cache before the first frame so
@@ -3344,6 +3722,7 @@ end
 if hydrated_from_cache then
 	publish_location_ui()
 	publish_power_ui()
+	publish_control_bar_ui()
 	sync_appearance_ui()
 	startup_cache_ready = true
 	fact.scene_shown = false
@@ -3357,6 +3736,7 @@ elseif ok_cache then
 		if not fact.ui_ready then
 			publish_location_ui()
 			publish_power_ui()
+			publish_control_bar_ui()
 			sync_appearance_ui()
 			startup_cache_ready = true
 			fact.ui_ready = true
@@ -3364,6 +3744,7 @@ elseif ok_cache then
 	end)
 else
 	-- Running without permissions (e.g. `pleamar --layout`): render defaults.
+	publish_control_bar_ui()
 	sync_appearance_ui()
 end
 
@@ -3374,43 +3755,44 @@ if ok_cache then
 	after(350, function()
 		fact.scene_shown = true
 	end)
+
+	run("python3", { BACKEND, "load-settings" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				apply_loaded_settings(res.settings)
+			end
+		end
+		startup_cache_ready = true
+		publish_location_ui()
+		publish_power_ui()
+		publish_control_bar_ui()
+		sync_appearance_ui()
+		save_startup_cache()
+		fact.ui_ready = true
+	end)
+
+	run("python3", { BACKEND, "load-themes" }, function(out, code)
+		if code == 0 and out and out ~= "" then
+			local ok, res = pcall(json.decode, out)
+			if ok and type(res) == "table" and res.ok == true then
+				if type(res.fonts) == "table" then
+					installed_fonts = res.fonts
+				end
+				if type(res.cursors) == "table" then
+					installed_cursors = res.cursors
+				end
+				if type(res.icons) == "table" then
+					installed_icons = res.icons
+				end
+				if fact.picker_open then
+					publish_picker_list()
+				end
+			end
+		end
+	end)
+
+	load_about()
+	load_outputs()
+	load_wallpapers(nil)
 end
-
-run("python3", { BACKEND, "load-settings" }, function(out, code)
-	if code == 0 and out and out ~= "" then
-		local ok, res = pcall(json.decode, out)
-		if ok and type(res) == "table" and res.ok == true then
-			apply_loaded_settings(res.settings)
-		end
-	end
-	startup_cache_ready = true
-	publish_location_ui()
-	publish_power_ui()
-	sync_appearance_ui()
-	save_startup_cache()
-	fact.ui_ready = true
-end)
-
-run("python3", { BACKEND, "load-themes" }, function(out, code)
-	if code == 0 and out and out ~= "" then
-		local ok, res = pcall(json.decode, out)
-		if ok and type(res) == "table" and res.ok == true then
-			if type(res.fonts) == "table" then
-				installed_fonts = res.fonts
-			end
-			if type(res.cursors) == "table" then
-				installed_cursors = res.cursors
-			end
-			if type(res.icons) == "table" then
-				installed_icons = res.icons
-			end
-			if fact.picker_open then
-				publish_picker_list()
-			end
-		end
-	end
-end)
-
-load_about()
-load_outputs()
-load_wallpapers(nil)

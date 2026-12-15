@@ -20,9 +20,11 @@ library SettingsStyle {
     let card_border = if(light_mode, #00000018, #ffffff24)
     let scrim = if(light_mode, #00000038, #00000066)
 
-    // Geometry (card_corner comes straight from common/skins.plm)
-    let win_corner = clamp(corner_size, 8, 24)
-    let tile_corner = clamp(corner_size - 2, 10, 22)
+    // Geometry (`card_corner` comes straight from common/skins.plm via
+    // `corner_override` / `widget_corner_size`; `win_corner` tracks window
+    // corner radius independently).
+    let win_corner = clamp(corner_size, 0, 28)
+    let tile_corner = clamp(widget_corner_size - 2, 0, 22)
     let header_h = 56
     let resize_edge = 6
     let resize_corner = 14

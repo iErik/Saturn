@@ -7,36 +7,40 @@
 
 part LauncherField {
     // The middle of its level, which does not move as the glass grows.
-    let ln_field_y = cy - pill_h / 2 - launcher_h / 2 + 2
+    let ln_field_y = pill_in0 - dir * (launcher_h / 2 - 2)
 
     group {
         show: launcher_k > 0.02
         opacity: smooth(0.2, 0.9, launcher_k)
+        let lf_y0 = min(pill_in0, floor_edge)
+        let lf_h_cur = abs(floor_edge - pill_in0)
         clip inset 2 box {
-            from: g_l, floor_top
-            size: g_r - g_l, cy - pill_h / 2 - floor_top
+            from: g_l, lf_y0
+            size: g_r - g_l, lf_h_cur
             corner: pill_r
         }
 
         // Its whole glass, so the pointer is on it wherever it rests.
         zone box ln_floor {
-            from: g_l, floor_top
-            size: g_r - g_l, cy - pill_h / 2 - floor_top
+            from: g_l, lf_y0
+            size: g_r - g_l, lf_h_cur
         }
 
         // A hairline between the two levels.
         box {
-            at: cx, cy - pill_h / 2
+            at: cx, pill_in0
             size: g_r - g_l - 2 * pill_r, 1
             color: ink_faint
         }
 
-        box { from: g_l + 12, ln_field_y - 17; size: g_r - g_l - 24, 34; corner: 13; color: veil }
-        box { from: g_l + 12, ln_field_y - 17; size: g_r - g_l - 24, 34; corner: 13; stroke: 1; color: rim_line }
-        figure ic_search { at: g_l + 30, ln_field_y; size: 15, 15; color: ink_dim }
+        let ln_field_w = min(max(g_r - g_l - 24, 180), ln_w - 16)
+        let ln_field_l = cx - ln_field_w / 2
+        box { from: ln_field_l, ln_field_y - 17; size: ln_field_w, 34; corner: 13; color: veil }
+        box { from: ln_field_l, ln_field_y - 17; size: ln_field_w, 34; corner: 13; stroke: 1; color: rim_line }
+        figure ic_search { at: ln_field_l + 18, ln_field_y; size: 15, 15; color: ink_dim }
         input ln_q {
-            at: g_l + 46, ln_field_y - 9
-            width: g_r - g_l - 46 - 24
+            at: ln_field_l + 34, ln_field_y - 9
+            width: max(ln_field_w - 46, 120)
             placeholder: "Search apps, files, windows, commands, clipboard, emoji, or math…"
             size: 13
             family: "Geist"

@@ -54,6 +54,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "cursor_size": 24,
         "icon_theme": "",
         "corner_size": 22,
+        "widget_corner_size": 22,
         "gaps": 10,
         "border_size": 2,
         "blur_enabled": True,
@@ -86,6 +87,17 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "hibernate_min": 0,
         "lid_action": "suspend",
     },
+    "control_bar": {
+        "pinned": True,
+        "intelligent_autohide": True,
+        "edge": "bottom",      # "bottom" | "top"
+        "align": "center",     # "left" | "center" | "right"
+        "width_mode": "fit",   # "fit" | "percent" | "pixels" | "full"
+        "width_pct": 60,
+        "width_px": 720,
+        "edge_gap": 14,        # 0..32 px between bar and screen edge
+        "window_gap": 4,       # 0..32 px extra gap between bar and tiled windows
+    },
 }
 
 
@@ -93,6 +105,25 @@ def config_path() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(xdg) if xdg else (Path.home() / ".config")
     return base / "saturn" / "settings.json"
+
+
+def shell_settings_path() -> Path:
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
+    return base / "pleamar" / "saturn" / "settings.json"
+
+
+def read_shell_settings() -> dict[str, Any]:
+    """Pleamar shell's own settings.json (where the pill saves `pinned`, etc.)."""
+    path = shell_settings_path()
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -227,10 +258,82 @@ def fill_from_desktop(merged: dict[str, Any], saved: dict[str, Any], desktop: di
         app["color_scheme"] = "light"
 
 
+VALID_BAR_EDGES = ("bottom", "top")
+VALID_BAR_ALIGNS = ("left", "center", "right")
+VALID_BAR_WIDTH_MODES = ("fit", "percent", "pixels", "full")
+
+
+def sanitize_control_bar(cb: dict[str, Any]) -> None:
+    cb["pinned"] = bool(cb.get("pinned", True))
+    cb["intelligent_autohide"] = bool(cb.get("intelligent_autohide", True))
+    edge = str(cb.get("edge", "bottom")).strip().lower()
+    cb["edge"] = edge if edge in VALID_BAR_EDGES else "bottom"
+    align = str(cb.get("align", "center")).strip().lower()
+    cb["align"] = align if align in VALID_BAR_ALIGNS else "center"
+    mode = str(cb.get("width_mode", "fit")).strip().lower()
+    cb["width_mode"] = mode if mode in VALID_BAR_WIDTH_MODES else "fit"
+    try:
+        pct = int(round(float(cb.get("width_pct", 60))))
+    except (TypeError, ValueError):
+        pct = 60
+    cb["width_pct"] = max(10, min(100, pct))
+    try:
+        px = int(round(float(cb.get("width_px", 720))))
+    except (TypeError, ValueError):
+        px = 720
+    cb["width_px"] = max(360, min(2560, px))
+    try:
+        eg = int(round(float(cb.get("edge_gap", 14))))
+    except (TypeError, ValueError):
+        eg = 14
+    cb["edge_gap"] = max(0, min(32, eg))
+    try:
+        wg = int(round(float(cb.get("window_gap", 4))))
+    except (TypeError, ValueError):
+        wg = 4
+    cb["window_gap"] = max(0, min(32, wg))
+
+
+def fill_from_shell_settings(merged: dict[str, Any], saved: dict[str, Any]) -> None:
+    """Sync live Control Bar state saved by the Pleamar shell (such as pinning
+    from the pill itself) into Settings' control_bar section, and seed
+    `widget_corner_size` on first upgrade from older configs."""
+    app = merged["appearance"]
+    saved_app = saved.get("appearance") if isinstance(saved.get("appearance"), dict) else {}
+    cb = merged["control_bar"]
+    saved_cb = saved.get("control_bar") if isinstance(saved.get("control_bar"), dict) else {}
+    shell = read_shell_settings()
+    if "widget_corner_size" not in saved_app:
+        if isinstance(shell.get("corner_override"), (int, float)) and shell["corner_override"] >= 0:
+            app["widget_corner_size"] = max(0, min(28, int(round(shell["corner_override"]))))
+        elif isinstance(saved_app.get("corner_size"), (int, float)):
+            app["widget_corner_size"] = max(0, min(28, int(round(saved_app["corner_size"]))))
+    if isinstance(shell.get("pinned"), bool):
+        cb["pinned"] = shell["pinned"]
+    if "intelligent_autohide" not in saved_cb and isinstance(shell.get("intelligent_autohide"), bool):
+        cb["intelligent_autohide"] = shell["intelligent_autohide"]
+    if "edge" not in saved_cb and shell.get("bar_edge") in VALID_BAR_EDGES:
+        cb["edge"] = shell["bar_edge"]
+    if "align" not in saved_cb and shell.get("bar_align") in VALID_BAR_ALIGNS:
+        cb["align"] = shell["bar_align"]
+    if "width_mode" not in saved_cb and shell.get("bar_width_mode") in VALID_BAR_WIDTH_MODES:
+        cb["width_mode"] = shell["bar_width_mode"]
+    if "width_pct" not in saved_cb and isinstance(shell.get("bar_width_pct"), (int, float)):
+        cb["width_pct"] = shell["bar_width_pct"]
+    if "width_px" not in saved_cb and isinstance(shell.get("bar_width_px"), (int, float)):
+        cb["width_px"] = shell["bar_width_px"]
+    if "edge_gap" not in saved_cb and isinstance(shell.get("bar_edge_gap"), (int, float)):
+        cb["edge_gap"] = shell["bar_edge_gap"]
+    if "window_gap" not in saved_cb and isinstance(shell.get("bar_window_gap"), (int, float)):
+        cb["window_gap"] = shell["bar_window_gap"]
+    sanitize_control_bar(cb)
+
+
 def load_settings_dict() -> dict[str, Any]:
     saved = read_saved_settings()
     merged = deep_merge(DEFAULT_SETTINGS, saved)
     fill_from_desktop(merged, saved, read_desktop(desktop_keys_needed(merged, saved)))
+    fill_from_shell_settings(merged, saved)
     return merged
 
 
@@ -416,7 +519,7 @@ def push_shell_appearance(app: dict[str, Any]) -> None:
     use_accent = "true" if app.get("use_custom_accent") else "false"
     use_tint = "true" if app.get("use_custom_tint") else "false"
     tint_intensity = max(0, min(90, int(app.get("tint_intensity", 24))))
-    corner = int(app.get("corner_size", 22))
+    widget_corner = max(0, min(28, int(app.get("widget_corner_size", app.get("corner_size", 22)))))
     blur_enabled = bool(app.get("blur_enabled", True))
     blur_advanced = bool(app.get("blur_advanced", False))
     blur_intensity = max(0, min(100, int(app.get("blur_intensity", 50))))
@@ -443,7 +546,7 @@ def push_shell_appearance(app: dict[str, Any]) -> None:
         f"fact use_custom_accent {use_accent}",
         f"fact use_custom_tint {use_tint}",
         f"fact tint_intensity {tint_intensity}",
-        f"fact corner_override {corner}",
+        f"fact corner_override {widget_corner}",
         f"fact blur_enabled {'true' if blur_enabled else 'false'}",
         f"fact blur_intensity {eff_blur_intensity}",
         f"fact blur_noise {blur_noise}",
@@ -560,6 +663,7 @@ def apply_appearance_patch(app: dict[str, Any], patch: dict[str, Any]) -> None:
     app["font_size"] = max(8, min(20, int(app.get("font_size", 11))))
     app["cursor_size"] = max(16, min(64, int(app.get("cursor_size", 24))))
     app["corner_size"] = max(0, min(28, int(app.get("corner_size", 22))))
+    app["widget_corner_size"] = max(0, min(28, int(app.get("widget_corner_size", app["corner_size"]))))
     app["gaps"] = max(0, min(48, int(app.get("gaps", 10))))
     app["border_size"] = max(0, min(8, int(app.get("border_size", 2))))
     app["blur_enabled"] = bool(app.get("blur_enabled", True))
@@ -599,6 +703,66 @@ def cmd_apply_appearance() -> None:
         "ok": True,
         "appearance": app,
         "compositor": comp_res,
+    }))
+
+
+def push_shell_control_bar(cb: dict[str, Any]) -> None:
+    if not shutil.which("pleamar"):
+        return
+    sanitize_control_bar(cb)
+    cmds = [
+        f"fact pinned {'true' if cb['pinned'] else 'false'}",
+        f"fact intelligent_autohide {'true' if cb['intelligent_autohide'] else 'false'}",
+        f"fact bar_edge {cb['edge']}",
+        f"fact bar_align {cb['align']}",
+        f"fact bar_width_mode {cb['width_mode']}",
+        f"fact bar_width_pct {cb['width_pct']}",
+        f"fact bar_width_px {cb['width_px']}",
+        f"fact bar_edge_gap {cb['edge_gap']}",
+        f"fact bar_window_gap {cb['window_gap']}",
+    ]
+    for expr in cmds:
+        run_cmd(["pleamar", "--say", "saturn", expr], timeout=0.6)
+
+
+def apply_control_bar_patch(cb: dict[str, Any], patch: dict[str, Any]) -> None:
+    for key in DEFAULT_SETTINGS["control_bar"]:
+        if key in patch:
+            cb[key] = patch[key]
+    sanitize_control_bar(cb)
+
+
+def cmd_control_bar_load() -> None:
+    settings = load_settings_dict()
+    print(json.dumps({
+        "ok": True,
+        "control_bar": settings["control_bar"],
+    }))
+
+
+def cmd_apply_control_bar() -> None:
+    raw = sys.stdin.read().strip()
+    try:
+        patch = json.loads(raw) if raw else {}
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return
+    if not isinstance(patch, dict):
+        print(json.dumps({"ok": False, "error": "expected JSON object"}))
+        return
+
+    with latest_request("control_bar", patch) as latest:
+        if not latest:
+            print(json.dumps({"ok": True, "stale": True}))
+            return
+        with settings_update() as current:
+            cb = current["control_bar"]
+            apply_control_bar_patch(cb, patch)
+        push_shell_control_bar(cb)
+
+    print(json.dumps({
+        "ok": True,
+        "control_bar": cb,
     }))
 
 
@@ -2577,6 +2741,10 @@ def main() -> None:
         cmd_load_themes()
     elif cmd == "apply-appearance":
         cmd_apply_appearance()
+    elif cmd == "apply-control-bar":
+        cmd_apply_control_bar()
+    elif cmd == "control-bar-load":
+        cmd_control_bar_load()
     elif cmd == "dynamic-colors":
         mode = sys.argv[2] if len(sys.argv) >= 3 else "dark"
         wp = sys.argv[3] if len(sys.argv) >= 4 else ""

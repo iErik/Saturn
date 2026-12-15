@@ -577,26 +577,41 @@ part SettingsAppearance {
             let gm_r0 = card_head_h
             let gm_r1 = gm_r0 + row_pitch
             let gm_r2 = gm_r1 + row_pitch
-            let gm_card_h = gm_r2 + row_h + 32
+            let gm_r3 = gm_r2 + row_pitch
+            let gm_card_h = gm_r3 + row_h + 32
             SectionCard(card_w, gm_card_h, "CORNERS, GAPS & BORDERS") {
-                // Corner Size (0..28 px)
+                // Widget Corner Size (0..28 px) — Control Bar, Notification Pill & Shell widgets
                 SliderRow(
                     card_w,
                     gm_r0,
                     slider_w,
-                    "Corner Size",
-                    "Rounded window and Shell corners",
+                    "Widget Corner Size",
+                    "Control Bar, notifications & widgets",
+                    widget_corner_norm,
+                    "{widget_corner_size} px",
+                    set_widget_corner_size
+                )
+
+                CardDivider(card_w, gm_r0 + row_h + row_gap / 2)
+
+                // Window Corner Size (0..28 px) — Compositor windows only
+                SliderRow(
+                    card_w,
+                    gm_r1,
+                    slider_w,
+                    "Window Corner Size",
+                    "Compositor windows (Niri / Hyprland)",
                     corner_norm,
                     "{corner_size} px",
                     set_corner_size
                 )
 
-                CardDivider(card_w, gm_r0 + row_h + row_gap / 2)
+                CardDivider(card_w, gm_r1 + row_h + row_gap / 2)
 
                 // Gaps (0..32 px)
                 SliderRow(
                     card_w,
-                    gm_r1,
+                    gm_r2,
                     slider_w,
                     "Gaps",
                     "Spacing between tiled Windows",
@@ -605,12 +620,12 @@ part SettingsAppearance {
                     set_gaps
                 )
 
-                CardDivider(card_w, gm_r1 + row_h + row_gap / 2)
+                CardDivider(card_w, gm_r2 + row_h + row_gap / 2)
 
                 // Border Size (0..6 px)
                 SliderRow(
                     card_w,
-                    gm_r2,
+                    gm_r3,
                     slider_w,
                     "Border Size",
                     "Active Window outline thickness (0 = off)",
@@ -621,7 +636,7 @@ part SettingsAppearance {
 
                 // Compositor sync status / include hint
                 text comp_status_text {
-                    at: card_pad, gm_r2 + row_h + 16
+                    at: card_pad, gm_r3 + row_h + 16
                     anchor: left center
                     width: card_in
                     lines: 1

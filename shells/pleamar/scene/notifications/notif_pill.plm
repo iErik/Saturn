@@ -9,19 +9,19 @@
 
 part NotifPill {
     surface notif_pill {
-        size: 164, 78
+        size: 164, 96
         anchor: bottom_right
         screens: each
         level: top
         reserve: -1
 
         let np_sw = 164
-        let np_sh = 78
+        let np_sh = 96
         let np_here_open = notif_open and notif_screen == screen.index
         let np_morphed = (notif_open or nc_grow > 0.01) and notif_screen == screen.index
         let np_revealed = notif_pill_rev == screen.index
 
-        let np_obstructed = if(daemon_up, strip[screen.index].notif_obstructed, true)
+        let np_obstructed = if(intelligent_autohide, if(daemon_up, strip[screen.index].notif_obstructed, true), true)
         let np_hide = not pinned and np_obstructed
 
         // 0 shown, 1 hidden below the bottom edge (strictly for pin/unpin autohide;
@@ -57,15 +57,16 @@ part NotifPill {
         prop np_w = 48 ~260ms
         follow np_w = np_target_w
 
+        let np_gap = if(is_top, 14, edge_gap_s)
         let np_r = min(pill_corner, pill_h / 2)
-        let np_x = np_sw - 14 - np_w
-        let np_y = np_sh - 14 - pill_h
+        let np_x = np_sw - np_gap - np_w
+        let np_y = np_sh - np_gap - pill_h
         let np_cy = np_y + pill_h / 2
 
         prop np_hover = 0 ~quick
 
         group {
-            move: 0, 74 * np_slide
+            move: 0, (pill_h + np_gap + 22) * np_slide
             opacity: 1 - np_slide
             show: np_slide < 0.99 and not np_morphed
 

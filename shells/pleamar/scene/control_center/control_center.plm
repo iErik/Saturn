@@ -30,30 +30,31 @@ part ControlCenter {
     follow pg_emoji = if(cc_this, if(cc_page == emoji, 1, 0), pg_emoji)
     follow pg_ln = if(cc_this, if(cc_page == launcher, 1, 0), pg_ln)
 
-    // Pages stand on the pill (anchored at their bottom), so a page that is
-    // taller only pushes the glass's top edge up.
-    let cc_bottom = pill_top - 18 + 8 * (1 - grow)
+    // Pages sit 18 px past `pill_attach` (above when on the bottom edge, below
+    // when on the top edge). Columns are anchored at their bottom edge so
+    // taller pages push only the moving far edge of the glass.
+    let cc_bottom = if(is_top, pill_attach + 18 + panel_h - 8 * (1 - grow), pill_attach - 18 + 8 * (1 - grow))
 
-    // The contents wait at their final place, above the pill, and the glass
-    // uncovers them as it grows: they are clipped to the panel's own box (a
-    // little inside its rim) and fade out just under its top edge, so nothing
-    // hangs from that edge, slides with it or shows past the glass. They fade
-    // in across the whole motion and settle the last few pixels upwards.
+    // The contents wait at their final place, and the glass uncovers them as
+    // it grows: they are clipped to the panel's own box (a little inside its
+    // rim) and fade out just under its moving edge, so nothing hangs from that
+    // edge, slides with it or shows past the glass. They fade in across the
+    // whole motion and settle the last few pixels inward.
     group {
-        mask: cx, panel_top + 26 to cx, panel_top + 6
+        mask: cx, if(is_top, panel_box_b - 26, panel_box_t + 26) to cx, if(is_top, panel_box_b - 6, panel_box_t + 6)
         opacity: smooth(0.1, 0.8, grow)
         show: grow > 0.02
         clip inset 4 box {
-            from: cx - panel_box_w / 2, panel_top
-            size: panel_box_w, pill_top - panel_top
+            from: cx - panel_box_w / 2, panel_box_t
+            size: panel_box_w, panel_box_b - panel_box_t
             corner: panel_corner
         }
 
         // The panel's whole glass (see the `away` rule above). Declared
         // before the pages, so their own zones still take the presses.
         zone box cc_area {
-            from: cx - panel_box_w / 2, panel_top
-            size: panel_box_w, pill_top - panel_top
+            from: cx - panel_box_w / 2, panel_box_t
+            size: panel_box_w, panel_box_b - panel_box_t
         }
 
         column cc_main {

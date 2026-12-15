@@ -22,11 +22,11 @@ scene Saturn {
     // part lets clicks through. While pinned, windows keep clear of the pill's
     // strip.
     surface {
-        size: 1120, 560;
-        anchor: bottom;
+        size: full, 560;
+        anchor: bar_edge;
         screens: each;
         level: top;
-        reserve: 62 while pinned
+        reserve: -1
 
         // Only while something is being typed: a Wi-Fi password, Bluetooth
         // pairing code, a new Calendar reminder, an emoji search, or the Launcher.
@@ -76,6 +76,14 @@ scene Saturn {
     fact blur_frost = 30
     fact refraction_intensity = 50
     fact clock_24h = false
+    fact intelligent_autohide = true
+    fact bar_edge: bottom | top = bottom
+    fact bar_align: left | center | right = center
+    fact bar_width_mode: fit | percent | pixels | full = fit
+    fact bar_width_pct = 60
+    fact bar_width_px = 720
+    fact bar_edge_gap = 14
+    fact bar_window_gap = 4
     event next_skin ->
     on next_skin { skin = if(skin == liquid, frosted, if(skin == frosted, classic, liquid)) }
 
@@ -103,7 +111,7 @@ scene Saturn {
     // place (from 0) of the active one (-1 for none), how many dock icons it
     // shows, and whether any Window on its active Workspace overlaps the
     // Control Bar or Notification Pill (drives intelligent auto-hide).
-    model strip max 4 { n: number; active: number = -1; dock_n: number; bar_obstructed: bool = true; notif_obstructed: bool = true }
+    model strip max 4 { n: number; active: number = -1; dock_n: number; out_w: number = 0; bar_obstructed: bool = true; notif_obstructed: bool = true }
 
     // The dock: one icon per Window on each monitor's active Workspace
     // (`scr`), in the order of niri's columns, and whether it has the focus.
@@ -489,15 +497,17 @@ scene Saturn {
     event bt_no ->
 
     // --- Geometry ---------------------------------------------------------
-    // The pill and the Control Center above it are one glass shape, drawn
-    // from these numbers: Pleamar 0.8.11 does not hand a layout's measured
-    // size to shapes in `screens: each` copies, so every piece of the pill has
-    // a fixed width and this adds them up (keep it in step with scene/pill/).
+    // The pill and the Control Center growing out of it are one glass shape,
+    // drawn from these numbers: Pleamar 0.8.11 does not hand a layout's
+    // measured size to shapes in `screens: each` copies, so every piece of
+    // the pill has a fixed width and `Autohide` / `Glass` add them up per
+    // Output copy (keep it in step with scene/pill/).
 
-    let surf_w = 1120
     let surf_h = 560
-    let screen_cx = surf_w / 2
-    let cy = surf_h - 36
+    let is_top = bar_edge == top
+    prop edge_gap_s = 14 ~200ms
+    follow edge_gap_s = clamp(bar_edge_gap, 0, 32)
+    let cy = if(is_top, edge_gap_s + pill_h / 2, surf_h - edge_gap_s - pill_h / 2)
     let slot = 22
 
     // The clock: as wide as its texts measure (pill/clock.plm), the hour and
@@ -511,8 +521,15 @@ scene Saturn {
     let clock_text_w = clock_hour.width + clock_min.width + 5 + max(clock_day.width, if(clock_24h, 0, clock_ampm.width))
     prop clock_w = 80 ~300ms
     follow clock_w = if(clock_hour.width > 0, ceil(clock_text_w), 80)
-    let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
     let bat_w = if(battery.present, 72, 0)
+
+    // Per-Output logical width (`saturn.luau` fills `strip[scr].out_w` from
+    // `saturnctl`, falling back to `screen.width` before the daemon connects).
+    // Explicitly indexing by `screen.index` ensures every `screens: each` copy
+    // computes its own bar width and horizontal alignment independently.
+    let surf_w = if(strip[screen.index].out_w > 0, strip[screen.index].out_w, screen.width)
+    let screen_cx = surf_w / 2
+    let ws_w = if(daemon_up, max(strip[screen.index].n, 1) * slot, 22)
 
     // The pill's two sides. Left: padding (10), pin (30), gap (4), Launcher
     // button (34), gap (4), Settings gear (34), divider (15), Workspaces
@@ -522,18 +539,40 @@ scene Saturn {
     let side_l = 145 + ws_w
     let side_r = 100 + bat_w + clock_w
 
-    // Equal, compact visual gaps (~28 px) on both sides of the dock whenever
-    // windows are open, while `cx` shifts each monitor copy's pill slightly so
-    // its dock stays dead-centre on the screen (`screen_cx`). Computed as a
-    // pure per-screen `let` so `glass.plm` and `pill.plm` always share the
-    // exact same center on every monitor.
+    // Springs whose per-copy `follow` rules come BEFORE anything that reads
+    // them so each monitor copy (`screens: each`) tracks its own dock width
+    // and bar stretch independently.
     let dock_slot = 40
     prop dock_wf = 0 ~280ms
+    follow dock_wf = strip[screen.index].dock_n * dock_slot
     let dock_k = clamp(dock_wf / dock_slot, 0, 1)
     let pad_l = 25
     let pad_r = 40 * dock_k
-    let cx = screen_cx + ((side_r + pad_r) - (side_l + pad_l)) / 2 * dock_k
-    let pill_w = side_l + pad_l + dock_wf + pad_r + side_r
+    let pill_content_w = side_l + pad_l + dock_wf + pad_r + side_r
+
+    // Configurable Control Bar width (Fit / Percent / Pixels / Full) and
+    // horizontal alignment (Left / Center / Right). On the bottom edge, keep
+    // 10 px clearance before the bottom-right Notification Pill; on the top
+    // edge, span edge-to-edge with symmetric 14 px margins.
+    let np_w_target = if(notif_active_n >= 10, 86, if(notif_active_n > 0, 78, 48))
+    prop np_w_bar = 48 ~260ms
+    follow np_w_bar = np_w_target
+    let bar_left_lim = edge_gap_s
+    let bar_right_lim = if(is_top, max(surf_w - edge_gap_s, bar_left_lim + 360), max(surf_w - edge_gap_s - 10 - np_w_bar, bar_left_lim + 360))
+    let bar_max_w = max(bar_right_lim - bar_left_lim, pill_content_w)
+    let bar_raw_w = pick(bar_width_mode, pill_content_w, surf_w * clamp(bar_width_pct, 10, 100) / 100, clamp(bar_width_px, 360, 2560), bar_max_w)
+    let bar_w_goal = clamp(bar_raw_w, pill_content_w, bar_max_w)
+    prop bar_extra = 0 ~240ms
+    follow bar_extra = max(bar_w_goal - pill_content_w, 0)
+    let pill_w = pill_content_w + bar_extra
+
+    prop align_k = 0.5 ~240ms
+    follow align_k = pick(bar_align, 0, 0.5, 1)
+    let cx_min = bar_left_lim + pill_w / 2
+    let cx_max = max(cx_min, bar_right_lim - pill_w / 2)
+    let cx_fit_mid = clamp(screen_cx + ((side_r + pad_r) - (side_l + pad_l)) / 2 * dock_k, cx_min, cx_max)
+    let cx_mid = if(bar_width_mode == fit, cx_fit_mid, clamp(screen_cx, cx_min, cx_max))
+    let cx_pos = if(align_k <= 0.5, mix(cx_min, cx_mid, align_k * 2), mix(cx_mid, cx_max, (align_k - 0.5) * 2))
 
     // The Control Center: at least 300 wide. The pill stretches while it is
     // open to stay wider (glass.plm), so the two meet in two curves.
@@ -553,6 +592,23 @@ scene Saturn {
     include "scene/notifications/notif_pill.plm"
     include "scene/notifications/notif_panel.plm"
 
+    // Transparent exclusive-zone strut surface for dynamic spacing between the
+    // pinned Control Bar and tiled Windows: `wlr-layer-shell` adds the anchored
+    // edge's `margin` to a positive `reserve: 1`, yielding an exact live strip
+    // of `bar_edge_gap + 44 + bar_window_gap` px without recreating surfaces.
+    let strut_m = max(round(clamp(bar_edge_gap, 0, 32)) + 44 + round(clamp(bar_window_gap, 0, 32)) - 1, 0)
+    let strut_top = if(is_top, strut_m, 0)
+    let strut_bot = if(is_top, 0, strut_m)
+    surface bar_strut {
+        size: full, 1
+        anchor: bar_edge
+        screens: each
+        level: bottom
+        reserve: 1
+        margin: strut_top, 0, strut_bot, 0
+        open: pinned
+    }
+
     // Full-screen transparent click-outside backdrop opened ONLY while the
     // Control Center, Toolbar, or Notification Center is open (and NOT while
     // the Color Picker is open). Cuts out the exact active panel surface
@@ -567,10 +623,9 @@ scene Saturn {
         open: ((cc_open or toolbar_open) and not picker_open) or notif_open
         let dm_w = dismiss.width
         let dm_h = dismiss.height
-        let dm_hole_w = min(surf_w, dm_w)
         let dm_hole_h = min(surf_h, dm_h)
-        let dm_side_w = max((dm_w - dm_hole_w) / 2, 0)
-        let dm_top_h = max(dm_h - dm_hole_h, 0)
+        let dm_cc_gap_h = max(dm_h - dm_hole_h, 0)
+        let dm_cc_gap_y = if(is_top, dm_hole_h, 0)
         let dm_cc_on_this = (cc_here or toolbar_here) and not notif_open
 
         let dm_nhole_w = min(564, dm_w)
@@ -587,23 +642,23 @@ scene Saturn {
             agent: hidden
         }
         zone box dm_top {
-            from: 0, 0
-            size: dm_w, dm_top_h
-            active: dm_cc_on_this and dm_top_h > 0
+            from: 0, dm_cc_gap_y
+            size: dm_w, dm_cc_gap_h
+            active: dm_cc_on_this and dm_cc_gap_h > 0
             label: "Close panel"
             agent: hidden
         }
         zone box dm_left {
-            from: 0, dm_top_h
-            size: dm_side_w, dm_hole_h
-            active: dm_cc_on_this and dm_side_w > 0
+            from: 0, 0
+            size: 0, 0
+            active: false
             label: "Close panel"
             agent: hidden
         }
         zone box dm_right {
-            from: dm_w - dm_side_w, dm_top_h
-            size: dm_side_w, dm_hole_h
-            active: dm_cc_on_this and dm_side_w > 0
+            from: 0, 0
+            size: 0, 0
+            active: false
             label: "Close panel"
             agent: hidden
         }

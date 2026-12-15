@@ -7,20 +7,26 @@
 // is measured in time, not in force.)
 
 part Autohide {
-    // Intelligent auto-hide: when unpinned, hide only while a Window on this
-    // monitor's active Workspace overlaps the pill (empty desktop or clear
-    // floating Windows keep the pill visible). Falls back to hiding when
-    // saturnctl is not connected.
-    let bar_obstructed = if(daemon_up, strip[screen.index].bar_obstructed, true)
+    // Intelligent auto-hide: when unpinned and enabled, hide only while a
+    // Window on this monitor's active Workspace overlaps the pill (empty
+    // desktop or clear floating Windows keep the pill visible). When disabled,
+    // or when saturnctl is disconnected, unpinned always hides.
+    let bar_obstructed = if(intelligent_autohide, if(daemon_up, strip[screen.index].bar_obstructed, true), true)
     let bar_hide = not pinned and bar_obstructed
 
     // 0 shown, 1 hidden: each monitor copy its own.
     prop slide = 0 ~280ms
     follow slide = if(not bar_hide or revealed == screen.index or cc_here or toolbar_here, 0, 1)
 
-    // The bottom edge. `charge` fills while the pointer stays on it; the rule
-    // below reveals the pill when it is full (keep the two times equal).
-    zone box edge { from: 0, surf_h - 6; size: surf_w, 6; active: bar_hide }
+    // The trigger edge (bottom or top). `charge` fills while the pointer stays
+    // on it; the rule below reveals the pill when it is full (keep the two
+    // times equal). On the bottom edge, stay clear of the bottom-right
+    // Notification Pill's 116 px trigger.
+    let edge_right_pad = if(is_top, 0, edge_gap_s + 102)
+    let edge_w = min(max(pill_w, 420), max(surf_w - edge_right_pad, 200))
+    let edge_x = clamp(cx_pos - edge_w / 2, 0, max(surf_w - edge_right_pad - edge_w, 0))
+    let edge_y = if(is_top, 0, surf_h - 6)
+    zone box edge { from: edge_x, edge_y; size: edge_w, 6; active: bar_hide }
     prop charge = 0 ~450ms
     follow charge = if(edge.hover > 0.5, 1, 0)
     on hover edge for 450ms while bar_hide { revealed = screen.index }
@@ -28,16 +34,18 @@ part Autohide {
     on away edge, pill, toolbar, picker_area, ln_floor, cc_area, cc_main, cc_wifi, cc_bt, cc_clip, cc_cal, cc_emoji, cc_ln for 800ms while revealed == screen.index { revealed = -1 }
 
     // The line: a faint track, and the part already charged drawn over it,
-    // growing from the middle and rising a little, like something being pushed.
+    // growing from the middle and pushing inward from the screen edge.
     group {
         opacity: slide
         show: slide > 0.01
-        box { at: screen_cx, surf_h - 4; size: 36 + 44 * charge, 4; corner: 2; color: ink_faint }
-        box { at: screen_cx, surf_h - 4 - 2 * charge; size: (36 + 44 * charge) * charge, 4; corner: 2; color: ink; opacity: charge }
+        let ind_y = if(is_top, 4, surf_h - 4)
+        let ind_dy = if(is_top, 2 * charge, -2 * charge)
+        box { at: cx_pos, ind_y; size: 36 + 44 * charge, 4; corner: 2; color: ink_faint }
+        box { at: cx_pos, ind_y + ind_dy; size: (36 + 44 * charge) * charge, 4; corner: 2; color: ink; opacity: charge }
     }
 
     group {
-        move: 0, 90 * slide
+        move: 0, if(is_top, -(60 + edge_gap_s), 60 + edge_gap_s) * slide
         show: slide < 0.99
         // Catch clicks on the empty area of the surface around the glass while
         // Control Center or Toolbar is open (disabled while Color Picker is open).
@@ -54,14 +62,14 @@ part Autohide {
         // when a popover is open AND feeds `glass_hover` for smooth
         // pointer-tracking specular reflections in rim_light.wgsl.
         zone box pill_body_hit {
-            from: g_l, pill_top
-            size: g_r - g_l, g_b - pill_top
+            from: g_l, g_t
+            size: g_r - g_l, g_b - g_t
             corner: pill_r
             agent: hidden
         }
         zone box panel_body_hit {
-            from: p_l, panel_top
-            size: panel_box_w, max(pill_top - panel_top, 1)
+            from: p_l, panel_box_t
+            size: panel_box_w, max(panel_box_b - panel_box_t, 1)
             corner: panel_corner
             active: grow > 0.02
             agent: hidden

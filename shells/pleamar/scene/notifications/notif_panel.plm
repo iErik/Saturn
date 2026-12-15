@@ -35,7 +35,7 @@ part NotifPanel {
         let nc_card_hi = if(light_mode, #00000018, #ffffff1a)
         let nc_btn_bg = if(light_mode, #00000012, #ffffff16)
         let nc_btn_hi = if(light_mode, #00000020, #ffffff26)
-        let nc_inner_r = max(card_corner - 6, 12)
+        let nc_inner_r = clamp(card_corner - 6, 0, 18)
 
         let nc_max_h = 608
         let nc_hist_bar_h = if(notif_tab == history, 28, 0)
@@ -54,10 +54,11 @@ part NotifPanel {
         let nc_pill_has_badge = notif_active_n > 0
         let nc_pill_w = if(notif_active_n >= 10, 86, if(nc_pill_has_badge, 78, 48))
 
+        let nc_gap = if(is_top, 14, edge_gap_s)
         let nc_wide = 1 - (1 - nc_grow) * (1 - nc_grow)
         let nc_base_w = mix(nc_pill_w, nc_w + nt_w, nc_wide)
-        let nc_r = np_w_s - 14
-        let nc_b = np_h_s - 14
+        let nc_r = np_w_s - nc_gap
+        let nc_b = np_h_s - nc_gap
         let nt_l = nc_r - nc_base_w
         let nt_t = nc_b - nt_h
         let nt_r = min(pill_corner, nt_h / 2)
@@ -66,7 +67,7 @@ part NotifPanel {
         let nc_p_h = max(nc_h - nt_h, 0) * nc_grow
         let nc_t = nt_t - nc_p_h
         let nc_cur_h = nc_b - nc_t
-        let nt_f = min(16, nc_p_h / 2)
+        let nt_f = min(min(16, card_corner), nc_p_h / 2)
         let nc_tl_r = min(card_corner, nc_p_h / 2)
         let nc_tr_r = min(mix(nt_r, card_corner, nc_grow), nc_cur_h / 2)
         let nc_p_l = max(nc_r - nc_w, nt_l + nt_r + nt_f)
@@ -81,7 +82,7 @@ part NotifPanel {
 
         // Live popups dynamic baseline above the bottom-right Pill.
         prop toast_base_y = 612 ~280ms
-        follow toast_base_y = if(pinned or notif_pill_rev == notif_screen, np_h_s - 68, np_h_s - 14)
+        follow toast_base_y = if(pinned or notif_pill_rev == notif_screen, np_h_s - nc_gap - pill_h - 10, np_h_s - 14)
 
         event seek_notif(v)
         on seek_notif(v) { notif_scroll.scroll: v }

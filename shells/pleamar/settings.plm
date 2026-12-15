@@ -84,11 +84,12 @@ scene SaturnSettings {
     figure ic_bluetooth = file "icons/bluetooth.svg"
     figure ic_command = file "settings/icons/command.svg"
     figure ic_volume = file "icons/volume-2.svg"
+    figure ic_panel_bottom = file "settings/icons/panel-bottom.svg"
 
     // --- Navigation & search state ----------------------------------------
     fact ui_ready = true
     fact scene_shown = true
-    fact page: home | appearance | wallpaper | display | apps | keybindings | location | power | services | about = home
+    fact page: home | appearance | control_bar | wallpaper | display | apps | keybindings | location | power | services | about = home
     text header_title = "Settings"
     text home_eyebrow = "ALL SETTINGS"
     text search_q = ""
@@ -115,6 +116,8 @@ scene SaturnSettings {
     fact cursor_size_norm = 0.1667
     fact corner_size = 22
     fact corner_norm = 0.7857
+    fact widget_corner_size = 22
+    fact widget_corner_norm = 0.7857
     fact gaps = 10
     fact gaps_norm = 0.3125
     fact border_size = 2
@@ -145,7 +148,7 @@ scene SaturnSettings {
     text comp_status_text = "Changes sync live to Pleamar Shell, GTK, and Compositor"
 
     // --- Tile Grid model --------------------------------------------------
-    model tiles max 16 {
+    model tiles max 20 {
         key: text
         icon_id: number
         title: text
@@ -155,7 +158,38 @@ scene SaturnSettings {
         cb: number
         upcoming: bool = false
     }
-    fact tile_count = 16
+    fact tile_count = 17
+
+    // --- Control Bar page state -------------------------------------------
+    fact cb_pinned = true
+    fact cb_intelligent_autohide = true
+    fact cb_edge_top = false
+    fact cb_align_idx = 1
+    fact cb_width_mode = 0
+    fact cb_width_pct = 60
+    fact cb_width_pct_norm = 0.5556
+    fact cb_width_px = 720
+    fact cb_width_px_norm = 0.1636
+    fact cb_edge_gap = 14
+    fact cb_edge_gap_norm = 0.4375
+    fact cb_window_gap = 4
+    fact cb_window_gap_norm = 0.125
+    text cb_hide_status = "Currently pinned — unpin here or from the Control Bar to use auto-hide"
+    text cb_preview_badge = "BOTTOM · CENTER · FIT"
+    text cb_width_hint = "Extra space spreads evenly around the centered dock and clamps per Output"
+    text cb_spacing_status = "Reserved strip when pinned: 62 px (14 px edge + 44 px bar + 4 px window)"
+    model cb_align_opts max 3 {
+        key: text
+        label: text
+        pw: number = 64
+        active: bool = false
+    }
+    model cb_width_modes max 4 {
+        key: text
+        label: text
+        pw: number = 64
+        active: bool = false
+    }
 
     // --- Appearance swatch models -----------------------------------------
     model accent_swatches max 9 {
@@ -412,6 +446,7 @@ scene SaturnSettings {
     event set_font_size(v) ->
     event set_cursor_size(v) ->
     event set_corner_size(v) ->
+    event set_widget_corner_size(v) ->
     event set_gaps(v) ->
     event set_border_size(v) ->
     event toggle_blur_enabled ->
@@ -423,6 +458,15 @@ scene SaturnSettings {
     event set_blur_passes(v) ->
     event set_blur_offset(v) ->
     event set_blur_saturation(v) ->
+    event cb_toggle_pinned ->
+    event cb_toggle_intelligent ->
+    event cb_set_edge(idx) ->
+    event cb_pick_align(i) ->
+    event cb_pick_width_mode(i) ->
+    event cb_set_width_pct(v) ->
+    event cb_set_width_px(v) ->
+    event cb_set_edge_gap(v) ->
+    event cb_set_window_gap(v) ->
     event open_picker(kind) ->
     event close_picker ->
     event pick_option(i) ->
@@ -483,6 +527,7 @@ scene SaturnSettings {
 
     prop pg_home = 1 ~220ms
     prop pg_appear = 0 ~220ms
+    prop pg_cb = 0 ~220ms
     prop pg_wall = 0 ~220ms
     prop pg_disp = 0 ~220ms
     prop pg_apps = 0 ~220ms
@@ -493,6 +538,7 @@ scene SaturnSettings {
     prop pg_about = 0 ~220ms
     follow pg_home = if(page == home, 1, 0)
     follow pg_appear = if(page == appearance, 1, 0)
+    follow pg_cb = if(page == control_bar, 1, 0)
     follow pg_wall = if(page == wallpaper, 1, 0)
     follow pg_disp = if(page == display, 1, 0)
     follow pg_apps = if(page == apps, 1, 0)
@@ -690,6 +736,7 @@ scene SaturnSettings {
         // 3. Content Pages
         include "settings/home.plm"
         include "settings/appearance.plm"
+        include "settings/control_bar.plm"
         include "settings/wallpaper.plm"
         include "settings/display.plm"
         include "settings/apps.plm"

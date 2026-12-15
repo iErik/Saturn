@@ -362,6 +362,7 @@ function publish_workspaces()
 			n = 0,
 			active = -1,
 			dock_n = docks[i],
+			out_w = 0,
 			bar_obstructed = false,
 			notif_obstructed = false,
 		}
@@ -398,22 +399,47 @@ function publish_workspaces()
 	local np_n = tonumber(fact.notif_active_n) or 0
 	local np_w = if np_n >= 10 then 86 elseif np_n > 0 then 78 else 48
 	local bat_w = if battery_present then 72 else 0
+	local is_top = (fact.bar_edge == "top")
+	local align = fact.bar_align
+	local w_mode = fact.bar_width_mode
+	local w_pct = math.clamp(tonumber(fact.bar_width_pct) or 60, 10, 100)
+	local w_px = math.clamp(tonumber(fact.bar_width_px) or 720, 360, 2560)
+	local edge_gap = math.clamp(tonumber(fact.bar_edge_gap) or 14, 0, 32)
+	local np_gap = if is_top then 14 else edge_gap
 	for i = 1, MAX_SCREENS do
 		local scr = i - 1
 		local sz = output_size[scr]
 		if sz then
 			local strip = strips[i]
+			strip.out_w = sz.w
 			local ws_w = math.max(strip.n, 1) * 22
 			local side_l = 145 + ws_w
 			local side_r = 100 + bat_w + 84
-			local dock_wf = strip.dock_n * 34
+			local dock_wf = strip.dock_n * 40
 			local dock_k = if strip.dock_n > 0 then 1 else 0
-			local pad_r = 13 * dock_k
-			local pill_w = side_l + dock_wf + pad_r + side_r
-			local cx = sz.w / 2 + ((side_r + pad_r) - side_l) / 2 * dock_k
-			local top = sz.h - 58 -- 44px pill height + 14px bottom margin
-			bar_rects[scr] = { l = cx - pill_w / 2 - 4, r = cx + pill_w / 2 + 4, t = top, b = sz.h }
-			notif_rects[scr] = { l = sz.w - 14 - np_w - 4, r = sz.w, t = top, b = sz.h }
+			local pad_l = 25
+			local pad_r = 40 * dock_k
+			local content_w = side_l + pad_l + dock_wf + pad_r + side_r
+			local left_lim = edge_gap
+			local right_lim = if is_top
+				then math.max(sz.w - edge_gap, left_lim + 360)
+				else math.max(sz.w - edge_gap - 10 - np_w, left_lim + 360)
+			local max_w = math.max(right_lim - left_lim, content_w)
+			local raw_w = if w_mode == "percent" then (sz.w * w_pct / 100)
+				elseif w_mode == "pixels" then w_px
+				elseif w_mode == "full" then max_w
+				else content_w
+			local pill_w = math.clamp(raw_w, content_w, max_w)
+			local cx_min = left_lim + pill_w / 2
+			local cx_max = math.max(cx_min, right_lim - pill_w / 2)
+			local cx_fit = sz.w / 2 + ((side_r + pad_r) - (side_l + pad_l)) / 2 * dock_k
+			local cx_mid = if w_mode == "fit" then math.clamp(cx_fit, cx_min, cx_max) else math.clamp(sz.w / 2, cx_min, cx_max)
+			local cx = if align == "left" then cx_min elseif align == "right" then cx_max else cx_mid
+			local bar_t = if is_top then 0 else (sz.h - edge_gap - 44)
+			local bar_b = if is_top then (edge_gap + 44) else sz.h
+			local notif_t = sz.h - np_gap - 44 -- Notification Pill stays bottom-right
+			bar_rects[scr] = { l = cx - pill_w / 2 - 4, r = cx + pill_w / 2 + 4, t = bar_t, b = bar_b }
+			notif_rects[scr] = { l = sz.w - np_gap - np_w - 4, r = sz.w, t = notif_t, b = sz.h }
 		end
 	end
 
@@ -2040,11 +2066,43 @@ end
 if type(saved.notif_dnd) == "boolean" then
 	fact.notif_dnd = saved.notif_dnd
 end
+if type(saved.intelligent_autohide) == "boolean" then
+	fact.intelligent_autohide = saved.intelligent_autohide
+end
+if saved.bar_edge == "bottom" or saved.bar_edge == "top" then
+	fact.bar_edge = saved.bar_edge
+end
+if saved.bar_align == "left" or saved.bar_align == "center" or saved.bar_align == "right" then
+	fact.bar_align = saved.bar_align
+end
+if saved.bar_width_mode == "fit" or saved.bar_width_mode == "percent" or saved.bar_width_mode == "pixels" or saved.bar_width_mode == "full" then
+	fact.bar_width_mode = saved.bar_width_mode
+end
+if type(saved.bar_width_pct) == "number" then
+	fact.bar_width_pct = math.clamp(saved.bar_width_pct, 10, 100)
+end
+if type(saved.bar_width_px) == "number" then
+	fact.bar_width_px = math.clamp(saved.bar_width_px, 360, 2560)
+end
+if type(saved.bar_edge_gap) == "number" then
+	fact.bar_edge_gap = math.clamp(saved.bar_edge_gap, 0, 32)
+end
+if type(saved.bar_window_gap) == "number" then
+	fact.bar_window_gap = math.clamp(saved.bar_window_gap, 0, 32)
+end
 
 local function save_settings()
 	sys.call("files.write", SETTINGS, {
 		skin = fact.skin,
 		pinned = fact.pinned,
+		intelligent_autohide = fact.intelligent_autohide,
+		bar_edge = fact.bar_edge,
+		bar_align = fact.bar_align,
+		bar_width_mode = fact.bar_width_mode,
+		bar_width_pct = fact.bar_width_pct,
+		bar_width_px = fact.bar_width_px,
+		bar_edge_gap = fact.bar_edge_gap,
+		bar_window_gap = fact.bar_window_gap,
 		light_mode = fact.light_mode,
 		use_custom_accent = fact.use_custom_accent,
 		accent_r = fact.accent_r,
@@ -2069,6 +2127,41 @@ end
 
 on("fact:skin", save_settings)
 on("fact:pinned", save_settings)
+on("fact:intelligent_autohide", save_settings)
+on("fact:bar_edge", function()
+	save_settings()
+	moving(true)
+	publish_workspaces()
+end)
+on("fact:bar_align", function()
+	save_settings()
+	moving(true)
+	publish_workspaces()
+end)
+on("fact:bar_width_mode", function()
+	save_settings()
+	moving(true)
+	publish_workspaces()
+end)
+on("fact:bar_width_pct", function()
+	save_settings()
+	moving(true)
+	publish_workspaces()
+end)
+on("fact:bar_width_px", function()
+	save_settings()
+	moving(true)
+	publish_workspaces()
+end)
+on("fact:bar_edge_gap", function()
+	save_settings()
+	moving(true)
+	publish_workspaces()
+end)
+on("fact:bar_window_gap", function()
+	save_settings()
+	publish_workspaces()
+end)
 on("fact:light_mode", save_settings)
 on("fact:use_custom_accent", save_settings)
 on("fact:accent_r", save_settings)

@@ -1,0 +1,461 @@
+// Control Bar settings page:
+//   * Pin Control Bar (synced with the pill's pin button)
+//   * Intelligent Auto-hide (dodge overlapping windows vs. always hide when unpinned,
+//     governing both the Control Bar and the bottom-right Notification Pill)
+//   * Screen Edge (Bottom / Top), Horizontal Alignment (Left / Center / Right),
+//     and Width mode (Fit / Percent / Pixels / Full) with live monitor preview
+//   * Spacing between Control Bar and screen edge, and between Control Bar and Windows
+
+part SettingsControlBar {
+    let cb_top = header_h + page_top_gap
+    let cb_h = max(h - cb_top - page_bottom_pad, 120)
+    let cb_cw = min(w - page_pad_x * 2, card_max_w)
+    let cb_in = cb_cw - card_pad * 2
+    let cb_slider_w = clamp(cb_in - 270, 140, 260)
+
+    event seek_cb(v)
+    on seek_cb(v) { cb_scroll.scroll: v }
+
+    group {
+        show: pg_cb > 0.01
+        opacity: pg_cb
+        move: (1 - pg_cb) * 20, 0
+
+        column cb_scroll {
+            at: scrollbar_gutter, cb_top
+            gap: card_gap
+            align: center
+            view: w - scrollbar_gutter * 2, cb_h
+            step: scroll_step
+
+            // =================================================================
+            // CARD 1: Visibility & Auto-hide
+            // =================================================================
+            let cb_v_r0 = card_head_h
+            let cb_v_r1 = cb_v_r0 + row_pitch
+            let cb_v_card_h = cb_v_r1 + row_h + 30
+            SectionCard(cb_cw, cb_v_card_h, "VISIBILITY & AUTO-HIDE") {
+                SwitchRow(
+                    cb_cw,
+                    cb_v_r0,
+                    "Pin Control Bar",
+                    if(cb_edge_top, "Keep the Control Bar visible and reserve top space", "Keep the Control Bar visible and reserve bottom space"),
+                    cb_pinned,
+                    cb_toggle_pinned
+                )
+
+                CardDivider(cb_cw, cb_v_r0 + row_h + row_gap / 2)
+
+                SwitchRow(
+                    cb_cw,
+                    cb_v_r1,
+                    "Intelligent Auto-hide",
+                    if(
+                        cb_intelligent_autohide,
+                        "When unpinned, only hide if a window overlaps the bar or notifications",
+                        "When unpinned, always hide the bar and notification pill"
+                    ),
+                    cb_intelligent_autohide,
+                    cb_toggle_intelligent
+                )
+
+                text cb_hide_status {
+                    at: card_pad, cb_v_r1 + row_h + 15
+                    anchor: left center
+                    width: cb_in
+                    lines: 1
+                    size: 11
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+            }
+
+            // =================================================================
+            // CARD 2: Position, Alignment & Width
+            // =================================================================
+            let cb_w_r0 = card_head_h
+            let cb_w_r1 = cb_w_r0 + row_pitch
+            let cb_w_r2 = cb_w_r1 + row_pitch
+            let cb_w_r3 = cb_w_r2 + row_pitch
+            let cb_w_has_slider = (cb_width_mode == 1) or (cb_width_mode == 2)
+            let cb_pv_h = 84
+            let cb_pv_y = if(cb_w_has_slider, cb_w_r3 + row_h + 10, cb_w_r2 + row_h + 10)
+            let cb_w_card_h = cb_pv_y + cb_pv_h + 32
+            SectionCard(cb_cw, cb_w_card_h, "POSITION & WIDTH") {
+                // Row 1: Screen Edge (Bottom / Top)
+                text "Screen Edge" {
+                    at: card_pad, cb_w_r0 + 17
+                    anchor: left center
+                    size: 13.5
+                    weight: 500
+                    family: "Geist"
+                    color: ink
+                }
+                text "Place the Control Bar along the bottom or top" {
+                    at: card_pad, cb_w_r0 + 35
+                    anchor: left center
+                    size: 11.5
+                    family: "Geist"
+                    color: ink_dim
+                }
+                SegmentedControl(
+                    cb_cw - card_pad - 172,
+                    cb_w_r0 + 10,
+                    172,
+                    32,
+                    cb_edge_top,
+                    "Bottom",
+                    "Top",
+                    "Place Control Bar at bottom edge",
+                    "Place Control Bar at top edge",
+                    page == control_bar and not modal_open,
+                    cb_set_edge,
+                    text_size: 12,
+                    bold_active: true
+                )
+
+                CardDivider(cb_cw, cb_w_r0 + row_h + row_gap / 2)
+
+                // Row 2: Horizontal Alignment (Left / Center / Right)
+                text "Alignment" {
+                    at: card_pad, cb_w_r1 + 17
+                    anchor: left center
+                    size: 13.5
+                    weight: 500
+                    family: "Geist"
+                    color: ink
+                }
+                text "Align the Control Bar horizontally along the edge" {
+                    at: card_pad, cb_w_r1 + 35
+                    anchor: left center
+                    size: 11.5
+                    family: "Geist"
+                    color: ink_dim
+                }
+                row {
+                    at: cb_cw - card_pad, cb_w_r1 + 26
+                    anchor: right center
+                    gap: 6
+                    for opt in cb_align_opts key opt.key {
+                        ChoicePill(
+                            opt.pw,
+                            opt.label,
+                            opt.active,
+                            page == control_bar and not modal_open,
+                            cb_pick_align,
+                            opt.index
+                        )
+                    }
+                }
+
+                CardDivider(cb_cw, cb_w_r1 + row_h + row_gap / 2)
+
+                // Row 3: Width Mode selector
+                text "Bar Width" {
+                    at: card_pad, cb_w_r2 + 17
+                    anchor: left center
+                    size: 13.5
+                    weight: 500
+                    family: "Geist"
+                    color: ink
+                }
+                text "Choose how wide the Control Bar spans" {
+                    at: card_pad, cb_w_r2 + 35
+                    anchor: left center
+                    size: 11.5
+                    family: "Geist"
+                    color: ink_dim
+                }
+                row {
+                    at: cb_cw - card_pad, cb_w_r2 + 26
+                    anchor: right center
+                    gap: 6
+                    for opt in cb_width_modes key opt.key {
+                        ChoicePill(
+                            opt.pw,
+                            opt.label,
+                            opt.active,
+                            page == control_bar and not modal_open,
+                            cb_pick_width_mode,
+                            opt.index
+                        )
+                    }
+                }
+
+                // Row 4 (conditional): Percent or Pixels slider
+                group {
+                    show: cb_w_has_slider
+                    CardDivider(cb_cw, cb_w_r2 + row_h + row_gap / 2)
+
+                    group {
+                        show: cb_width_mode == 1
+                        SliderRow(
+                            cb_cw,
+                            cb_w_r3,
+                            cb_slider_w,
+                            "Width (% of Output)",
+                            "Percentage of each Output's width",
+                            cb_width_pct_norm,
+                            "{cb_width_pct}%",
+                            cb_set_width_pct
+                        )
+                    }
+
+                    group {
+                        show: cb_width_mode == 2
+                        SliderRow(
+                            cb_cw,
+                            cb_w_r3,
+                            cb_slider_w,
+                            "Fixed Width",
+                            "Target width in pixels (360–2560)",
+                            cb_width_px_norm,
+                            "{cb_width_px}px",
+                            cb_set_width_px
+                        )
+                    }
+                }
+
+                // Live miniature monitor preview (glides across edge, alignment, width & spacing)
+                let cb_pv_x = card_pad
+                let cb_pv_w = cb_in
+                let cb_pv_np_w = 22
+                let cb_pv_np_h = 14
+
+                prop cb_pv_eg_s = 5 ~200ms
+                follow cb_pv_eg_s = clamp(cb_edge_gap, 0, 32) * 0.34
+                prop cb_pv_wg_s = 2 ~200ms
+                follow cb_pv_wg_s = clamp(cb_window_gap, 0, 32) * 0.34
+                prop cb_pv_pin_s = 1 ~200ms
+                follow cb_pv_pin_s = if(cb_pinned, 1, 0)
+
+                let cb_pv_side_pad = max(cb_pv_eg_s, 3)
+                let cb_pv_left_lim = cb_pv_side_pad
+                let cb_pv_right_lim = if(cb_edge_top, cb_pv_w - cb_pv_side_pad, cb_pv_w - cb_pv_side_pad - cb_pv_np_w - 6)
+                let cb_pv_avail = max(cb_pv_right_lim - cb_pv_left_lim, 160)
+                let cb_pv_fit_w = clamp(cb_pv_avail * 0.36, 148, 210)
+                let cb_pv_target_w = if(
+                    cb_width_mode == 0,
+                    cb_pv_fit_w,
+                    if(
+                        cb_width_mode == 1,
+                        clamp(cb_pv_w * (cb_width_pct / 100), cb_pv_fit_w, cb_pv_avail),
+                        if(
+                            cb_width_mode == 2,
+                            clamp(cb_pv_w * (cb_width_px / 1920), cb_pv_fit_w, cb_pv_avail),
+                            cb_pv_avail
+                        )
+                    )
+                )
+                prop cb_pv_bar_w = 180 ~220ms
+                follow cb_pv_bar_w = cb_pv_target_w
+
+                prop cb_pv_edge_k = 0 ~220ms
+                follow cb_pv_edge_k = if(cb_edge_top, 1, 0)
+
+                prop cb_pv_align_k = 0.5 ~220ms
+                follow cb_pv_align_k = clamp(cb_align_idx / 2, 0, 1)
+
+                let cb_pv_cx_min = cb_pv_left_lim + cb_pv_bar_w / 2
+                let cb_pv_cx_max = max(cb_pv_cx_min, cb_pv_right_lim - cb_pv_bar_w / 2)
+                let cb_pv_cx_mid = clamp(cb_pv_w / 2, cb_pv_cx_min, cb_pv_cx_max)
+                let cb_pv_bar_cx = if(
+                    cb_pv_align_k <= 0.5,
+                    mix(cb_pv_cx_min, cb_pv_cx_mid, cb_pv_align_k * 2),
+                    mix(cb_pv_cx_mid, cb_pv_cx_max, (cb_pv_align_k - 0.5) * 2)
+                )
+                let cb_pv_bar_l = cb_pv_x + cb_pv_bar_cx - cb_pv_bar_w / 2
+                let cb_pv_bar_r = cb_pv_x + cb_pv_bar_cx + cb_pv_bar_w / 2
+                let cb_pv_bar_cy_bot = cb_pv_y + cb_pv_h - cb_pv_eg_s - 9
+                let cb_pv_bar_cy_top = cb_pv_y + cb_pv_eg_s + 9
+                let cb_pv_bar_cy = mix(cb_pv_bar_cy_bot, cb_pv_bar_cy_top, cb_pv_edge_k)
+                let cb_pv_np_gap = if(cb_edge_top, 5, cb_pv_eg_s)
+                let cb_pv_np_cy = cb_pv_y + cb_pv_h - cb_pv_np_gap - 9
+
+                // Mock tiled Window rectangle visualizing the reserved strip & window spacing
+                let cb_pv_res = (cb_pv_eg_s + 18 + cb_pv_wg_s + 4) * cb_pv_pin_s
+                let cb_pv_win_t = cb_pv_y + 6 + cb_pv_res * cb_pv_edge_k
+                let cb_pv_win_b = cb_pv_y + cb_pv_h - 6 - cb_pv_res * (1 - cb_pv_edge_k)
+                let cb_pv_win_h = max(cb_pv_win_b - cb_pv_win_t, 20)
+                let cb_pv_win_w = if(cb_edge_top, cb_pv_w - 16 - cb_pv_np_w - 8, cb_pv_w - 16)
+
+                // Preview monitor frame
+                box {
+                    from: cb_pv_x, cb_pv_y
+                    size: cb_pv_w, cb_pv_h
+                    corner: 12
+                    color: veil
+                }
+                box {
+                    from: cb_pv_x + 0.5, cb_pv_y + 0.5
+                    size: cb_pv_w - 1, cb_pv_h - 1
+                    corner: 12
+                    stroke: 1
+                    color: card_border
+                }
+
+                // Subtle mock tiled Window showing clearance and window corner radius independently
+                let cb_pv_win_rad = clamp(corner_size * 7 / 22, 0, 7)
+                let cb_pv_bar_rad = clamp(widget_corner_size * 9 / 22, 0, 9)
+                let cb_pv_np_rad = clamp(widget_corner_size * 7 / 22, 0, 7)
+                box {
+                    from: cb_pv_x + 8, cb_pv_win_t
+                    size: cb_pv_win_w, cb_pv_win_h
+                    corner: cb_pv_win_rad
+                    color: card_bg
+                }
+                box {
+                    from: cb_pv_x + 8.5, cb_pv_win_t + 0.5
+                    size: cb_pv_win_w - 1, cb_pv_win_h - 1
+                    corner: cb_pv_win_rad
+                    stroke: 1
+                    color: card_border
+                    opacity: 70%
+                }
+
+                // Preview mode caption (sits cleanly inside the mock window away from the bar)
+                text cb_preview_badge {
+                    at: cb_pv_x + 16, cb_pv_win_t + 12
+                    anchor: left center
+                    size: 9.5
+                    weight: 600
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+
+                // Miniature Control Bar pill
+                box {
+                    from: cb_pv_bar_l, cb_pv_bar_cy - 9
+                    size: cb_pv_bar_w, 18
+                    corner: cb_pv_bar_rad
+                    color: accent_soft
+                }
+                box {
+                    from: cb_pv_bar_l + 0.5, cb_pv_bar_cy - 8.5
+                    size: cb_pv_bar_w - 1, 17
+                    corner: cb_pv_bar_rad
+                    stroke: 1
+                    color: accent
+                    opacity: 72%
+                }
+
+                // Left cluster (pinned to left edge of bar)
+                box { at: cb_pv_bar_l + 13, cb_pv_bar_cy; size: 12, 5; corner: 2.5; color: ink; opacity: 55% }
+                ellipse { at: cb_pv_bar_l + 26, cb_pv_bar_cy; radius: 2.5; color: ink; opacity: 40% }
+                ellipse { at: cb_pv_bar_l + 34, cb_pv_bar_cy; radius: 2.5; color: ink; opacity: 40% }
+
+                // Center Dock cluster (stays dead-center inside the bar)
+                let cb_pv_dock_cx = cb_pv_x + cb_pv_bar_cx
+                box { at: cb_pv_dock_cx - 18, cb_pv_bar_cy; size: 9, 9; corner: 3; color: accent; opacity: 80% }
+                box { at: cb_pv_dock_cx - 6, cb_pv_bar_cy; size: 9, 9; corner: 3; color: accent; opacity: 60% }
+                box { at: cb_pv_dock_cx + 6, cb_pv_bar_cy; size: 9, 9; corner: 3; color: accent; opacity: 60% }
+                box { at: cb_pv_dock_cx + 18, cb_pv_bar_cy; size: 9, 9; corner: 3; color: accent; opacity: 80% }
+
+                // Right cluster (pinned to right edge of bar)
+                ellipse { at: cb_pv_bar_r - 30, cb_pv_bar_cy; radius: 2.5; color: ink; opacity: 40% }
+                ellipse { at: cb_pv_bar_r - 22, cb_pv_bar_cy; radius: 2.5; color: ink; opacity: 40% }
+                box { at: cb_pv_bar_r - 11, cb_pv_bar_cy; size: 10, 5; corner: 2.5; color: ink; opacity: 55% }
+
+                // Miniature Notification Pill (always bottom-right)
+                box {
+                    from: cb_pv_x + cb_pv_w - max(cb_pv_np_gap, 3) - cb_pv_np_w, cb_pv_np_cy - cb_pv_np_h / 2
+                    size: cb_pv_np_w, cb_pv_np_h
+                    corner: cb_pv_np_rad
+                    color: veil_hi
+                }
+                box {
+                    from: cb_pv_x + cb_pv_w - max(cb_pv_np_gap, 3) + 0.5 - cb_pv_np_w, cb_pv_np_cy - cb_pv_np_h / 2 + 0.5
+                    size: cb_pv_np_w - 1, cb_pv_np_h - 1
+                    corner: cb_pv_np_rad
+                    stroke: 1
+                    color: card_border
+                }
+                ellipse {
+                    at: cb_pv_x + cb_pv_w - max(cb_pv_np_gap, 3) - cb_pv_np_w / 2, cb_pv_np_cy
+                    radius: 2.5
+                    color: ink_dim
+                }
+
+                // Bottom hint
+                text cb_width_hint {
+                    at: card_pad, cb_pv_y + cb_pv_h + 16
+                    anchor: left center
+                    width: cb_in
+                    lines: 1
+                    size: 11
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+            }
+
+            // =================================================================
+            // CARD 3: Spacing & Shape (Screen Edge, Windows & Widget Corners)
+            // =================================================================
+            let cb_s_r0 = card_head_h
+            let cb_s_r1 = cb_s_r0 + row_pitch
+            let cb_s_r2 = cb_s_r1 + row_pitch
+            let cb_s_card_h = cb_s_r2 + row_h + 30
+            SectionCard(cb_cw, cb_s_card_h, "SPACING & SHAPE") {
+                SliderRow(
+                    cb_cw,
+                    cb_s_r0,
+                    cb_slider_w,
+                    "Screen Edge Spacing",
+                    "Distance from the screen edge",
+                    cb_edge_gap_norm,
+                    "{cb_edge_gap} px",
+                    cb_set_edge_gap
+                )
+
+                CardDivider(cb_cw, cb_s_r0 + row_h + row_gap / 2)
+
+                SliderRow(
+                    cb_cw,
+                    cb_s_r1,
+                    cb_slider_w,
+                    "Window Spacing",
+                    "Extra clearance before tiled windows",
+                    cb_window_gap_norm,
+                    "{cb_window_gap} px",
+                    cb_set_window_gap
+                )
+
+                CardDivider(cb_cw, cb_s_r1 + row_h + row_gap / 2)
+
+                SliderRow(
+                    cb_cw,
+                    cb_s_r2,
+                    cb_slider_w,
+                    "Widget Corner Radius",
+                    "Control Bar, notifications & widgets",
+                    widget_corner_norm,
+                    "{widget_corner_size} px",
+                    set_widget_corner_size
+                )
+
+                text cb_spacing_status {
+                    at: card_pad, cb_s_r2 + row_h + 15
+                    anchor: left center
+                    width: cb_in
+                    lines: 1
+                    size: 11
+                    family: "Geist Mono"
+                    color: ink_dim
+                }
+            }
+
+            space 10
+        }
+
+        // Scrollbar
+        Scrollbar(
+            cb_scroll.scroll,
+            cb_scroll.content,
+            cb_h,
+            w - scrollbar_inset,
+            cb_top,
+            page == control_bar and not modal_open,
+            seek_cb
+        )
+    }
+}

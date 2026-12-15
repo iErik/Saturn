@@ -15,57 +15,72 @@ part Glass {
     prop panel_h = 188 ~170ms
     follow panel_h = if(cc_this, content_h, panel_h)
 
-    // The toolbar's presence, 0 to 1: it raises the pill's top edge by
-    // `toolbar_h` (`toolbar_top`), and the Control Center grows from the
-    // glass's top edge (`pill_top`).
+    // Growth direction into the screen: +1 upward from the bottom edge,
+    // -1 downward from the top edge.
+    let dir = if(is_top, -1, 1)
+
+    // The toolbar's presence, 0 to 1: extends the pill's inner edge by
+    // `toolbar_h` (`toolbar_edge`), and the Control Center grows from
+    // `pill_attach`.
     prop toolbar_k = 0 ~220ms
     follow toolbar_k = if(toolbar_here, 1, 0)
 
-    // The Launcher's level, 0 to 1: it raises the top edge by `launcher_h`
-    // (`floor_top`), under the Control Center's launcher page. It and the
-    // toolbar are never both open.
+    // The Launcher's level, 0 to 1: extends the inner edge by `launcher_h`
+    // (`floor_edge`), between the pill and the Launcher results.
     prop launcher_k = 0 ~220ms
     follow launcher_k = if(ln_here, 1, 0)
-    let floor_top = cy - pill_h / 2 - launcher_h * launcher_k
-    let toolbar_top = floor_top - toolbar_h * toolbar_k
+    let pill_in0 = cy - dir * (pill_h / 2)
+    let floor_edge = pill_in0 - dir * launcher_h * launcher_k
+    let toolbar_edge = floor_edge - dir * toolbar_h * toolbar_k
 
-    // The colour picker's presence, 0 to 1: it raises the top edge again,
-    // by `picker_h`, above the toolbar (toolbar/picker.plm).
+    // The colour picker's presence, 0 to 1: extends the inner edge again by
+    // `picker_h`, beyond the toolbar (toolbar/picker.plm).
     prop picker_k = 0 ~220ms
     follow picker_k = if(picker_here, 1, 0)
-    let pill_top = toolbar_top - picker_h * picker_k
+    let pill_attach = toolbar_edge - dir * picker_h * picker_k
 
-    // Widths lead heights: the glass spreads first and then rises, so the
+    // Widths lead heights: the glass spreads first and then rises/drops, so the
     // contents (clipped to the panel) are cut at the sides for less time.
     let wide = 1 - (1 - grow) * (1 - grow)
 
-    // The curves where the panel's sides meet the pill's top, and the pill's
-    // own corners (a pill as round as it is tall).
-    let fillet = 16
+    // The curves where the panel's sides meet the pill's inner edge, and the
+    // pill's own corners (a pill as round as it is tall; scales down to 0 for
+    // crisp architectural corners when `widget_corner_size` is reduced).
     let pill_r = min(pill_corner, pill_h / 2)
+    let fillet = min(16, card_corner)
 
     // The panel: as wide as `panel_w_cur` when open (300..360 for Control
     // Center, 596 for the Calendar & Weather view, `ln_w` for the Launcher);
     // closed, it has no height.
     prop panel_w_cur = 320 ~220ms
     follow panel_w_cur = if(cc_this, if(cc_page == calendar, 596, if(cc_page == launcher, ln_w, panel_w)), panel_w_cur)
-    let panel_box_w = mix(max(pill_w - 2 * (pill_r + fillet), 40), panel_w_cur, wide)
-    let panel_top = mix(pill_top, pill_top - (panel_h + 36), grow)
+    let panel_box_w = mix(min(max(pill_w - 2 * (pill_r + fillet), 40), panel_w_cur), panel_w_cur, wide)
+    let panel_far = mix(pill_attach, pill_attach - dir * (panel_h + 36), grow)
 
     // The pill stretches as the panel widens, keeping room at each end for
-    // its corner and the curve into the panel.
+    // its corner and the curve into the panel. Clamp `cx` inside the monitor's
+    // safe horizontal limits so left/right-aligned bars expand inward cleanly.
     let pill_glass_w = max(pill_w, panel_box_w + 2 * (pill_r + fillet))
+    let g_cx_min = bar_left_lim + pill_glass_w / 2
+    let g_cx_max = max(g_cx_min, bar_right_lim - pill_glass_w / 2)
+    let cx = clamp(cx_pos, g_cx_min, g_cx_max)
 
-    // The outline's numbers: the pill's edges, the panel's edges and height,
-    // and its corners and curves, never more than half its height, so a
-    // panel that is only beginning to rise stays a smooth bump.
+    // The outline's numbers: the pill's horizontal & vertical bounds, the
+    // panel's bounds and height, and its corners and fillets, never more than
+    // half the panel's height so an opening panel stays a smooth bump.
     let g_l = cx - pill_glass_w / 2
     let g_r = cx + pill_glass_w / 2
-    let g_t = pill_top
-    let g_b = cy + pill_h / 2
+    let g_in = pill_attach
+    let g_out = cy + dir * (pill_h / 2)
+    let g_t = min(g_in, g_out)
+    let g_b = max(g_in, g_out)
     let p_l = cx - panel_box_w / 2
     let p_r = cx + panel_box_w / 2
-    let p_h = g_t - panel_top
+    let p_out = panel_far
+    let panel_box_t = min(pill_attach, panel_far)
+    let panel_box_b = max(pill_attach, panel_far)
+    let p_h = panel_box_b - panel_box_t
+    let glass_top = min(g_t, panel_box_t)
     let panel_corner = min(card_corner, p_h / 2)
     let p_f = min(fillet, p_h / 2)
 
@@ -79,7 +94,7 @@ part Glass {
     prop glass_px = 0 ~55ms
     prop glass_py = 0 ~55ms
     follow glass_px = if(glass_over, cursor.x - g_l, glass_px)
-    follow glass_py = if(glass_over, mod(cursor.y, 10000) - panel_top, glass_py)
+    follow glass_py = if(glass_over, mod(cursor.y, 10000) - glass_top, glass_py)
 
     // The glass body: handles real-time background frosting, refraction,
     // chromatic Abbe dispersion, and subtle cylindrical lensing (`dome:`).
@@ -105,7 +120,7 @@ part Glass {
         vivid: if(blur_enabled and blur_intensity > 0, clamp(blur_saturation, 0, 200) / 100, 100%)
         dome: mix(dome_amt, dome_amt * 0.35, max(grow, toolbar_k))
         highlight: 0
-        shine: cx - 200, cy - 420
+        shine: cx - 200, cy - dir * 420
         border: if(glass_amt > 0, 0, 1), rim_line
         shadow: 0, 4, 20, shadow_a
         include "glass_outline.plm"

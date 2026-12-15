@@ -5,15 +5,11 @@
 // the clock in the right corner. The glass under it is glass.plm's.
 
 part Pill {
-    // The dock's width, gliding per monitor copy.
-    follow dock_wf = strip[screen.index].dock_n * dock_slot
-
-    // When the glass is wider than the pill (`pill_glass_w`, glass.plm: the
-    // Launcher's or the Control Center's panel stretches it), the extra goes
-    // to both sides of the dock in equal parts, so the left side moves to the
-    // glass's left end, the right side to its right end, and the dock stays
-    // where it is.
-    let pill_stretch = max((pill_glass_w - pill_w) / 2, 0)
+    // When the glass is wider than the pill's natural content (`pill_glass_w`,
+    // either from a custom Control Bar width or an open panel), the extra goes
+    // to both sides of the dock in equal parts, so left controls move to the
+    // left end, right controls move to the right end, and the dock stays centred.
+    let pill_stretch = max((pill_glass_w - pill_content_w) / 2, 0)
 
     // Widths are fixed and add up to `pill_w` (saturn.plm), plus the stretch.
     row pill {

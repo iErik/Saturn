@@ -11,14 +11,16 @@
 part Picker {
     // Where its row sits: the middle of its level, which does not move as
     // the glass grows (the glass uncovers it).
-    let picker_y = cy - pill_h / 2 - toolbar_h - picker_h / 2 + 2
+    let picker_y = pill_in0 - dir * (toolbar_h + picker_h / 2 - 2)
 
     group {
         show: picker_k > 0.02
         opacity: smooth(0.2, 0.9, picker_k)
+        let pk_y0 = min(toolbar_edge, pill_attach)
+        let pk_h_cur = abs(pill_attach - toolbar_edge)
         clip inset 2 box {
-            from: g_l, pill_top
-            size: g_r - g_l, toolbar_top - pill_top
+            from: g_l, pk_y0
+            size: g_r - g_l, pk_h_cur
             corner: pill_r
         }
 
@@ -26,13 +28,13 @@ part Picker {
         // toolbar's `away` rule). Declared first, so the pieces below take
         // the presses.
         zone box picker_area {
-            from: g_l, pill_top
-            size: g_r - g_l, toolbar_top - pill_top
+            from: g_l, pk_y0
+            size: g_r - g_l, pk_h_cur
         }
 
         // A hairline between it and the toolbar.
         box {
-            at: cx, toolbar_top
+            at: cx, toolbar_edge
             size: g_r - g_l - 2 * pill_r, 1
             color: ink_faint
         }

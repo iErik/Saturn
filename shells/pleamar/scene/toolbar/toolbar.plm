@@ -17,9 +17,11 @@ part Toolbar {
     group {
         show: toolbar_k > 0.02
         opacity: smooth(0.2, 0.9, toolbar_k)
+        let tb_y0 = min(pill_in0, toolbar_edge)
+        let tb_h_cur = abs(toolbar_edge - pill_in0)
         clip inset 2 box {
-            from: g_l, toolbar_top
-            size: g_r - g_l, cy - pill_h / 2 - toolbar_top
+            from: g_l, tb_y0
+            size: g_r - g_l, tb_h_cur
             corner: pill_r
         }
 
@@ -27,19 +29,19 @@ part Toolbar {
         // rests. Declared before the icons, so their own zones still take
         // the presses (a press goes to the zone declared last).
         zone box toolbar {
-            from: g_l, toolbar_top
-            size: g_r - g_l, cy - pill_h / 2 - toolbar_top
+            from: g_l, tb_y0
+            size: g_r - g_l, tb_h_cur
         }
 
         // A hairline between the two levels.
         box {
-            at: cx, cy - pill_h / 2
+            at: cx, pill_in0
             size: g_r - g_l - 2 * pill_r, 1
             color: ink_faint
         }
 
         row toolbar_icons {
-            at: cx, cy - pill_h / 2 - toolbar_h / 2 + 2
+            at: cx, pill_in0 - dir * (toolbar_h / 2 - 2)
             anchor: center middle
             gap: 6
             group {
