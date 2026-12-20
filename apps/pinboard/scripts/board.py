@@ -20,6 +20,10 @@ Subcommands:
   save                       Read board.json JSON from stdin; write atomically
                              into the active working directory.
   save-settings              Read settings.json JSON from stdin; write globally.
+  recents                    Print JSON {ok, items} of recently opened .pin files.
+  recents-add <path.pin>     Record <path.pin> at the top of recents.json.
+  recents-remove <path.pin>  Remove <path.pin> from recents.json.
+  recents-clear              Clear all entries from recents.json.
   pack <dest.pin>            Read board.json JSON from stdin and write a
                              lossless .pin ZIP archive atomically.
   unpack <src.pin>           Unpack a .pin archive into a fresh session working
@@ -107,6 +111,95 @@ def config_root() -> Path:
 
 def settings_file() -> Path:
     return config_root() / "settings.json"
+
+
+MAX_RECENTS = 20
+
+
+def recents_file() -> Path:
+    return config_root() / "recents.json"
+
+
+def format_recent_dir(path: Path) -> str:
+    parent = path.parent
+    try:
+        rel = parent.relative_to(Path.home())
+    except ValueError:
+        return str(parent)
+    rel_s = rel.as_posix()
+    return "~" if rel_s == "." else f"~/{rel_s}"
+
+
+def read_recent_paths() -> list[str]:
+    rp = recents_file()
+    if not rp.is_file():
+        return []
+    try:
+        raw = json.loads(rp.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    items = raw.get("items") if isinstance(raw, dict) else (raw if isinstance(raw, list) else None)
+    if not isinstance(items, list):
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for entry in items:
+        if not isinstance(entry, str):
+            continue
+        s = entry.strip()
+        if not s or not s.lower().endswith(".pin") or s in seen:
+            continue
+        seen.add(s)
+        out.append(s)
+        if len(out) >= MAX_RECENTS:
+            break
+    return out
+
+
+def write_recent_paths(paths: list[str]):
+    root = config_root()
+    root.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".recents.json-", suffix=".tmp", dir=str(root))
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fp:
+            fp.write(json.dumps({"version": 1, "items": paths[:MAX_RECENTS]}, indent=2) + "\n")
+        os.replace(tmp, recents_file())
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def list_recents() -> list[dict]:
+    out: list[dict] = []
+    for raw in read_recent_paths():
+        p = Path(raw)
+        if p.suffix.lower() != ".pin" or not p.is_file():
+            continue
+        out.append({
+            "path": str(p),
+            "name": p.name,
+            "dir": format_recent_dir(p),
+        })
+    return out
+
+
+def record_recent(pin_path: Path) -> list[dict]:
+    try:
+        p = pin_path.expanduser().resolve()
+    except OSError:
+        return list_recents()
+    if p.suffix.lower() != ".pin" or not p.is_file():
+        return list_recents()
+    p_str = str(p)
+    existing = read_recent_paths()
+    updated = [p_str] + [x for x in existing if x != p_str]
+    updated = updated[:MAX_RECENTS]
+    try:
+        write_recent_paths(updated)
+    except OSError:
+        pass
+    return list_recents()
 
 
 def autosave_dir(override_arg: str | None = None) -> Path:
@@ -835,6 +928,7 @@ def cmd_init(defer_open: bool = False):
                 "dir": str(root),
                 "board": None,
                 "settings": settings,
+                "recents": list_recents(),
                 "current_file": None,
                 "is_autosave": False,
                 "pending_open_file": str(pin_path),
@@ -843,10 +937,12 @@ def cmd_init(defer_open: bool = False):
             return
         try:
             root, board = unpack_pin_archive(pin_path)
+            recents = record_recent(pin_path)
             print(json.dumps({
                 "dir": str(root),
                 "board": board,
                 "settings": settings,
+                "recents": recents,
                 "current_file": str(pin_path),
                 "is_autosave": False,
             }))
@@ -859,6 +955,7 @@ def cmd_init(defer_open: bool = False):
                 "dir": str(root),
                 "board": None,
                 "settings": settings,
+                "recents": list_recents(),
                 "current_file": None,
                 "is_autosave": False,
                 "open_error": str(exc),
@@ -881,6 +978,7 @@ def cmd_init(defer_open: bool = False):
             "dir": str(root),
             "board": board,
             "settings": settings,
+            "recents": list_recents(),
             "current_file": None,
             "is_autosave": False,
         }))
@@ -894,6 +992,7 @@ def cmd_init(defer_open: bool = False):
         "dir": str(root),
         "board": None,
         "settings": settings,
+        "recents": list_recents(),
         "current_file": None,
         "is_autosave": False,
     }))
@@ -969,7 +1068,8 @@ def cmd_pack(dest_raw: str, work_dir: str | None = None):
         print(json.dumps({"ok": False, "error": str(exc)}))
         return
 
-    print(json.dumps({"ok": True, "path": str(dest), "name": dest.name}))
+    recents = record_recent(dest)
+    print(json.dumps({"ok": True, "path": str(dest), "name": dest.name, "recents": recents}))
 
 
 def cmd_clone_session(work_dir: str | None = None):
@@ -1003,13 +1103,51 @@ def cmd_unpack(src_raw: str):
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return
+    recents = record_recent(src)
     print(json.dumps({
         "ok": True,
         "dir": str(root),
         "board": board,
         "current_file": str(src),
         "name": src.name,
+        "recents": recents,
     }))
+
+
+def cmd_recents():
+    print(json.dumps({"ok": True, "items": list_recents()}))
+
+
+def cmd_recents_add(src_raw: str):
+    src = normalize_source_path(src_raw)
+    if src is None:
+        src = Path(src_raw).expanduser()
+    items = record_recent(src)
+    print(json.dumps({"ok": True, "items": items}))
+
+
+def cmd_recents_remove(src_raw: str):
+    raw_clean = src_raw.strip()
+    targets = {raw_clean}
+    try:
+        targets.add(str(Path(raw_clean).expanduser().resolve()))
+    except OSError:
+        pass
+    existing = read_recent_paths()
+    updated = [x for x in existing if x not in targets]
+    try:
+        write_recent_paths(updated)
+    except OSError:
+        pass
+    print(json.dumps({"ok": True, "items": list_recents()}))
+
+
+def cmd_recents_clear():
+    try:
+        write_recent_paths([])
+    except OSError:
+        pass
+    print(json.dumps({"ok": True, "items": []}))
 
 
 def cmd_save_settings():
@@ -1384,6 +1522,14 @@ def run_command(args: list[str], work_dir: str | None):
         cmd_save(work_dir)
     elif cmd == "save-settings":
         cmd_save_settings()
+    elif cmd == "recents":
+        cmd_recents()
+    elif cmd == "recents-add" and len(args) >= 2:
+        cmd_recents_add(args[1])
+    elif cmd == "recents-remove" and len(args) >= 2:
+        cmd_recents_remove(args[1])
+    elif cmd == "recents-clear":
+        cmd_recents_clear()
     elif cmd == "pack" and len(args) >= 2:
         cmd_pack(args[1], work_dir)
     elif cmd == "clone-session":

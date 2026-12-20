@@ -37,6 +37,7 @@ Pinboard can also be launched (or focused if already open) from the Pleamar Shel
 | Fit all images in view | `F` |
 | New window | `Ctrl+N` or Context menu → **File → New** |
 | Open `.pin` board | `Ctrl+O` or Context menu → **File → Open…** |
+| Open recent `.pin` board | Context menu → **File → Recents** |
 | Save / Save as `.pin` | `Ctrl+S` / `Ctrl+Shift+S` or Context menu → **File → Save / Save as…** |
 | Move window | `Super` + left-drag anywhere, or drag the auto-hiding top strip |
 | Resize window | Drag window edges or corners |
@@ -89,6 +90,7 @@ apps/pinboard/scripts/open.sh path/to/board.pin
 | `pinboard.plm` | the Pleamar scene: frameless window, canvas zones, image list, auto-hiding top strip, resize handles, HUD pill |
 | `pinboard.luau` | camera math, clipboard & drag-and-drop import, selection/z-order/drag/delete, session & `.pin` persistence |
 | `sessions.luau` | deletes the session a Window leaves when it opens another board (after any save from it), required by `pinboard.luau` |
+| `recents.luau` | tracks and publishes recently opened `.pin` files (`$XDG_DATA_HOME/pinboard/recents.json`), required by `pinboard.luau` |
 | `style.plm` | visual tokens (kept separate so a future Saturn liquid-glass frame Skin can plug in) |
 | `shaders/grid.wgsl` | adaptive infinite dot-grid shader |
 | `scene/menu.plm` | morphing translucent liquid-glass context menu, Settings, Appearance, and Keybindings widget |

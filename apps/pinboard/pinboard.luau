@@ -119,6 +119,9 @@ type DragState = {
 local work_dir = ""
 local is_autosave = false
 local current_file: string? = nil
+local recents = require("recents")(HELPER, function(): string?
+	return current_file
+end)
 local dirty = false
 local view_w = 1100
 local view_h = 720
@@ -1174,6 +1177,7 @@ local function open_pin_file(path: string, from_startup: boolean?)
 				publish_items()
 				update_doc_title()
 			end
+			recents.refresh()
 			show_hud("Could not open board")
 			return
 		end
@@ -1185,6 +1189,7 @@ local function open_pin_file(path: string, from_startup: boolean?)
 				publish_items()
 				update_doc_title()
 			end
+			recents.refresh()
 			show_hud(if from_startup then "Could not open board" else "Invalid .pin file")
 			return
 		end
@@ -1193,6 +1198,9 @@ local function open_pin_file(path: string, from_startup: boolean?)
 		is_autosave = false
 		current_file = if type(res.current_file) == "string" then res.current_file else path
 		dirty = false
+		if type(res.recents) == "table" then
+			recents.apply(res.recents)
+		end
 		apply_board_state(res.board)
 		end_file_load(gen)
 		if old_dir ~= work_dir then
@@ -1236,6 +1244,9 @@ local function load_board()
 			current_file = data.current_file
 		else
 			current_file = nil
+		end
+		if type(data.recents) == "table" then
+			recents.apply(data.recents)
 		end
 		dirty = false
 		local settings = data.settings
@@ -1323,11 +1334,17 @@ local function save_to_pin(dest_path: string)
 		-- but it is not the board on screen, whose path and state stay as
 		-- they are (or the next Ctrl+S would write it over this file).
 		if work_dir ~= pack_dir then
+			if type(res.recents) == "table" then
+				recents.apply(res.recents)
+			end
 			show_hud("Saved " .. name)
 			return
 		end
 		current_file = res.path
 		dirty = false
+		if type(res.recents) == "table" then
+			recents.apply(res.recents)
+		end
 		update_doc_title()
 		show_hud("Saved " .. name)
 
@@ -3266,6 +3283,23 @@ local function open_file_dialog()
 end
 
 on("menu_open_file", open_file_dialog)
+
+on("menu_open_recents", function()
+	recents.refresh()
+end)
+
+on("open_recent", function(p)
+	local idx = tonumber(arg(p, "idx", 1))
+	local path = if idx then recents.path(idx) else nil
+	if path then
+		open_pin_file(path)
+	end
+end)
+
+on("clear_recents", function()
+	recents.clear()
+	show_hud("Cleared recent boards")
+end)
 
 local function prompt_save_as()
 	local default_name = "board.pin"

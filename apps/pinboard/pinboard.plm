@@ -86,9 +86,11 @@ scene Pinboard {
 
     // Morphing context menu & Settings widget (`scene/menu.plm`).
     fact menu_open = false
-    fact menu_page: ctx | sel | file | cfg | look | keys = ctx
+    fact menu_page: ctx | sel | file | recents | cfg | look | keys = ctx
     fact menu_x = 0
     fact menu_y = 0
+    fact recents_count = 0
+    fact recents_content_h = 0
 
     // Auto-hiding top strip (show_top_strip lets a future setting hide it).
     fact show_top_strip = true
@@ -164,6 +166,15 @@ scene Pinboard {
         modified: bool = false
     }
 
+    // Recently opened .pin boards (newest first, persisted in recents.json).
+    model recent_files max 20 {
+        key: text
+        idx: number
+        name: text
+        dir: text
+        is_current: bool = false
+    }
+
     // Images & videos on the board, ordered bottom-to-top in z-order.
     model items max 128 {
         key: text
@@ -204,6 +215,9 @@ scene Pinboard {
     event open_menu(px, py, item_i) ->
     event menu_new ->
     event menu_open_file ->
+    event menu_open_recents ->
+    event open_recent(idx) ->
+    event clear_recents ->
     event menu_save ->
     event menu_save_as ->
     event menu_toggle_lock ->

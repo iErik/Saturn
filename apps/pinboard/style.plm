@@ -58,7 +58,10 @@ library Style {
     let sel_menu_w = 252
     let sel_menu_h = 202
     let file_w = 252
-    let file_h = 202
+    let file_h = 236
+    let recents_w = 320
+    let recents_row_h = 46
+    let recents_empty_h = 144
     let settings_w = 348
     let settings_h = 306
     let appear_w = 386
